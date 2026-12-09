@@ -1,0 +1,66 @@
+#pragma once
+// World composition: sets (one per photographic plate of the original, rebuilt in
+// 3D), lighting/weather, and the choreographed actors -> a renderable FrameDesc.
+#include "library.hpp"
+#include "props.hpp"
+#include "../motion/choreo.hpp"
+#include "../show/show.hpp"
+#include <memory>
+#include <map>
+
+namespace wp {
+
+struct SetEnv {
+    SkyDesc sky; FogDesc fog;
+    V3 sunDir{-.62f, .68f, .53f}, sunColor{2.3f, 2.2f, 2.4f}, skyAmb{.34f, .40f, .55f}, groundAmb{.36f, .37f, .42f}, rim{.5f, .6f, .8f};
+    float climate = 1;       // snowfall factor
+    float exposure = 1;
+    bool reflections = false; float waterLevel = 0;
+    bool night = false, aurora = false;
+    V3 grade{1, 1, 1};       // colour balance multiplier
+};
+
+struct SetInst { const GpuMesh* mesh = nullptr; M4 m; V3 tint{1, 1, 1}; float var = 0; bool shadow = true; };
+struct SetFire { V3 pos; float width; };
+struct SetData {
+    const GpuMesh* stat = nullptr;          // merged static geometry
+    const GpuMesh* water = nullptr;         // animated water/ice surface (optional)
+    std::vector<SetInst> inst;
+    std::vector<LightOut> lights;
+    std::vector<V3> chimneys;               // smoke sources
+    std::vector<SetFire> fires;             // permanent campfires (canyon)
+    std::vector<V3> mist;                   // waterfall mist sources
+    SetEnv env;
+    V3 actionCenter{0, 0, -12};
+};
+
+struct PostcardIn {
+    int story = 1, plate = 23; double time = 0; uint32_t seed = 1;
+    double bearStart = -1, yetiStart = -1; double evening = 0; uint32_t showKey = 1;
+    Style style = Style::Storybook; uint32_t frameIndex = 0;
+};
+
+class World {
+public:
+    World(Gpu& g, Library& l) : gpu(g), lib(l) {}
+    // Not thread-safe per World instance (uses lastChoreo); call from the render thread.
+    void compose(FrameDesc& f, const PostcardIn& in);
+    // Builds the set and every actor mesh the card shows on its clock range [from, to],
+    // including bear/yeti call guests. Blocks; thread-safe, meant for a background thread.
+    // Returns false if cancelled.
+    bool prepare(const PostcardIn& in, double from, double to, const std::atomic<bool>* cancel = nullptr);
+    const SetData& set(int plate, int story, Style s);
+    ChoreoOut lastChoreo;  // for studies
+private:
+    struct SetSlot { std::once_flag once; std::unique_ptr<SetData> data; };
+    Gpu& gpu; Library& lib;
+    std::map<std::string, std::shared_ptr<SetSlot>> sets;
+    std::mutex setLock;
+};
+
+// Weather (shared persistent clock): snow density 0..1 before the plate's climate.
+float weatherSnow(double evening, uint32_t showKey);
+// Builds a set (in sets.cpp).
+std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, Gpu& gpu);
+
+} // namespace wp

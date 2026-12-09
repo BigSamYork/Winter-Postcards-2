@@ -1,0 +1,51 @@
+# Winter Postcards Build Artifacts
+
+# CMake
+build/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+*.cmake
+
+# Compiler output
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.exe
+*.dll
+*.pdb
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Motion studies (generated at runtime)
+docs/motion-studies/
+*.png  # Individual frame captures
+*.jpg
+
+# Logs
+*.log
+
+# Keep tracked
+!tools/
+!shared/
+!rev01-stylised/
+!rev02-miniature/
+!docs/*.md
+!

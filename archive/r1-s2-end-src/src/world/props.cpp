@@ -1,0 +1,621 @@
+#include "props.hpp"
+#include "../core/random.hpp"
+
+namespace wp {
+
+namespace {
+Paint P(V3 c, uint8_t m) { return {c, m}; }
+bool mini(Style s) { return s == Style::Miniature; }
+V3 lum(V3 c, float k) { return c * k; }
+const V3 SNOW = {.93f, .95f, .98f};
+
+void pushLight(std::vector<LightOut>* out, const M4* place, V3 local, V3 color, float radius, float flicker) {
+    if (!out) return;
+    V3 p = place ? place->point(local) : local;
+    out->push_back({p, color, radius, flicker});
+}
+} // namespace
+
+void snowify(MeshData& m, float amount, uint32_t seed, float minUp) {
+    if (amount <= 0) return;
+    for (auto& v : m.v) {
+        if (v.c[3] == M_SNOW || v.c[3] == M_LAMP || v.c[3] == M_WINDOW || v.c[3] == M_FIRE || v.c[3] == M_GLASSORN || v.c[3] == M_GOLD) continue;
+        float up = v.n[1];
+        float n = noise2(v.p[0] * 3.1f + v.p[2] * .7f, v.p[2] * 3.1f + v.p[1] * 2.f, seed) * .25f;
+        if (up + n > minUp + (1 - amount) * (1 - minUp)) {
+            v.c[0] = toSrgb8(SNOW.x); v.c[1] = toSrgb8(SNOW.y); v.c[2] = toSrgb8(SNOW.z); v.c[3] = M_SNOW;
+        }
+    }
+}
+
+// ----------------------------------------------------------------------- trees
+MeshData spruce(Style s, uint32_t seed, float H, float snowAmt, float lean, bool lights, std::vector<LightOut>* lightsOut, const M4* place) {
+    MeshData m; Rng r(seed);
+    const bool mn = mini(s);
+    V3 needle = mn ? rgb(0x2f5a3f) : rgb(0x23503a);
+    needle = needle * r.range(.85f, 1.12f);
+    m.cylinder(M4{}, H * .035f, H * .02f, H * .3f, P(rgb(0x4b3426), M_BARK), 10);
+    int tiers = mn ? 9 : 7;
+    float base = H * .12f, R0 = H * (mn ? .3f : .33f);
+    int seg = mn ? 40 : 36, rings = 5;
+    for (int t = 0; t < tiers; t++) {
+        float u = t / float(tiers - 1);
+        float y0 = mix(base, H * .86f, std::pow(u, .92f));
+        float R = R0 * (1 - u * .88f) * r.range(.92f, 1.06f);
+        float h = (H - base) / tiers * (mn ? 1.9f : 1.75f);
+        float droop = R * (mn ? .12f : .22f);
+        int lobes = mn ? 13 + r.below(5) : 7 + r.below(3);
+        float ph = r.range(0, TAU);
+        uint32_t b = uint32_t(m.v.size());
+        // Top surface rings (centre to rim) then underside back to the trunk.
+        for (int k = 0; k <= rings; k++) {
+            float f = k / float(rings);
+            for (int j = 0; j <= seg; j++) {
+                float a = TAU * j / seg;
+                float lobe = mn ? (0.86f + .14f * noise1(a * lobes / TAU * 2.f + ph, seed + t)) : (.84f + .16f * std::pow(std::fabs(std::cos(a * lobes * .5f + ph)), 3.f));
+                float rr = R * f * lobe;
+                float y = y0 + h * std::pow(1 - f, 1.25f) - droop * f * f + (mn ? .04f * H * noise2(a * 3, t * 1.7f, seed) * f : 0);
+                V3 p{std::cos(a) * rr, y, std::sin(a) * rr};
+                V3 n = normalize(V3{std::cos(a) * h * .9f, R * 1.f, std::sin(a) * h * .9f});
+                m.add(p + V3{lean * y, 0, 0}, n, P(needle, M_NEEDLES));
+            }
+        }
+        for (int k = 0; k < rings; k++) for (int j = 0; j < seg; j++) {
+            uint32_t a = b + k * (seg + 1) + j, c = a + seg + 1; m.quad(a, a + 1, c + 1, c);
+        }
+        // Underside: rim to trunk, darker.
+        uint32_t ub = uint32_t(m.v.size());
+        for (int k = 0; k <= 1; k++) for (int j = 0; j <= seg; j++) {
+            float a = TAU * j / seg;
+            float lobe = mn ? (0.86f + .14f * noise1(a * lobes / TAU * 2.f + ph, seed + t)) : (.84f + .16f * std::pow(std::fabs(std::cos(a * lobes * .5f + ph)), 3.f));
+            float rr = k ? H * .03f : R * lobe;
+            float y = k ? y0 + h * .25f : y0 - droop;
+            m.add({std::cos(a) * rr + lean * y, y, std::sin(a) * rr}, {std::cos(a) * .3f, -1, std::sin(a) * .3f}, P(needle * .55f, M_NEEDLES));
+        }
+        for (int j = 0; j < seg; j++) m.quad(ub + j, ub + seg + 1 + j, ub + seg + 2 + j, ub + j + 1);
+    }
+    // Snow load on the upper faces of each tier.
+    if (snowAmt > 0) {
+        for (auto& v : m.v) {
+            if (v.c[3] != M_NEEDLES || v.n[1] < .3f) continue;
+            float n = noise2(v.p[0] * 2.3f, v.p[2] * 2.3f + v.p[1] * 1.7f, seed) * .5f + .5f;
+            float rad = std::sqrt(v.p[0] * v.p[0] + v.p[2] * v.p[2]);
+            if (n * (.6f + .4f * v.n[1]) > 1.05f - snowAmt * .75f && rad > H * .02f) {
+                V3 c = mn ? V3{.95f, .96f, .98f} : SNOW;
+                v.c[0] = toSrgb8(c.x); v.c[1] = toSrgb8(c.y); v.c[2] = toSrgb8(c.z); v.c[3] = M_SNOW;
+                v.p[1] += H * .006f;
+            }
+        }
+    }
+    if (lights) {
+        // Lamps spiralled round the tree.
+        int n = int(H * 22);
+        const V3 cols[] = {{1.6f, .55f, .12f}, {1.4f, .9f, .4f}, {1.5f, .3f, .15f}, {1.3f, 1.0f, .55f}};
+        for (int k = 0; k < n; k++) {
+            float u = (k + .5f) / n; float y = mix(H * .15f, H * .9f, u);
+            float rr = R0 * (1 - (y - base) / (H - base) * .9f) * .82f;
+            float a = u * TAU * 5.3f + r.range(-.2f, .2f);
+            V3 p{std::cos(a) * rr + lean * y, y - .02f * H, std::sin(a) * rr};
+            V3 col = cols[r.below(4)];
+            m.sphere(M4::trs(p, {}, V3{1, 1, 1} * (H * .012f)), P(col * .5f, M_LAMP), 6, 4);
+            if (k % 9 == 0) pushLight(lightsOut, place, p, col * .35f, H * 1.2f, .3f);
+        }
+    }
+    m.computeBounds();
+    return m;
+}
+
+MeshData bareTree(Style s, uint32_t seed, float H, float snowAmt) {
+    MeshData m; Rng r(seed);
+    std::function<void(V3, V3, float, float, int)> branch = [&](V3 a, V3 dir, float len, float rad, int depth) {
+        std::vector<V3> pts; std::vector<float> rr;
+        V3 p = a; V3 d = dir;
+        for (int k = 0; k <= 4; k++) {
+            pts.push_back(p); rr.push_back(rad * (1 - .6f * k / 4.f));
+            d = normalize(d + V3{r.range(-.25f, .25f), r.range(-.05f, .15f), r.range(-.25f, .25f)});
+            p = p + d * (len / 4);
+        }
+        m.tube(pts, rr, P(rgb(0x4a3a30), M_BARK), mini(s) ? 5 : 7);
+        if (depth == 0) return;
+        int n = 2 + r.below(2);
+        for (int k = 0; k < n; k++) {
+            V3 at = mix(pts[2], pts[4], r.uni());
+            V3 nd = normalize(dir + V3{r.range(-1, 1), r.range(.2f, .8f), r.range(-1, 1)});
+            branch(at, nd, len * .62f, rad * .55f, depth - 1);
+        }
+    };
+    branch({0, 0, 0}, {0, 1, 0}, H * .45f, H * .035f, 3);
+    snowify(m, snowAmt, seed, .5f);
+    m.computeBounds(); return m;
+}
+
+MeshData shrub(Style s, uint32_t seed, float R, float snowAmt) {
+    MeshData m; Rng r(seed);
+    for (int k = 0; k < 6; k++) {
+        V3 c{r.range(-R, R) * .6f, R * r.range(.3f, .7f), r.range(-R, R) * .6f};
+        m.sphere(M4::trs(c, {}, V3{1, .8f, 1} * (R * r.range(.45f, .7f))), P(rgb(0x2a4a32) * r.range(.8f, 1.1f), M_NEEDLES), 12, 8);
+    }
+    snowify(m, snowAmt, seed, .35f);
+    m.computeBounds(); return m;
+}
+
+// ----------------------------------------------------------------------- rocks & terrain
+MeshData rock(Style s, uint32_t seed, V3 size, float snowAmt, uint8_t mat, V3 color) {
+    MeshData m; m.sphere(M4::scale(size), P(color, mat), mini(s) ? 14 : 18, mini(s) ? 9 : 12);
+    for (auto& v : m.v) {
+        V3 p{v.p[0], v.p[1], v.p[2]};
+        float n = fbm2(p.x / size.x * 1.3f + p.z / size.z, p.y / size.y * 1.3f + p.z * .7f / size.z, 4, seed);
+        float k = 1 + .28f * n; if (mini(s)) k = 1 + .18f * n;
+        v.p[0] *= k; v.p[1] = std::max(v.p[1] * k, -size.y * .3f); v.p[2] *= k;
+    }
+    // Recompute normals from faces.
+    std::vector<V3> nn(m.v.size());
+    for (size_t i = 0; i + 2 < m.i.size(); i += 3) {
+        auto& a = m.v[m.i[i]]; auto& b = m.v[m.i[i + 1]]; auto& c = m.v[m.i[i + 2]];
+        V3 pa{a.p[0], a.p[1], a.p[2]}, pb{b.p[0], b.p[1], b.p[2]}, pc{c.p[0], c.p[1], c.p[2]};
+        V3 fn = cross(pb - pa, pc - pa);
+        nn[m.i[i]] += fn; nn[m.i[i + 1]] += fn; nn[m.i[i + 2]] += fn;
+    }
+    for (size_t k = 0; k < m.v.size(); k++) {
+        V3 n = normalize(nn[k]); V3 o{m.v[k].p[0], m.v[k].p[1], m.v[k].p[2]};
+        if (dot(n, o) < 0) n = -n;
+        m.v[k].n[0] = n.x; m.v[k].n[1] = n.y; m.v[k].n[2] = n.z;
+    }
+    snowify(m, snowAmt, seed, .45f);
+    m.computeBounds(); return m;
+}
+
+MeshData mountainRange(Style s, uint32_t seed, float x0, float x1, float zN, float zF, float peak, float snowLine, int nx, int nz) {
+    MeshData m;
+    auto h = [&](float x, float z) {
+        float u = (z - zN) / (zF - zN);  // 0 near .. 1 far (z decreasing)
+        float ridge = 0, a = 1, f = 1.f / (x1 - x0) * 3.f;
+        for (int o = 0; o < 5; o++) {
+            float n = 1 - std::fabs(noise2(x * f + o * 7.1f, z * f * .6f + o * 3.3f, seed + o));
+            ridge += n * n * a; a *= .5f; f *= 2.1f;
+        }
+        float profile = smooth(u * 1.6f) * (1 - smooth((u - .75f) * 3));
+        return peak * ridge * .75f * (.35f + .65f * profile) * (mini(s) ? .95f : 1.f);
+    };
+    m.grid(x0, zF, x1, zN, nx, nz, h, [&](float x, float y, float z, V3 n) {
+        float noise = noise2(x * .02f, z * .02f, seed + 9) * .15f * peak;
+        bool snowy = (y + noise > snowLine && n.y > .45f) || n.y > .78f;
+        return snowy ? P(SNOW, M_SNOW) : P(rgb(0x5d5a5e) * (mini(s) ? 1.1f : 1.f), M_ROCK);
+    });
+    m.computeBounds(); return m;
+}
+
+MeshData snowMound(Style s, uint32_t seed, V3 size) {
+    MeshData m; m.sphere(M4::scale(size), P(SNOW, M_SNOW), 20, 10);
+    for (auto& v : m.v) { if (v.p[1] < 0) v.p[1] = 0; v.p[1] *= 1 + .1f * noise2(v.p[0] * 2, v.p[2] * 2, seed); }
+    m.computeBounds(); return m;
+}
+
+MeshData iceFloe(Style s, uint32_t seed, float R, float thick, float snowCover) {
+    MeshData m; Rng r(seed);
+    int n = mini(s) ? 14 : 22;
+    std::vector<V2> poly;
+    for (int k = 0; k < n; k++) {
+        float a = TAU * k / n; float rr = R * (0.75f + .35f * noise1(a * 2.2f, seed)) * r.range(.92f, 1.05f);
+        poly.push_back({std::cos(a) * rr, std::sin(a) * rr * r.range(.55f, .75f)});
+    }
+    // Top (snow), sides (ice), slight dome.
+    uint32_t c = m.add({0, thick * 1.25f, 0}, {0, 1, 0}, P(SNOW, M_SNOW));
+    uint32_t top0 = uint32_t(m.v.size());
+    for (auto p : poly) m.add({p.x, thick, p.y}, normalize(V3{p.x * .15f / R, 1, p.y * .15f / R}), P(SNOW, M_SNOW));
+    for (int k = 0; k < n; k++) m.tri(c, top0 + (k + 1) % n, top0 + k);
+    for (int k = 0; k < n; k++) {
+        V2 a = poly[size_t(k)], b = poly[size_t((k + 1) % n)];
+        V3 nn = normalize(V3{a.x + b.x, 0, a.y + b.y});
+        uint32_t i0 = m.add({a.x, thick, a.y}, nn, P(rgb(0xbcd6e4), M_ICE)), i1 = m.add({b.x, thick, b.y}, nn, P(rgb(0xbcd6e4), M_ICE));
+        uint32_t i2 = m.add({b.x * 1.03f, -thick * .5f, b.y * 1.03f}, nn, P(rgb(0x6e9fb8), M_ICE)), i3 = m.add({a.x * 1.03f, -thick * .5f, a.y * 1.03f}, nn, P(rgb(0x6e9fb8), M_ICE));
+        m.quad(i0, i3, i2, i1);
+    }
+    (void)snowCover;
+    m.computeBounds(); return m;
+}
+
+// ----------------------------------------------------------------------- buildings
+MeshData building(Style s, const BuildingOpts& o, std::vector<LightOut>* lights, const M4* place) {
+    MeshData m; Rng r(o.seed); const bool mn = mini(s);
+    float w = o.w, d = o.d, H = o.h * o.floors;
+    float bevel = mn ? .06f : .12f;
+    // Walls.
+    if (o.logs) {
+        int rows = int(H / .26f);
+        for (int k = 0; k < rows; k++) {
+            float y = .13f + k * .26f;
+            V3 c = o.wall * r.range(.85f, 1.1f);
+            m.cylinder(M4::trs({-w / 2 - .15f, y, d / 2}, Q::rz(-PI / 2)), .14f, .14f, w + .3f, P(c, M_WOOD), 10, true);
+            m.cylinder(M4::trs({-w / 2 - .15f, y, -d / 2}, Q::rz(-PI / 2)), .14f, .14f, w + .3f, P(c, M_WOOD), 10, true);
+            m.cylinder(M4::trs({w / 2, y + .13f, d / 2 + .15f}, Q::rx(-PI / 2)), .14f, .14f, d + .3f, P(c, M_WOOD), 10, true);
+            m.cylinder(M4::trs({-w / 2, y + .13f, d / 2 + .15f}, Q::rx(-PI / 2)), .14f, .14f, d + .3f, P(c, M_WOOD), 10, true);
+        }
+        m.box(M4::translate({0, H / 2, 0}), {w / 2 - .05f, H / 2, d / 2 - .05f}, P(o.wall * .6f, M_WOOD));
+    } else {
+        m.roundBox(M4::translate({0, H / 2, 0}), {w / 2, H / 2, d / 2}, bevel, P(o.wall, o.brick ? M_BRICK : o.wallMat), 2);
+        // Corner trims and a plinth.
+        m.box(M4::translate({0, .25f, 0}), {w / 2 + .04f, .25f, d / 2 + .04f}, P(rgb(0x5a5552), M_STONE));
+        for (int f = 1; f < o.floors; f++) m.box(M4::translate({0, o.h * f, d / 2 + .03f}), {w / 2 + .02f, .06f, .05f}, P(o.trim, M_PAINT));
+    }
+    // Gable roof (ridge along x), with thick snow on top.
+    float rh = d * .5f * o.roofPitch, over = .45f;
+    for (int side = -1; side <= 1; side += 2) {
+        float ang = std::atan2(rh, d / 2);
+        float slope = std::sqrt(rh * rh + d * d / 4) + over;
+        M4 t = M4::trs({0, H + rh / 2 - over * std::sin(ang) * .5f, side * (d / 4 + over * .5f * std::cos(ang))}, Q::rx(side * ang));
+        m.roundBox(t, {w / 2 + over, .09f, slope / 2}, .05f, P(o.roof, M_ROOF), 2);
+        M4 ts = M4::trs({0, H + rh / 2 - over * std::sin(ang) * .5f + .14f, side * (d / 4 + over * .5f * std::cos(ang))}, Q::rx(side * ang));
+        m.roundBox(ts, {w / 2 + over + .05f, mn ? .1f : .13f, slope / 2 + .02f}, mn ? .09f : .12f, P(SNOW, M_SNOW), 3);
+    }
+    // Gable ends.
+    for (int side = -1; side <= 1; side += 2) {
+        uint32_t a = m.add({side * w / 2, H, d / 2}, {float(side), 0, 0}, P(o.wall, o.brick ? M_BRICK : o.wallMat));
+        uint32_t b = m.add({side * w / 2, H, -d / 2}, {float(side), 0, 0}, P(o.wall, o.brick ? M_BRICK : o.wallMat));
+        uint32_t c = m.add({side * w / 2, H + rh, 0}, {float(side), 0, 0}, P(o.wall, o.brick ? M_BRICK : o.wallMat));
+        m.tri(a, b, c);
+    }
+    // Snow drifts at the base.
+    m.sphere(M4::trs({0, 0, d / 2 + .2f}, {}, {w / 2 + .3f, .25f, .5f}), P(SNOW, M_SNOW), 20, 8);
+    // Chimney.
+    if (o.chimney) {
+        float cx = w * .28f * (r.uni() < .5f ? -1 : 1);
+        m.box(M4::translate({cx, H + rh * .8f, -d * .12f}), {.28f, rh * .6f + .4f, .28f}, P(rgb(0x7a4a3a), o.brick ? M_BRICK : M_STONE));
+        m.box(M4::translate({cx, H + rh * 1.4f + .45f, -d * .12f}), {.32f, .06f, .32f}, P(rgb(0x5a3a30), M_STONE));
+        m.cylinder(M4::translate({cx, H + rh * 1.4f + .45f, -d * .12f}), .09f, .08f, .25f, P(rgb(0x8a4a32), M_STONE), 8);
+    }
+    // Door.
+    float doorX = o.shopfront ? -w * .32f : 0;
+    m.box(M4::translate({doorX, 1.05f, d / 2 + .04f}), {.48f, 1.05f, .05f}, P(o.door, M_PAINT));
+    m.box(M4::translate({doorX, 2.18f, d / 2 + .06f}), {.58f, .07f, .07f}, P(o.trim, M_PAINT));
+    m.sphere(M4::trs({doorX + .3f, 1.0f, d / 2 + .1f}, {}, V3{.035f, .035f, .035f}), P(rgb(0xd9b13b), M_GOLD), 8, 6);
+    if (o.wreath) {
+        MeshData wr = wreath(s, .26f);
+        m.append(wr, M4::trs({doorX, 1.6f, d / 2 + .1f}, Q::rx(PI / 2)));
+    }
+    // Windows (lit).
+    auto window = [&](float x, float y, float ww, float hh) {
+        m.box(M4::translate({x, y, d / 2 + .02f}), {ww / 2 + .08f, hh / 2 + .08f, .04f}, P(o.trim, M_PAINT));
+        m.box(M4::translate({x, y, d / 2 + .05f}), {ww / 2, hh / 2, .02f}, P(o.lit ? rgb(0xffc77a) : rgb(0x30384a), o.lit ? M_WINDOW : M_GLOSSY));
+        m.box(M4::translate({x, y, d / 2 + .075f}), {.025f, hh / 2, .02f}, P(o.trim, M_PAINT));
+        m.box(M4::translate({x, y, d / 2 + .075f}), {ww / 2, .025f, .02f}, P(o.trim, M_PAINT));
+        m.box(M4::translate({x, y - hh / 2 - .1f, d / 2 + .12f}), {ww / 2 + .12f, .05f, .12f}, P(SNOW, M_SNOW));
+        if (o.lit) pushLight(lights, place, {x, y, d / 2 + .8f}, V3{1.f, .62f, .3f} * .5f, 4.5f, .05f);
+    };
+    for (int f = 0; f < o.floors; f++) {
+        float y = f * o.h + (f == 0 ? 1.4f : o.h * .55f);
+        if (o.shopfront && f == 0) {
+            window(w * .12f, 1.3f, w * .5f, 1.5f);
+            // Awning.
+            m.roundBox(M4::trs({w * .12f, 2.35f, d / 2 + .45f}, Q::rx(.35f)), {w * .3f, .04f, .45f}, .03f, P(o.awning, M_CLOTH), 2);
+            for (int k = 0; k < 6; k++) m.box(M4::trs({w * .12f - w * .3f + (k + .5f) * w * .1f, 2.35f, d / 2 + .46f}, Q::rx(.35f)), {w * .025f, .045f, .46f}, P(SNOW * .95f, M_CLOTH));
+        } else {
+            for (int k = -1; k <= 1; k += 2) if (std::fabs(k * w * .28f - doorX) > .8f || f > 0) window(k * w * .28f, y, .8f, 1.0f);
+        }
+    }
+    snowify(m, .0f, o.seed);
+    m.computeBounds(); return m;
+}
+
+// ----------------------------------------------------------------------- street furniture
+MeshData lamppost(Style s, float h, std::vector<LightOut>* lights, const M4* place, V3 lampColor) {
+    MeshData m; V3 iron = rgb(0x1e2224);
+    m.cylinder(M4{}, .12f, .09f, .35f, P(iron, M_METAL), 12);
+    m.cylinder(M4::translate({0, .35f, 0}), .05f, .04f, h - .35f, P(iron, M_METAL), 10);
+    m.torus(M4::translate({0, h * .55f, 0}), .06f, .015f, P(iron, M_METAL), 12, 6);
+    // Lantern head.
+    m.cylinder(M4::translate({0, h, 0}), .07f, .14f, .08f, P(iron, M_METAL), 8);
+    m.cylinder(M4::translate({0, h + .08f, 0}), .13f, .11f, .3f, P(lampColor * .9f, M_LAMP), 8);
+    m.cone(M4::translate({0, h + .38f, 0}), .2f, .2f, P(iron, M_METAL), 8);
+    m.cone(M4::translate({0, h + .42f, 0}), .19f, .12f, P(SNOW, M_SNOW), 8);
+    pushLight(lights, place, {0, h + .2f, 0}, lampColor * 1.6f, 9, .04f);
+    m.computeBounds(); return m;
+}
+
+MeshData fence(Style s, float L, float h, uint32_t seed, V3 c) {
+    MeshData m; Rng r(seed); int posts = std::max(2, int(L / 1.6f) + 1);
+    for (int k = 0; k < posts; k++) {
+        float x = -L / 2 + L * k / (posts - 1);
+        m.roundBox(M4::trs({x, h / 2, 0}, Q::rz(r.range(-.04f, .04f))), {.05f, h / 2, .05f}, .015f, P(c * r.range(.85f, 1.1f), M_WOOD), 1);
+        m.sphere(M4::trs({x, h + .02f, 0}, {}, {.07f, .05f, .07f}), P(SNOW, M_SNOW), 8, 5);
+    }
+    for (int k = 0; k < 2; k++) {
+        float y = h * (.35f + .45f * k);
+        m.roundBox(M4::translate({0, y, .05f}), {L / 2, .04f, .02f}, .01f, P(c, M_WOOD), 1);
+        m.roundBox(M4::translate({0, y + .05f, .05f}), {L / 2, .02f, .035f}, .015f, P(SNOW, M_SNOW), 1);
+    }
+    m.computeBounds(); return m;
+}
+
+MeshData bench(Style s) {
+    MeshData m;
+    for (int k = 0; k < 3; k++) m.roundBox(M4::translate({0, .45f, -.1f + k * .1f}), {.75f, .02f, .04f}, .01f, P(rgb(0x6b4a30), M_WOOD), 1);
+    for (int k = -1; k <= 1; k += 2) m.box(M4::translate({k * .6f, .22f, 0}), {.03f, .22f, .15f}, P(rgb(0x1e2224), M_METAL));
+    m.roundBox(M4::translate({0, .5f, 0}), {.76f, .05f, .16f}, .04f, P(SNOW, M_SNOW), 2);
+    m.computeBounds(); return m;
+}
+
+MeshData signpost(Style s, V3 board, float w, float h) {
+    MeshData m;
+    for (int k = -1; k <= 1; k += 2) m.cylinder(M4::translate({k * w * .4f, 0, 0}), .04f, .035f, 1.2f + h, P(rgb(0x4a3a2a), M_WOOD), 8);
+    m.roundBox(M4::translate({0, 1.1f + h / 2, .04f}), {w / 2, h / 2, .03f}, .02f, P(board, M_PAINT), 1);
+    m.roundBox(M4::translate({0, 1.1f + h + .04f, .04f}), {w / 2 + .02f, .04f, .05f}, .03f, P(SNOW, M_SNOW), 1);
+    m.computeBounds(); return m;
+}
+
+MeshData lantern(Style s, std::vector<LightOut>* lights, const M4* place) {
+    MeshData m; V3 iron = rgb(0x22201e);
+    m.box(M4::translate({0, .02f, 0}), {.08f, .02f, .08f}, P(iron, M_METAL));
+    m.box(M4::translate({0, .14f, 0}), {.06f, .1f, .06f}, P(rgb(0xffc06a), M_LAMP));
+    for (int a = -1; a <= 1; a += 2) for (int b = -1; b <= 1; b += 2) m.box(M4::translate({a * .065f, .14f, b * .065f}), {.01f, .11f, .01f}, P(iron, M_METAL));
+    m.cone(M4::translate({0, .25f, 0}), .1f, .08f, P(iron, M_METAL), 4);
+    m.torus(M4::trs({0, .36f, 0}, Q::rx(PI / 2)), .03f, .006f, P(iron, M_METAL), 10, 4);
+    pushLight(lights, place, {0, .15f, 0}, V3{1.3f, .75f, .35f}, 4, .25f);
+    m.computeBounds(); return m;
+}
+
+MeshData stringLights(Style s, const std::vector<V3>& path, int bulbs, uint32_t seed, std::vector<LightOut>* lights, float sag) {
+    MeshData m; Rng r(seed);
+    const V3 cols[] = {{1.6f, .2f, .12f}, {.2f, 1.2f, .3f}, {1.5f, 1.0f, .3f}, {.3f, .5f, 1.6f}, {1.5f, .6f, .15f}};
+    std::vector<V3> wire;
+    float total = 0; for (size_t k = 1; k < path.size(); k++) total += length(path[k] - path[k - 1]);
+    for (int k = 0; k <= bulbs; k++) {
+        float d = total * k / bulbs, acc = 0; V3 p = path.back();
+        for (size_t q = 1; q < path.size(); q++) {
+            float l = length(path[q] - path[q - 1]);
+            if (acc + l >= d) { float t = (d - acc) / l; p = mix(path[q - 1], path[q], t); p.y -= sag * 4 * t * (1 - t); break; }
+            acc += l;
+        }
+        wire.push_back(p);
+    }
+    m.tube(wire, std::vector<float>(wire.size(), .006f), P(rgb(0x1a2a1a), M_PAINT), 4);
+    for (int k = 0; k <= bulbs; k++) {
+        V3 c = cols[(k + seed) % 5];
+        m.sphere(M4::trs(wire[size_t(k)] + V3{0, -.03f, 0}, {}, {.022f, .032f, .022f}), P(c * .55f, M_LAMP), 6, 4);
+        if (lights && k % 6 == 3) lights->push_back({wire[size_t(k)], c * .25f, 3.f, .2f});
+    }
+    m.computeBounds(); return m;
+}
+
+// ----------------------------------------------------------------------- festive
+MeshData snowman(Style s, uint32_t seed, float k, bool hat, V3 scarf) {
+    MeshData m; Rng r(seed); const bool mn = mini(s);
+    float r0 = .42f * k, r1 = .31f * k, r2 = .22f * k;
+    float y0 = r0 * .85f, y1 = y0 + r0 * .8f + r1 * .75f, y2 = y1 + r1 * .8f + r2 * .8f;
+    Paint sp = P(SNOW, M_SNOW);
+    m.sphere(M4::trs({0, y0, 0}, {}, {r0, r0 * .92f, r0}), sp, 28, 16);
+    m.sphere(M4::trs({0, y1, 0}, {}, {r1, r1 * .95f, r1}), sp, 24, 14);
+    m.sphere(M4::trs({0, y2, 0}, {}, {r2, r2, r2}), sp, 22, 14);
+    // Coal eyes, smile, buttons.
+    Paint coal = P(rgb(0x141414), M_GLOSSY);
+    for (int sd = -1; sd <= 1; sd += 2) m.sphere(M4::trs({sd * r2 * .35f, y2 + r2 * .25f, r2 * .9f}, {}, V3{1, 1, 1} * (r2 * (mn ? .1f : .12f))), coal, 8, 6);
+    for (int q = 0; q < 5; q++) { float a = (q - 2) * .32f; m.sphere(M4::trs({std::sin(a) * r2 * .55f, y2 - r2 * .3f - std::cos(a) * r2 * .08f, std::cos(a) * r2 * .9f}, {}, V3{1, 1, 1} * (r2 * .06f)), coal, 6, 4); }
+    for (int q = 0; q < 3; q++) m.sphere(M4::trs({0, y1 + r1 * (.45f - q * .4f), r1 * .96f}, {}, V3{1, 1, 1} * (r1 * .09f)), coal, 8, 6);
+    // Carrot nose.
+    m.cone(M4::trs({0, y2, r2 * .92f}, Q::rx(PI / 2)), r2 * .12f, r2 * (mn ? .7f : .9f), P(rgb(0xe8701a), M_PAINT), 10);
+    // Scarf.
+    m.torus(M4::translate({0, y1 + r1 * .78f, 0}), r1 * .72f, r1 * .16f, P(scarf, M_KNIT), 20, 8);
+    m.roundBox(M4::trs({r1 * .5f, y1 + r1 * .3f, r1 * .75f}, Q::rz(.2f)), {r1 * .14f, r1 * .4f, r1 * .05f}, r1 * .04f, P(scarf, M_KNIT), 2);
+    // Twig arms.
+    for (int sd = -1; sd <= 1; sd += 2) {
+        V3 a{sd * r1 * .9f, y1 + r1 * .1f, 0}, b = a + V3{sd * .42f * k, .25f * k, .05f * k};
+        m.tube({a, mix(a, b, .5f) + V3{0, .03f * k, 0}, b}, {.02f * k, .016f * k, .01f * k}, P(rgb(0x4a3526), M_BARK), 5);
+        V3 c = mix(a, b, .7f); m.tube({c, c + V3{sd * .08f * k, .12f * k, 0}}, {.01f * k, .006f * k}, P(rgb(0x4a3526), M_BARK), 4);
+    }
+    if (hat) {
+        m.cylinder(M4::translate({0, y2 + r2 * .8f, 0}), r2 * 1.15f, r2 * 1.15f, r2 * .08f, P(rgb(0x1a1a1c), M_CLOTH), 20);
+        m.cylinder(M4::translate({0, y2 + r2 * .85f, 0}), r2 * .72f, r2 * .7f, r2 * .9f, P(rgb(0x1a1a1c), M_CLOTH), 20);
+        m.cylinder(M4::translate({0, y2 + r2 * 1.0f, 0}), r2 * .735f, r2 * .735f, r2 * .14f, P(rgb(0xb3121b), M_CLOTH), 20, false);
+    }
+    m.computeBounds(); return m;
+}
+
+MeshData wreath(Style s, float R) {
+    MeshData m; Rng r(77);
+    m.torus(M4{}, R, R * .26f, P(rgb(0x1f4a2c), M_NEEDLES), 28, 10);
+    for (int k = 0; k < 40; k++) {
+        float a = r.range(0, TAU); V3 c{std::cos(a) * R, r.range(-1, 1) * R * .12f, std::sin(a) * R};
+        m.sphere(M4::trs(c + normalize(c) * (R * r.range(-.1f, .15f)), {}, V3{1, 1, 1} * (R * .11f)), P(rgb(0x24553a) * r.range(.8f, 1.2f), M_NEEDLES), 6, 4);
+    }
+    for (int k = 0; k < 9; k++) { float a = TAU * k / 9 + .3f; m.sphere(M4::trs({std::cos(a) * R * 1.05f, R * .2f, std::sin(a) * R * 1.05f}, {}, V3{1, 1, 1} * (R * .07f)), P(rgb(0xb3121b), M_GLOSSY), 8, 6); }
+    // Bow at the bottom (z+ is "down" when the wreath is stood up with rx(pi/2)).
+    V3 b{0, R * .25f, R * 1.0f};
+    for (int sd = -1; sd <= 1; sd += 2) m.sphere(M4::trs(b + V3{sd * R * .25f, 0, 0}, Q::rz(sd * .4f), {R * .26f, R * .12f, R * .15f}), P(rgb(0xc4161c), M_CLOTH), 12, 8);
+    for (int sd = -1; sd <= 1; sd += 2) m.roundBox(M4::trs(b + V3{sd * R * .15f, 0, R * .35f}, Q::ry(sd * .3f)), {R * .07f, R * .02f, R * .35f}, R * .015f, P(rgb(0xc4161c), M_CLOTH), 1);
+    m.computeBounds(); return m;
+}
+
+MeshData giftBox(Style s, V3 size, V3 paper, V3 ribbon) {
+    MeshData m; m.roundBox(M4::translate({0, size.y, 0}), size, std::min(size.x, size.y) * (mini(s) ? .12f : .2f), P(paper, M_PAINT), 2);
+    m.box(M4::translate({0, size.y, 0}), {size.x * .14f, size.y * 1.01f, size.z * 1.01f}, P(ribbon, M_GLOSSY));
+    m.box(M4::translate({0, size.y, 0}), {size.x * 1.01f, size.y * 1.01f, size.z * .14f}, P(ribbon, M_GLOSSY));
+    for (int sd = -1; sd <= 1; sd += 2) m.sphere(M4::trs({sd * size.x * .2f, size.y * 2.05f, 0}, Q::rz(sd * .5f), {size.x * .22f, size.y * .12f, size.z * .14f}), P(ribbon, M_GLOSSY), 10, 6);
+    m.computeBounds(); return m;
+}
+
+MeshData star(Style s, float R, V3 c) {
+    MeshData m; uint32_t ctr[2];
+    for (int f = 0; f < 2; f++) ctr[f] = m.add({0, 0, f ? -R * .25f : R * .25f}, {0, 0, f ? -1.f : 1.f}, P(c, M_GOLD));
+    uint32_t base = uint32_t(m.v.size());
+    for (int k = 0; k < 10; k++) {
+        float a = TAU * k / 10 + PI / 2, rr = (k & 1) ? R * .45f : R;
+        m.add({std::cos(a) * rr, std::sin(a) * rr, 0}, normalize(V3{std::cos(a), std::sin(a), .3f}), P(c, M_GOLD));
+    }
+    for (int k = 0; k < 10; k++) { m.tri(ctr[0], base + k, base + (k + 1) % 10); m.tri(ctr[1], base + (k + 1) % 10, base + k); }
+    m.computeBounds(); return m;
+}
+
+MeshData campfirePit(Style s, uint32_t seed) {
+    MeshData m; Rng r(seed);
+    for (int k = 0; k < 11; k++) {
+        float a = TAU * k / 11; MeshData st = rock(s, seed + k, {.12f, .08f, .1f}, .3f, M_STONE, rgb(0x6a6662));
+        m.append(st, M4::trs({std::cos(a) * .42f, .03f, std::sin(a) * .42f}, Q::ry(a)));
+    }
+    for (int k = 0; k < 4; k++) {
+        float a = k * PI / 4 + r.range(-.2f, .2f);
+        m.cylinder(M4::trs({std::cos(a) * .25f, .07f, std::sin(a) * .25f}, Q::ry(-a) * Q::rz(PI / 2 - .35f) * Q::rx(0)), .045f, .04f, .5f, P(rgb(0x4a3020), M_BARK), 8);
+    }
+    m.cylinder(M4::translate({0, .005f, 0}), .32f, .3f, .03f, P(rgb(0x1a1210), M_ROCK), 14);
+    m.computeBounds(); return m;
+}
+
+// ----------------------------------------------------------------------- vehicles
+MeshData toboggan(Style s, V3 c) {
+    MeshData m;
+    for (int k = 0; k < 5; k++) m.roundBox(M4::translate({-.18f + k * .09f, .05f, 0}), {.04f, .012f, .6f}, .008f, P(c * (k & 1 ? .9f : 1.f), M_WOOD), 1);
+    // Curled front.
+    std::vector<V3> curl; for (int k = 0; k <= 8; k++) { float a = k / 8.f * PI * .9f; curl.push_back({0, .05f + (1 - std::cos(a)) * .14f, .6f + std::sin(a) * .14f}); }
+    for (int k = -2; k <= 2; k++) { std::vector<V3> p = curl; for (auto& q : p) q.x = k * .09f; m.tube(p, std::vector<float>(p.size(), .03f), P(c, M_WOOD), 5); }
+    for (int k = -1; k <= 1; k += 2) m.roundBox(M4::translate({k * .2f, .1f, 0}), {.015f, .015f, .55f}, .01f, P(rgb(0x5a3a20), M_WOOD), 1);
+    m.computeBounds(); return m;
+}
+
+MeshData cutter(Style s, V3 body, V3 trim) {
+    MeshData m;
+    // Runners.
+    for (int sd = -1; sd <= 1; sd += 2) {
+        std::vector<V3> run; for (int k = 0; k <= 12; k++) { float u = k / 12.f; float z = mix(-1.1f, 1.3f, u); float y = .04f + (u > .8f ? std::pow((u - .8f) / .2f, 2.f) * .45f : 0); run.push_back({sd * .45f, y, z}); }
+        run.push_back({sd * .45f, .55f, 1.15f});
+        m.tube(run, std::vector<float>(run.size(), .025f), P(trim, M_GOLD), 6);
+        for (int k = 0; k < 3; k++) m.cylinder(M4::translate({sd * .45f, .04f, -.8f + k * .7f}), .02f, .02f, .3f, P(trim, M_GOLD), 6);
+    }
+    // Body: curved tub.
+    m.roundBox(M4::translate({0, .55f, -.15f}), {.52f, .22f, .75f}, .12f, P(body, M_PAINT), 3);
+    m.roundBox(M4::trs({0, .82f, -.78f}, Q::rx(-.25f)), {.52f, .28f, .1f}, .08f, P(body, M_PAINT), 3);
+    m.roundBox(M4::trs({0, .72f, .62f}, Q::rx(.5f)), {.5f, .2f, .06f}, .05f, P(body, M_PAINT), 3);
+    m.roundBox(M4::translate({0, .8f, -.35f}), {.46f, .07f, .3f}, .06f, P(rgb(0x2a1a3a), M_CLOTH), 2);  // seat cushion
+    m.torus(M4::trs({0, .78f, -.15f}, {}, {1.f, 1, 1.45f}), .52f, .02f, P(trim, M_GOLD), 28, 6);
+    // Shafts.
+    for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({sd * .35f, .55f, .7f}, Q::rx(PI / 2 - .05f)), .025f, .02f, 2.4f, P(rgb(0x3a2a1a), M_WOOD), 6);
+    m.computeBounds(); return m;
+}
+
+MeshData santaSleigh(Style s) {
+    MeshData m = cutter(s, rgb(0xa3121b), rgb(0xe0b84a));
+    // Gift sack.
+    m.sphere(M4::trs({0, 1.05f, -.65f}, {}, {.38f, .42f, .3f}), P(rgb(0x7a4a2a), M_CLOTH), 16, 10);
+    MeshData g = giftBox(s, {.12f, .1f, .12f}, rgb(0x2f7a3c), rgb(0xe0b84a)); m.append(g, M4::trs({.2f, 1.25f, -.6f}, Q::ry(.4f)));
+    MeshData g2 = giftBox(s, {.1f, .12f, .1f}, rgb(0x2a5d8f), rgb(0xf2efe6)); m.append(g2, M4::trs({-.18f, 1.3f, -.7f}, Q::ry(-.3f)));
+    m.computeBounds(); return m;
+}
+
+MeshData locomotive(Style s, V3 body) {
+    MeshData m; V3 black = rgb(0x18191b), brass = rgb(0xd9b13b), red = rgb(0x9a1a1a);
+    m.cylinder(M4::trs({0, 1.55f, 2.6f}, Q::rx(-PI / 2)), .62f, .62f, 3.6f, P(body, M_PAINT), 24);  // boiler
+    for (int k = 0; k < 3; k++) m.torus(M4::trs({0, 1.55f, .7f - k * 1.1f}, Q::rx(PI / 2)), .63f, .025f, P(brass, M_GOLD), 24, 6);
+    m.cylinder(M4::translate({0, 2.1f, 2.0f}), .2f, .3f, .9f, P(black, M_METAL), 14);              // smokestack
+    m.cylinder(M4::translate({0, 3.0f, 2.0f}), .33f, .26f, .2f, P(black, M_METAL), 14);
+    m.sphere(M4::trs({0, 2.15f, .6f}, {}, {.22f, .2f, .22f}), P(brass, M_GOLD), 12, 8);        // dome
+    m.roundBox(M4::translate({0, 1.9f, -1.6f}), {.9f, .95f, .8f}, .06f, P(body, M_PAINT), 2);     // cab
+    m.roundBox(M4::translate({0, 2.92f, -1.6f}), {1.0f, .07f, .95f}, .05f, P(black, M_METAL), 2);
+    m.box(M4::translate({0, 2.25f, -.85f}), {.45f, .3f, .02f}, P(rgb(0xffc77a), M_WINDOW));
+    m.box(M4::translate({0, .95f, .4f}), {.85f, .12f, 3.0f}, P(red, M_PAINT));                     // frame
+    m.sphere(M4::trs({0, 1.5f, 3.15f}, {}, {.2f, .2f, .08f}), P(rgb(0xfff0c0), M_LAMP), 12, 8); // headlamp
+    m.cone(M4::trs({0, .55f, 3.4f}, Q::rx(1.0f)), .7f, .6f, P(red, M_PAINT), 4);                   // cow catcher
+    for (int k = 0; k < 3; k++) for (int sd = -1; sd <= 1; sd += 2)
+        m.cylinder(M4::trs({sd * .78f, .55f, 1.6f - k * 1.2f}, Q::rz(PI / 2)), .5f, .5f, .1f, P(red, M_PAINT), 20);
+    m.computeBounds(); return m;
+}
+
+MeshData railCar(Style s, V3 body, bool passenger) {
+    MeshData m; V3 black = rgb(0x18191b);
+    m.roundBox(M4::translate({0, 1.7f, 0}), {1.05f, .95f, 3.2f}, .1f, P(body, M_PAINT), 2);
+    m.roundBox(M4::translate({0, 2.75f, 0}), {1.15f, .12f, 3.3f}, .1f, P(black, M_METAL), 2);
+    m.roundBox(M4::translate({0, 2.92f, 0}), {1.1f, .1f, 3.25f}, .1f, P(SNOW, M_SNOW), 2);
+    if (passenger) for (int k = 0; k < 5; k++) for (int sd = -1; sd <= 1; sd += 2) m.box(M4::translate({sd * 1.06f, 2.0f, -2.4f + k * 1.2f}), {.02f, .3f, .38f}, P(rgb(0xffc77a), M_WINDOW));
+    m.box(M4::translate({0, .75f, 0}), {.8f, .1f, 3.1f}, P(black, M_METAL));
+    for (int k = -1; k <= 1; k += 2) for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({sd * .7f, .42f, k * 2.2f}, Q::rz(PI / 2)), .4f, .4f, .1f, P(black, M_METAL), 16);
+    m.computeBounds(); return m;
+}
+
+MeshData rails(Style s, float x0, float x1, float z, float gauge) {
+    MeshData m; V3 steel = rgb(0x6a6a70), wood = rgb(0x3a2a20);
+    for (int sd = -1; sd <= 1; sd += 2) m.box(M4::translate({(x0 + x1) / 2, .1f, z + sd * gauge / 2}), {(x1 - x0) / 2, .04f, .035f}, P(steel, M_STEEL));
+    for (float x = x0; x < x1; x += .7f) m.box(M4::translate({x, .03f, z}), {.12f, .04f, gauge * .75f}, P(wood, M_WOOD));
+    m.computeBounds(); return m;
+}
+
+MeshData ladder(Style s, float h) {
+    MeshData m; V3 wood = rgb(0x8a6a44);
+    for (int sd = -1; sd <= 1; sd += 2) m.roundBox(M4::translate({sd * .22f, h / 2, 0}), {.025f, h / 2, .03f}, .01f, P(wood, M_WOOD), 1);
+    for (float y = .25f; y < h; y += .222f) m.cylinder(M4::trs({-.22f, y, 0}, Q::rz(-PI / 2)), .015f, .015f, .44f, P(wood, M_WOOD), 6);
+    m.computeBounds(); return m;
+}
+
+MeshData marketStall(Style s, V3 canopy, uint32_t seed, std::vector<LightOut>* lights, const M4* place) {
+    MeshData m; Rng r(seed); V3 wood = rgb(0x7a5a3a);
+    m.roundBox(M4::translate({0, .5f, 0}), {1.2f, .5f, .5f}, .04f, P(wood, M_WOOD), 1);
+    for (int a = -1; a <= 1; a += 2) for (int b = -1; b <= 1; b += 2) m.cylinder(M4::translate({a * 1.15f, 0, b * .45f}), .04f, .04f, 2.3f, P(wood, M_WOOD), 8);
+    for (int k = 0; k < 8; k++) {
+        V3 c = (k & 1) ? canopy : rgb(0xf2efe6);
+        m.roundBox(M4::trs({-1.2f + (k + .5f) * .3f, 2.35f, 0}, Q::rx(.12f)), {.15f, .04f, .75f}, .02f, P(c, M_CLOTH), 1);
+    }
+    m.roundBox(M4::trs({0, 2.42f, 0}, Q::rx(.12f)), {1.25f, .06f, .78f}, .05f, P(SNOW, M_SNOW), 2);
+    // Goods: candy canes / gifts / jars.
+    for (int k = 0; k < 7; k++) {
+        MeshData g = giftBox(s, V3{.09f, .07f, .09f} * r.range(.8f, 1.3f), k & 1 ? rgb(0xc8202e) : rgb(0x2f7a3c), rgb(0xf2c14e));
+        m.append(g, M4::trs({-1.0f + k * .32f, 1.0f, r.range(-.2f, .2f)}, Q::ry(r.range(-.5f, .5f))));
+    }
+    std::vector<V3> path{{-1.2f, 2.2f, .5f}, {1.2f, 2.2f, .5f}};
+    m.append(stringLights(s, path, 14, seed, nullptr, .12f), M4{});
+    pushLight(lights, place, {0, 1.9f, .9f}, V3{1.2f, .7f, .35f}, 5, .1f);
+    m.computeBounds(); return m;
+}
+
+MeshData windmill(Style s) {
+    MeshData m; V3 wall = rgb(0xe8dccb);
+    m.lathe(M4{}, {{1.3f, 0}, {1.25f, 2.5f}, {1.0f, 4.5f}, {.9f, 4.6f}}, P(wall, M_PAINT), 20);
+    m.lathe(M4::translate({0, 4.55f, 0}), {{1.15f, 0}, {.6f, .8f}, {.05f, 1.4f}}, P(rgb(0x4a3a30), M_ROOF), 20);
+    m.lathe(M4::translate({0, 4.62f, 0}), {{1.15f, 0}, {.58f, .82f}, {.05f, 1.42f}}, P(SNOW, M_SNOW), 20);
+    m.box(M4::translate({0, .9f, 1.27f}), {.4f, .9f, .05f}, P(rgb(0x6b2a20), M_PAINT));
+    m.box(M4::translate({0, 3.0f, 1.12f}), {.25f, .3f, .05f}, P(rgb(0xffc77a), M_WINDOW));
+    m.computeBounds(); return m;
+}
+
+MeshData windmillSails(Style s) {
+    MeshData m; V3 wood = rgb(0x6a4a30), cloth = rgb(0xf0ebe0);
+    m.cylinder(M4::trs({0, 0, -.2f}, Q::rx(PI / 2)), .12f, .1f, .4f, P(wood, M_WOOD), 10);
+    for (int k = 0; k < 4; k++) {
+        Q q = Q::rz(k * PI / 2);
+        m.box(M4::trs(q.rotate({0, 1.6f, .25f}), q), {.05f, 1.6f, .04f}, P(wood, M_WOOD));
+        m.box(M4::trs(q.rotate({.28f, 1.9f, .27f}), q), {.24f, 1.2f, .01f}, P(cloth, M_CLOTH));
+    }
+    m.computeBounds(); return m;
+}
+
+MeshData nativityShelter(Style s, std::vector<LightOut>* lights, const M4* place) {
+    MeshData m; V3 wood = rgb(0x5a4030);
+    for (int a = -1; a <= 1; a += 2) for (int b = -1; b <= 1; b += 2) m.cylinder(M4::trs({a * 1.6f, 0, b * 1.0f}, Q::rz(a * .02f)), .09f, .08f, 2.4f + (b < 0 ? .3f : 0), P(wood, M_BARK), 10);
+    m.roundBox(M4::trs({0, 2.7f, 0}, Q::rx(.18f)), {1.95f, .07f, 1.35f}, .04f, P(rgb(0x6b5a40), M_ROOF), 2);
+    m.roundBox(M4::trs({0, 2.82f, 0}, Q::rx(.18f)), {2.0f, .12f, 1.4f}, .1f, P(SNOW, M_SNOW), 3);
+    for (int k = -1; k <= 1; k += 2) m.cylinder(M4::trs({-1.65f, 2.45f, k * .95f}, Q::rz(-PI / 2)), .07f, .07f, 3.3f, P(wood, M_BARK), 8);
+    // Back wall of boards.
+    for (int k = 0; k < 8; k++) m.roundBox(M4::trs({-1.4f + k * .4f, 1.3f, -1.1f}, Q::rz(.02f * (k % 3 - 1))), {.19f, 1.3f, .03f}, .02f, P(wood * (.85f + .05f * (k % 3)), M_WOOD), 1);
+    // Straw floor.
+    m.cylinder(M4::trs({0, 0, 0}, {}, {1.5f, 1, .8f}), 1.f, .95f, .06f, P(rgb(0xc9a75a), M_COTTON), 24);
+    MeshData lt = lantern(s);
+    m.append(lt, M4::translate({.6f, 2.0f, .3f}));
+    pushLight(lights, place, {.6f, 2.15f, .3f}, V3{1.4f, .8f, .4f}, 7, .2f);
+    // Star on the roof.
+    MeshData st = star(s, .22f); m.append(st, M4::translate({0, 3.25f, .35f}));
+    m.computeBounds(); return m;
+}
+
+MeshData manger(Style s) {
+    MeshData m; V3 wood = rgb(0x7a5a3a);
+    for (int sd = -1; sd <= 1; sd += 2) {
+        m.roundBox(M4::trs({0, .3f, sd * .18f}, Q::rx(sd * -.35f)), {.45f, .16f, .02f}, .01f, P(wood, M_WOOD), 1);
+        m.box(M4::trs({sd * .42f, .2f, 0}, Q::rz(0)), {.03f, .2f, .22f}, P(wood, M_WOOD));
+    }
+    m.sphere(M4::trs({0, .42f, 0}, {}, {.42f, .08f, .2f}), P(rgb(0xd9b766), M_COTTON), 16, 8);
+    m.computeBounds(); return m;
+}
+
+MeshData horse(Style s) { MeshData m; return m; }
+
+MeshData waterfallSheet(float w, float h) {
+    MeshData m; m.grid(-w / 2, 0, w / 2, h, 24, 32, [](float, float) { return 0.f; }, [](float, float, float, V3) { return Paint{rgb(0xdfeef2), M_WATER}; });
+    m.computeBounds(); return m;
+}
+
+} // namespace wp

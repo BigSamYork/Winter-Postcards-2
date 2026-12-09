@@ -1,0 +1,501 @@
+// Winter Postcards 2 player: window modes, the journey show clock, keyboard controls and the
+// live switch between the two art styles (S). Modes and keys mirror the 1.4.5 player.
+#include "player.hpp"
+#include "../core/image.hpp"
+#include <shellapi.h>
+#include <shlobj.h>
+#include <bcrypt.h>
+#include <chrono>
+#include <cwchar>
+#include <memory>
+
+using namespace wp;
+
+namespace {
+using Clock = std::chrono::steady_clock;
+constexpr wchar_t kCaption[] = L"Winter Postcards 2";
+constexpr wchar_t kAbout[] =
+    L"Winter Postcards 2 (2.0.0-r1)\n\n"
+    L"A 3D re-creation of Winter Postcards 1.4.5 (github.com/BigSamYork/Winter-Postcards, MIT) in two art styles: "
+    L"Storybook 3D and Stop-Motion Miniature. The original choreography drives every character.\n\n"
+    L"S: switch style. Right Arrow or Space: fade. N or Page Down: cut.\n"
+    L"B: call polar bears. Y: call the yeti. P or Pause/Break: pause/resume.\n"
+    L"1-9: 10-90 second hold. 0: 60-120 seconds. A: original timing.\n"
+    L"G: garage framing. F or F11: full screen / window. F12: save a picture. F1: keys. F2: frame rate. Esc: exit.\n\n"
+    L"Command line: /w window, /garage, /s screen saver, /c about, /p <hwnd> preview,\n"
+    L"/storybook or /miniature (start style), /seed <n>, /card <story> <plate>.";
+
+enum class Mode { Show, Window, Saver, Preview, Config };
+constexpr float kScales[] = {1.f, .85f, .72f, .6f, .5f};
+constexpr int kLevels = int(std::size(kScales));
+
+std::wstring widen(const char* s) { std::wstring w; while (*s) w += wchar_t(*s++); return w; }
+
+struct Options {
+    Mode mode = Mode::Show; bool garage = false; HWND parent = nullptr;
+    int style = -1; bool seeded = false; uint32_t seed = 0; int cardStory = -1, cardPlate = 0;
+};
+
+class App {
+public:
+    explicit App(const Options& o) : opt(o), mode(o.mode), garage(o.garage) {}
+    bool done = false;
+
+    void create(HINSTANCE inst) {
+        WNDCLASSW wc{}; wc.lpfnWndProc = proc; wc.hInstance = inst; wc.lpszClassName = L"WinterPostcards2.Player";
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+        wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+        if (!RegisterClassW(&wc)) throw std::runtime_error("Cannot register the player window");
+        RECT r{}; DWORD winStyle = WS_POPUP, ex = 0;
+        if (mode == Mode::Preview) { winStyle = WS_CHILD; GetClientRect(opt.parent, &r); }
+        else if (mode == Mode::Window) { winStyle = WS_OVERLAPPEDWINDOW; r = windowedRect(); }
+        else { r = monitorRect(nullptr); ex = WS_EX_TOPMOST; fullscreen = true; }
+        self = this;
+        hwnd = CreateWindowExW(ex, wc.lpszClassName, kCaption, winStyle, r.left, r.top, r.right - r.left, r.bottom - r.top, opt.parent, nullptr, inst, nullptr);
+        if (!hwnd) throw std::runtime_error("Cannot create the player window");
+
+        gpu.create(false);
+        renderer = std::make_unique<Renderer>();
+        renderer->init(gpu, 1280, 600, 4);
+        lib = std::make_unique<Library>(gpu);
+        world = std::make_unique<World>(gpu, *lib);
+        prep = std::make_unique<Preparer>(*world);
+        timer.init(gpu.dev.Get());
+        createSwapChain();
+        overlay.init(); overlay.attach(swap.Get());
+
+        uint32_t seed = opt.seed;
+        if (!opt.seeded && BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&seed), sizeof seed, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0)
+            throw std::runtime_error("Cannot choose a route");
+        clock = std::make_unique<JourneyClock>(seed);
+        clock->settingSeconds = loadHold();
+        if (opt.cardStory >= 0) clock->force(Story(opt.cardStory), opt.cardPlate, shuffleKey(seed ^ 0x51ed27u));
+        style = opt.style >= 0 ? Style(opt.style) : loadStyle();
+        targetStyle = style;
+
+        HDC dc = GetDC(hwnd); int hz = GetDeviceCaps(dc, VREFRESH); ReleaseDC(hwnd, dc);
+        budgetMs = 1000.0 / std::clamp(hz > 1 ? hz : 60, 30, 60) * .85;
+
+        ShowWindow(hwnd, SW_SHOW);
+        if (mode != Mode::Preview) SetForegroundWindow(hwnd);
+        GetCursorPos(&mouse0); start = last = Clock::now();
+        if (fullscreen && mode == Mode::Show) SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+    }
+
+    void run() {
+        MSG msg{};
+        while (!done) {
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                if (msg.message == WM_QUIT) done = true;
+                TranslateMessage(&msg); DispatchMessageW(&msg);
+            }
+            if (done) break;
+            if (IsIconic(hwnd)) { WaitMessage(); last = Clock::now(); continue; }
+            auto t = Clock::now();
+            double dt = std::min(std::chrono::duration<double>(t - last).count(), .25);
+            last = t;
+            frame(dt);
+            if (paused && !overlayAnimating()) MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
+        }
+        if (fullscreen && mode == Mode::Show) SetThreadExecutionState(ES_CONTINUOUS);
+        ShowWindow(hwnd, SW_HIDE);
+    }
+
+private:
+    static inline App* self = nullptr;
+    Options opt; Mode mode; bool garage, fullscreen = false, paused = false, resized = false, showHelp = false;
+    HWND hwnd = nullptr; RECT restoreRect{};
+    Gpu gpu; std::unique_ptr<Renderer> renderer; std::unique_ptr<Library> lib; std::unique_ptr<World> world; std::unique_ptr<Preparer> prep;
+    ComPtr<IDXGISwapChain1> swap; ComPtr<ID3D11RenderTargetView> backRTV; int backW = 0, backH = 0;
+    Overlay overlay; GpuTimer timer;
+    std::unique_ptr<JourneyClock> clock;
+    Style style = Style::Storybook, targetStyle = Style::Storybook, fromStyle = Style::Storybook;
+    double styleFade = -1;  // seconds into a style dissolve, <0 none
+    bool started = false, pendingCue = false, pendingCut = false, snapRequested = false;
+    std::string plannedKeys; std::wstring titleShown;
+    std::wstring label; Clock::time_point labelAt{}, helpAt{}, start{}, last{};
+    POINT mouse0{}; uint32_t frameIndex = 0;
+    int level = 0; double budgetMs = 14, cardMs = -1, overSince = -1, underSince = -1;
+    bool showStats = false; double fps = 0, gpuCardMs = 0;
+
+    // ------------------------------------------------------------ window helpers
+    static RECT windowedRect() { RECT r{60, 60, 1060, 529}; AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE); return r; }
+    static RECT monitorRect(HWND w) {
+        MONITORINFO mi{sizeof mi}; HMONITOR mon;
+        if (w) mon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        else { POINT pt{}; GetCursorPos(&pt); mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY); }
+        if (!GetMonitorInfoW(mon, &mi)) throw std::runtime_error("Cannot locate the display");
+        return mi.rcMonitor;
+    }
+    void setFullscreen(bool on) {
+        if (on == fullscreen || mode == Mode::Preview || mode == Mode::Saver) return;
+        if (on) {
+            GetWindowRect(hwnd, &restoreRect);
+            RECT r = monitorRect(hwnd);
+            SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+            SetWindowPos(hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+        } else {
+            RECT r = restoreRect.right > restoreRect.left ? restoreRect : windowedRect();
+            SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+            SetWindowPos(hwnd, HWND_NOTOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            SetThreadExecutionState(ES_CONTINUOUS);
+            titleShown.clear();
+        }
+        fullscreen = on; resized = true;
+    }
+
+    // ------------------------------------------------------------ swap chain
+    void createSwapChain() {
+        ComPtr<IDXGIDevice> dxdev; check(gpu.dev.As(&dxdev), "IDXGIDevice");
+        ComPtr<IDXGIAdapter> adapter; check(dxdev->GetAdapter(&adapter), "adapter");
+        ComPtr<IDXGIFactory2> factory; check(adapter->GetParent(IID_PPV_ARGS(&factory)), "DXGI factory");
+        DXGI_SWAP_CHAIN_DESC1 d{}; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1;
+        d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; d.BufferCount = 2; d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; d.Scaling = DXGI_SCALING_STRETCH;
+        if (FAILED(factory->CreateSwapChainForHwnd(gpu.dev.Get(), hwnd, &d, nullptr, nullptr, &swap))) {
+            d.BufferCount = 1; d.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+            check(factory->CreateSwapChainForHwnd(gpu.dev.Get(), hwnd, &d, nullptr, nullptr, &swap), "swap chain");
+        }
+        factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+        bindBackBuffer();
+    }
+    void bindBackBuffer() {
+        ComPtr<ID3D11Texture2D> bb; check(swap->GetBuffer(0, IID_PPV_ARGS(&bb)), "back buffer");
+        check(gpu.dev->CreateRenderTargetView(bb.Get(), nullptr, &backRTV), "back buffer view");
+        D3D11_TEXTURE2D_DESC td{}; bb->GetDesc(&td); backW = int(td.Width); backH = int(td.Height);
+    }
+    void resizeSwapChain() {
+        RECT rc{}; GetClientRect(hwnd, &rc);
+        int w = std::max<int>(rc.right, 1), h = std::max<int>(rc.bottom, 1);
+        if (w == backW && h == backH) return;
+        overlay.detach(); backRTV.Reset(); gpu.ctx->OMSetRenderTargets(0, nullptr, nullptr); gpu.ctx->Flush();
+        check(swap->ResizeBuffers(0, UINT(w), UINT(h), DXGI_FORMAT_UNKNOWN, 0), "ResizeBuffers");
+        bindBackBuffer(); overlay.attach(swap.Get());
+    }
+
+    // The 1280:600 picture inside the client area (garage framing leaves 200/800 black on top).
+    D2D1_RECT_F pictureRect() const {
+        float g = garage ? 800.f : 600.f, s = std::min(backW / 1280.f, backH / g);
+        float w = 1280 * s, h = 600 * s, x = (backW - w) * .5f, y = (backH - g * s) * .5f + (garage ? 200 * s : 0);
+        return {std::floor(x), std::floor(y), std::floor(x) + std::floor(w), std::floor(y) + std::floor(h)};
+    }
+    void fitRenderer(const D2D1_RECT_F& pic) {
+        int w, h;
+        if (mode == Mode::Preview) { w = 640; h = 300; }
+        else {
+            float s = kScales[level];
+            w = std::clamp(int((pic.right - pic.left) * s) & ~1, 640, 3840);
+            h = int(std::lround(w * 600.0 / 1280.0));
+        }
+        if (w != renderer->width() || h != renderer->height()) renderer->resize(w, h);
+    }
+
+    // ------------------------------------------------------------ show
+    static std::string cardKey(const Playing& p, Style s) {
+        return std::to_string(int(p.card.story)) + "/" + std::to_string(p.card.plate) + "/" + std::to_string(p.card.seed) + "/" + std::to_string(int(s));
+    }
+    PostcardIn postcard(const Playing& p, Style s) const {
+        PostcardIn in; in.story = int(p.card.story); in.plate = p.card.plate; in.time = p.clock; in.seed = p.card.seed;
+        in.bearStart = p.bearStart; in.yetiStart = p.yetiStart; in.evening = clock->weather; in.showKey = clock->key;
+        in.style = s; in.frameIndex = frameIndex;
+        return in;
+    }
+    PrepJob job(const Playing& p, Style s) const {
+        PrepJob j; j.key = cardKey(p, s); j.in = postcard(p, s); j.from = p.clock;
+        j.to = p.card.story == Story::Elves ? std::max(p.clock, kElfFarewell) + 5 : p.clock + 135;
+        return j;
+    }
+    Playing peekNext() const {
+        JourneyClock c = *clock;
+        if (c.fading) c.finish();
+        c.cue();
+        return c.incoming;
+    }
+    // Keeps the preparer working on what the show needs next, in priority order.
+    void plan(const Playing& next) {
+        std::vector<PrepJob> jobs;
+        Style other = style == Style::Storybook ? Style::Miniature : Style::Storybook;
+        jobs.push_back(job(clock->now, targetStyle));
+        if (clock->fading) jobs.push_back(job(clock->incoming, targetStyle));
+        jobs.push_back(job(next, targetStyle));
+        if (targetStyle != style) { jobs.push_back(job(clock->now, style)); jobs.push_back(job(next, style)); }
+        else if (mode != Mode::Preview) {
+            jobs.push_back(job(clock->now, other));
+            if (clock->fading) jobs.push_back(job(clock->incoming, other));
+            jobs.push_back(job(next, other));
+        }
+        std::string keys; for (auto& j : jobs) keys += j.key + ";";
+        if (keys != plannedKeys) { prep->want(jobs); plannedKeys = keys; }
+    }
+    bool cardReady(const Playing& p, Style s) { return prep->ready(cardKey(p, s)); }
+
+    void update(double dt) {
+        Playing next = peekNext();
+        plan(next);
+        auto err = prep->error();
+        if (!err.empty()) throw std::runtime_error(err);
+        if (!started) {
+            if (!cardReady(clock->now, style)) return;
+            started = true; last = Clock::now();
+        }
+        bool nextReady = cardReady(next, style);
+        if (pendingCut && (clock->fading || nextReady)) { clock->cut(); pendingCut = false; styleFade = -1; }
+        if (pendingCue && nextReady) { clock->cue(); pendingCue = false; }
+        // Style switch once the current postcard(s) exist in the new style.
+        if (targetStyle != style && cardReady(clock->now, targetStyle) && (!clock->fading || cardReady(clock->incoming, targetStyle))) {
+            fromStyle = style; style = targetStyle; styleFade = clock->fading ? -1 : 0;
+            saveStyle(style); say(widen(styleName(style)));
+        }
+        if (!paused) {
+            bool wasFading = clock->fading;
+            clock->tick(dt, nextReady);
+            if (clock->fading && !wasFading) styleFade = -1;
+            if (styleFade >= 0) { styleFade += dt; if (styleFade >= .8) styleFade = -1; }
+        }
+    }
+
+    void renderCard(const Playing& p, Style s, int slot) {
+        FrameDesc f; world->compose(f, postcard(p, s));
+        renderer->render(f, slot, frameIndex);
+    }
+
+    void frame(double dt) {
+        if (resized) { resized = false; resizeSwapChain(); }
+        update(dt);
+        D2D1_RECT_F pic = pictureRect();
+        fitRenderer(pic);
+        auto* c = gpu.ctx.Get();
+        float black[4] = {0, 0, 0, 1};
+        c->ClearRenderTargetView(backRTV.Get(), black);
+        int cards = 0; float blend = 0;
+        if (started) {
+            timer.begin(c);
+            renderCard(clock->now, styleFade >= 0 ? fromStyle : style, 0); cards = 1;
+            if (clock->fading) { renderCard(clock->incoming, style, 1); cards = 2; blend = ease(float(clock->phase / JourneyClock::fadeSeconds)); }
+            else if (styleFade >= 0) { renderCard(clock->now, style, 1); cards = 2; blend = ease(float(styleFade / .8)); }
+            renderer->present(backRTV.Get(), int(pic.left), int(pic.top), int(pic.right - pic.left), int(pic.bottom - pic.top), blend);
+            timer.end(c, cards);
+            if (!paused) frameIndex++;
+            if (snapRequested) { snapRequested = false; snapshot(pic); }
+        }
+        Overlay::Content oc;
+        if (!started) oc.splash = L"Winter Postcards 2  \u2022  preparing the first postcard\u2026";
+        if (mode != Mode::Preview && mode != Mode::Saver) {
+            double age = seconds(labelAt);
+            if (paused && label.empty()) { oc.label = L"Paused"; oc.labelAlpha = 1; }
+            else if (!label.empty() && age < 3.0) { oc.label = label; oc.labelAlpha = float(std::min(1.0, std::min(age / .15, (3.0 - age) / .6))); }
+            if (targetStyle != style) { oc.label = L"Preparing " + widen(styleName(targetStyle)) + L"\u2026"; oc.labelAlpha = 1; }
+            else if ((pendingCue || pendingCut) && started) { oc.label = L"Preparing the next postcard\u2026"; oc.labelAlpha = 1; }
+            double h = seconds(helpAt);
+            if (showHelp) { oc.helpAlpha = float(std::min(1.0, h / .2)); if (h > 12) showHelp = false; }
+            oc.helpTitle = L"Winter Postcards 2  \u2022  " + widen(styleName(style));
+            if (showStats) {
+                wchar_t s[256]; auto& n = clock->now;
+                swprintf(s, 256, L"%.0f fps  \u2022  GPU %.1f ms per postcard  \u2022  %dx%d (%d%%)  \u2022  story %d plate %d seed %u  t %.1f s  hold %.0f/%.0f s",
+                         fps, gpuCardMs, renderer->width(), renderer->height(), int(kScales[level] * 100), int(n.card.story), n.card.plate, n.card.seed,
+                         n.clock, n.holdAge, clock->hold());
+                oc.stats = s;
+            }
+        }
+        if (dt > 0) fps = fps <= 0 ? 1 / dt : fps + (1 / dt - fps) * .05;
+        overlay.draw(pic, oc);
+        HRESULT hr = swap->Present(1, 0);
+        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) throw std::runtime_error("The graphics device was removed");
+        adapt();
+        updateTitle();
+    }
+
+    bool overlayAnimating() const { return showHelp || (!label.empty() && seconds(labelAt) < 3.2); }
+    static double seconds(Clock::time_point since) { return std::chrono::duration<double>(Clock::now() - since).count(); }
+    void say(std::wstring s) { label = std::move(s); labelAt = Clock::now(); }
+
+    // Dynamic resolution: one postcard must fit the 60 Hz budget (crossfades, which draw two, may run
+    // nearer 30 fps). A capable GPU stays at 100 %; weaker ones trade resolution for smoothness.
+    void adapt() {
+        double ms; int cards;
+        while (timer.poll(gpu.ctx.Get(), ms, cards)) {
+            if (cards > 0) gpuCardMs = ms / cards;
+            if (mode == Mode::Preview || cards == 0 || seconds(start) < 4) continue;
+            double card = ms / cards;
+            cardMs = cardMs < 0 ? card : cardMs + (card - cardMs) * .08;
+            double worst = cardMs, t = seconds(start);
+            if (worst > budgetMs && level < kLevels - 1) { if (overSince < 0) overSince = t; } else overSince = -1;
+            if (overSince >= 0 && t - overSince > 1.5) { level++; overSince = underSince = cardMs = -1; return; }
+            float s0 = kScales[level], s1 = level ? kScales[level - 1] : s0;
+            if (level > 0 && worst * (s1 * s1) / (s0 * s0) < budgetMs * .8) { if (underSince < 0) underSince = t; } else underSince = -1;
+            if (underSince >= 0 && t - underSince > 8) { level--; overSince = underSince = cardMs = -1; return; }
+        }
+    }
+
+    void updateTitle() {
+        if (fullscreen || mode == Mode::Preview) return;
+        std::wstring t = std::wstring(kCaption) + L" - " + widen(title(clock->now.card.story)) + L" [" + widen(styleName(style)) + L"]";
+        if (clock->fading) t += L" (crossfading)";
+        if (!label.empty() && seconds(labelAt) < 3) t += L" - " + label;
+        if (paused) t += L" (paused)";
+        if (t != titleShown) { SetWindowTextW(hwnd, t.c_str()); titleShown = t; }
+    }
+
+    // Saves the on-screen picture (before text) to Pictures\Winter Postcards 2.
+    void snapshot(const D2D1_RECT_F& pic) {
+        try {
+            ComPtr<ID3D11Texture2D> bb; check(swap->GetBuffer(0, IID_PPV_ARGS(&bb)), "back buffer");
+            D3D11_TEXTURE2D_DESC d{}; bb->GetDesc(&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
+            ComPtr<ID3D11Texture2D> st; check(gpu.dev->CreateTexture2D(&d, nullptr, &st), "snapshot texture");
+            gpu.ctx->CopyResource(st.Get(), bb.Get());
+            D3D11_MAPPED_SUBRESOURCE m{}; check(gpu.ctx->Map(st.Get(), 0, D3D11_MAP_READ, 0, &m), "snapshot map");
+            int x0 = int(pic.left), y0 = int(pic.top), w = int(pic.right - pic.left), h = int(pic.bottom - pic.top);
+            std::vector<uint8_t> rgba(size_t(w) * h * 4);
+            for (int y = 0; y < h; y++) {
+                const uint8_t* row = (const uint8_t*)m.pData + size_t(y0 + y) * m.RowPitch + size_t(x0) * 4;
+                for (int x = 0; x < w; x++) {
+                    uint8_t* o = &rgba[(size_t(y) * w + x) * 4];
+                    o[0] = row[x * 4 + 2]; o[1] = row[x * 4 + 1]; o[2] = row[x * 4]; o[3] = 255;
+                }
+            }
+            gpu.ctx->Unmap(st.Get(), 0);
+            PWSTR pics = nullptr; std::wstring dir;
+            if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Pictures, 0, nullptr, &pics))) dir = pics;
+            CoTaskMemFree(pics);
+            dir += L"\\Winter Postcards 2"; CreateDirectoryW(dir.c_str(), nullptr);
+            SYSTEMTIME tm; GetLocalTime(&tm);
+            wchar_t name[96]; swprintf(name, 96, L"\\WP2-%04d%02d%02d-%02d%02d%02d.png", tm.wYear, tm.wMonth, tm.wDay, tm.wHour, tm.wMinute, tm.wSecond);
+            writeImage(dir + name, w, h, rgba);
+            say(L"Saved Pictures\\Winter Postcards 2" + std::wstring(name));
+        } catch (const std::exception&) { say(L"The picture could not be saved"); }
+    }
+
+    // ------------------------------------------------------------ controls (see the original journey.hpp)
+    void call(WPARAM key) {
+        auto& p = clock->now;
+        Guest scheduled = visits(p.card.story, p.card.plate, p.card.seed).cast;
+        double elapsed = p.clock - arrivalStart(p.card.seed);
+        bool bear = key == 'B';
+        if (!clock->fading && (bear ? p.bearStart : p.yetiStart) < 0 && elapsed >= 0 &&
+            (elapsed < kTrailSeconds || (!bear && (p.card.plate == 4 || (p.card.plate == 29 && p.card.story != Story::Snowballs)))) &&
+            scheduled == (bear ? Guest::Bears : Guest::Yeti)) {
+            say(bear ? L"Polar bears on the trail" : L"Yeti on the trail"); return;
+        }
+        clock->call(bear ? Story::Bears : Story::Yeti);
+        say((bear ? clock->bearPending : clock->yetiPending) ? L"Wildlife requested for the next snowy trail" : bear ? L"Polar bears on the trail" : L"Yeti on the trail");
+    }
+    void hold(int val) {
+        if (val != clock->settingSeconds) {
+            if (!saveHold(val)) { MessageBoxW(hwnd, L"The new scene hold could not be saved. The setting was not changed.", kCaption, MB_OK | MB_ICONERROR); return; }
+            clock->settingSeconds = val;
+        }
+        say(val < 0 ? L"Scene hold: original timing" : val == 0 ? L"Scene hold: 60-120 seconds" : L"Scene hold: " + std::to_wstring(val) + L" seconds");
+    }
+    // Returns true if the key is a show key (handled); false for other keys.
+    bool showKey(WPARAM key, bool repeat) {
+        bool digit = (key >= '0' && key <= '9') || (key >= VK_NUMPAD0 && key <= VK_NUMPAD9);
+        bool known = key == 'P' || key == VK_PAUSE || key == VK_RIGHT || key == VK_SPACE || key == 'N' || key == VK_NEXT || key == 'B' || key == 'Y' ||
+                     key == 'A' || digit || key == 'G' || key == 'S';
+        if (!known) return false;
+        if (repeat || !clock) return true;
+        if (key == 'P' || key == VK_PAUSE) { paused = !paused; if (!paused) last = Clock::now(); label.clear(); return true; }
+        if (key == 'G') { garage = !garage; return true; }
+        if (key == 'S') { targetStyle = targetStyle == Style::Storybook ? Style::Miniature : Style::Storybook; if (targetStyle == style) say(widen(styleName(style))); return true; }
+        if (!started) return true;
+        if (key == VK_RIGHT || key == VK_SPACE) { if (!clock->fading) pendingCue = true; return true; }
+        if (key == 'N' || key == VK_NEXT) { pendingCut = true; pendingCue = false; return true; }
+        if (key == 'B' || key == 'Y') { call(key); return true; }
+        hold(key == 'A' ? -1 : int(key >= VK_NUMPAD0 ? key - VK_NUMPAD0 : key - '0') * 10);
+        return true;
+    }
+
+    bool message(UINT msg, WPARAM wp, LPARAM lp, LRESULT& result) {
+        result = 0;
+        switch (msg) {
+        case WM_ERASEBKGND: result = 1; return true;
+        case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(hwnd, &ps); EndPaint(hwnd, &ps); return true; }
+        case WM_SIZE: resized = true; return false;
+        case WM_SETCURSOR:
+            if ((fullscreen || mode == Mode::Saver) && LOWORD(lp) == HTCLIENT) { SetCursor(nullptr); result = TRUE; return true; }
+            return false;
+        case WM_KEYDOWN: case WM_SYSKEYDOWN: {
+            if (mode == Mode::Preview) return false;
+            bool repeat = (lp & (1L << 30)) != 0;
+            if (msg == WM_KEYDOWN && showKey(wp, repeat)) return true;
+            if (mode == Mode::Saver || wp == VK_ESCAPE || (msg == WM_SYSKEYDOWN && wp == VK_F4)) { done = true; return true; }
+            if (repeat) return true;
+            if ((msg == WM_SYSKEYDOWN && wp == VK_RETURN) || (msg == WM_KEYDOWN && (wp == 'F' || wp == VK_F11))) { setFullscreen(!fullscreen); return true; }
+            if (msg == WM_KEYDOWN && wp == VK_F1) { showHelp = !showHelp; helpAt = Clock::now(); return true; }
+            if (msg == WM_KEYDOWN && wp == VK_F2) { showStats = !showStats; return true; }
+            if (msg == WM_KEYDOWN && wp == VK_F12) { snapRequested = true; return true; }
+            return false;
+        }
+        case WM_MOUSEMOVE:
+            if (mode == Mode::Saver && seconds(start) > 1) {
+                POINT pt{};
+                if (GetCursorPos(&pt) && (std::abs(pt.x - mouse0.x) > 5 || std::abs(pt.y - mouse0.y) > 5)) done = true;
+            }
+            return false;
+        case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_MOUSEWHEEL:
+            if (mode == Mode::Saver) done = true;
+            return false;
+        case WM_ACTIVATEAPP: if (mode == Mode::Saver && !wp && seconds(start) > 1) done = true; return false;
+        case WM_CLOSE: case WM_DESTROY: done = true; return true;
+        }
+        return false;
+    }
+    static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+        LRESULT r = 0;
+        if (self && self->hwnd == w && self->message(msg, wp, lp, r)) return r;
+        return DefWindowProcW(w, msg, wp, lp);
+    }
+};
+
+Options parse() {
+    int argc = 0; LPWSTR* args = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!args) throw std::runtime_error("Cannot read the command line");
+    std::vector<std::wstring> av(args, args + argc); LocalFree(args);
+    Options o;
+    std::wstring exe = av[0]; for (auto& ch : exe) ch = wchar_t(towlower(ch));
+    bool scr = exe.size() > 4 && exe.substr(exe.size() - 4) == L".scr";
+    if (argc == 1 && scr) o.mode = Mode::Saver;
+    for (int i = 1; i < argc; i++) {
+        std::wstring a = av[size_t(i)]; for (auto& ch : a) ch = wchar_t(towlower(ch));
+        auto next = [&]() -> std::wstring { if (i + 1 >= argc) throw std::runtime_error("Missing value after an option"); return av[size_t(++i)]; };
+        if (a == L"/w") o.mode = Mode::Window;
+        else if (a == L"/s") o.mode = Mode::Saver;
+        else if (a == L"/show") o.mode = Mode::Show;
+        else if (a == L"/garage") o.garage = true;
+        else if (a == L"/c" || a.rfind(L"/c:", 0) == 0) o.mode = Mode::Config;
+        else if (a == L"/p" || a.rfind(L"/p:", 0) == 0) {
+            std::wstring h = a.size() > 3 ? a.substr(3) : next(); wchar_t* end = nullptr;
+            o.parent = reinterpret_cast<HWND>(UINT_PTR(wcstoull(h.c_str(), &end, 0)));
+            if (!end || *end || !IsWindow(o.parent)) throw std::runtime_error("Invalid preview window");
+            o.mode = Mode::Preview;
+        }
+        else if (a == L"/storybook") o.style = 0;
+        else if (a == L"/miniature") o.style = 1;
+        else if (a == L"/seed") { o.seed = uint32_t(wcstoul(next().c_str(), nullptr, 0)); o.seeded = true; }
+        else if (a == L"/card") { o.cardStory = _wtoi(next().c_str()); o.cardPlate = _wtoi(next().c_str()); }
+        else throw std::runtime_error("Use /w for a window, /garage for garage framing, /s for screen saver mode or /c for the key list.");
+    }
+    return o;
+}
+
+Mode gMode = Mode::Show;
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+    if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return 1;
+    int result = 0;
+    try {
+        Options o = parse(); gMode = o.mode;
+        if (o.mode == Mode::Config) { MessageBoxW(nullptr, kAbout, kCaption, MB_OK); return 0; }
+        SetProcessDPIAware();
+        auto app = std::make_unique<App>(o);
+        app->create(inst);
+        app->run();
+        // Worker threads may be mid-build; the OS reclaims everything faster than an orderly join.
+        ExitProcess(0);
+    } catch (const std::exception& e) {
+        if (gMode != Mode::Preview) MessageBoxA(nullptr, e.what(), "Winter Postcards 2", MB_OK | MB_ICONERROR);
+        result = 1;
+    }
+    CoUninitialize();
+    return result;
+}

@@ -1,0 +1,454 @@
+#include "renderer.hpp"
+#include <cstring>
+#include <algorithm>
+
+namespace wp {
+
+namespace {
+struct alignas(16) SceneCB {
+    float viewProj[16], invViewProj[16], shadowVP[2][16];
+    float camPos[4], sunDir[4], sunColor[4], skyAmb[4], groundAmb[4], rimColor[4], fogColor[4], fogParams[4], screen[4], lensP[4];
+    float lightPos[kMaxLights][4], lightCol[kMaxLights][4];
+    float counts[4];
+    float skyZenith[4], skyHorizon[4], skyHaze[4], skySunDir[4], skySunCol[4], skyMoonDir[4], skyAurora[4], skyMisc[4];
+};
+struct alignas(16) PostCB { float texel[4], grade0[4], grade1[4], lift[4], gain[4], dof[4], frame[4]; };
+struct GpuInstance { float r[3][4]; float tint[4]; float mat[4]; };
+struct GpuParticle { float posSize[4]; float col[4]; float kind[4]; };
+
+void put(float* d, const M4& m) { M4 t = m.transposed(); memcpy(d, t.m, 64); }
+void put4(float* d, V3 v, float w) { d[0] = v.x; d[1] = v.y; d[2] = v.z; d[3] = w; }
+
+// General 4x4 inverse (for the sky ray reconstruction).
+M4 inverse4(const M4& a) {
+    const float* m = &a.m[0][0]; float inv[16];
+    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+    float det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+    M4 r; float* o = &r.m[0][0]; for (int i = 0; i < 16; i++) o[i] = inv[i] / det; return r;
+}
+} // namespace
+
+M4 lensProjection(const Lens& l, float nearZ) {
+    M4 p; p.m[0][0] = l.focal / 640.f; p.m[1][1] = l.focal / 300.f; p.m[1][2] = -(300.f - l.horizon) / 300.f;
+    p.m[2][2] = 0; p.m[2][3] = nearZ; p.m[3][2] = -1; p.m[3][3] = 0; return p;
+}
+M4 lensView(const Lens& l) {
+    V3 eye = l.pos + V3{0, l.eye, 0};
+    M4 cam = M4::translate(eye) * M4::rotate(Q::ry(l.yaw) * Q::rx(l.pitch));
+    return inverseAffine(cam);
+}
+
+void Renderer::init(Gpu& g, int width, int height, int msaa) {
+    gpu = &g; samples = msaa; auto& d = *g.dev.Get();
+    std::string scene = shaderSource("scene.hlsl", 101), post = shaderSource("post.hlsl", 102);
+    ComPtr<ID3DBlob> meshBlob, partBlob;
+    vsMesh = g.vs(scene, "scene.hlsl", "VS_Mesh", &meshBlob); psMesh = g.ps(scene, "scene.hlsl", "PS_Mesh");
+    psDepthClip = g.ps(scene, "scene.hlsl", "PS_DepthClip");
+    vsShadow = g.vs(scene, "scene.hlsl", "VS_Shadow");
+    vsSky = g.vs(scene, "scene.hlsl", "VS_Sky"); psSky = g.ps(scene, "scene.hlsl", "PS_Sky");
+    vsSnow = g.vs(scene, "scene.hlsl", "VS_Snow"); psSnow = g.ps(scene, "scene.hlsl", "PS_Snow");
+    vsPart = g.vs(scene, "scene.hlsl", "VS_Part", &partBlob); psPart = g.ps(scene, "scene.hlsl", "PS_Part");
+    vsFull = g.vs(post, "post.hlsl", "VS_Full");
+    psPrefilter = g.ps(post, "post.hlsl", "PS_Prefilter"); psDown = g.ps(post, "post.hlsl", "PS_Down"); psUp = g.ps(post, "post.hlsl", "PS_Up");
+    psDof = g.ps(post, "post.hlsl", "PS_Dof"); psComposite = g.ps(post, "post.hlsl", "PS_Composite"); psBlend = g.ps(post, "post.hlsl", "PS_Blend");
+
+    D3D11_INPUT_ELEMENT_DESC ml[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"BLENDINDICES", 0, DXGI_FORMAT_R8G8B8A8_UINT, 0, 28, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"BLENDWEIGHT", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 32, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"INST", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+        {"INST", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+        {"INST", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+        {"INST", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+        {"INST", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 64, D3D11_INPUT_PER_INSTANCE_DATA, 1}};
+    check(d.CreateInputLayout(ml, 10, meshBlob->GetBufferPointer(), meshBlob->GetBufferSize(), &meshLayout), "mesh layout");
+    D3D11_INPUT_ELEMENT_DESC pl[] = {
+        {"PPOS", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+        {"PCOL", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+        {"PKIND", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32, D3D11_INPUT_PER_INSTANCE_DATA, 1}};
+    check(d.CreateInputLayout(pl, 3, partBlob->GetBufferPointer(), partBlob->GetBufferSize(), &partLayout), "particle layout");
+
+    sceneCB = g.buffer(sizeof(SceneCB), D3D11_BIND_CONSTANT_BUFFER, nullptr, true);
+    postCB = g.buffer(sizeof(PostCB), D3D11_BIND_CONSTANT_BUFFER, nullptr, true);
+
+    D3D11_SAMPLER_DESC sd{}; sd.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT; sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_BORDER;
+    sd.BorderColor[0] = sd.BorderColor[1] = sd.BorderColor[2] = sd.BorderColor[3] = 1; sd.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL; sd.MaxLOD = D3D11_FLOAT32_MAX;
+    check(d.CreateSamplerState(&sd, &cmpSampler), "shadow sampler");
+    D3D11_SAMPLER_DESC ls{}; ls.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; ls.AddressU = ls.AddressV = ls.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; ls.MaxLOD = D3D11_FLOAT32_MAX;
+    check(d.CreateSamplerState(&ls, &linSampler), "linear sampler");
+
+    D3D11_RASTERIZER_DESC rd{}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE; rd.MultisampleEnable = TRUE;
+    check(d.CreateRasterizerState(&rd, &rsSolid), "raster");
+    rd.DepthBias = 800; rd.SlopeScaledDepthBias = 2.0f; rd.DepthBiasClamp = 0.01f; rd.MultisampleEnable = FALSE;
+    check(d.CreateRasterizerState(&rd, &rsShadow), "shadow raster");
+
+    D3D11_DEPTH_STENCIL_DESC dd{}; dd.DepthEnable = TRUE; dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL; dd.DepthFunc = D3D11_COMPARISON_GREATER_EQUAL;
+    check(d.CreateDepthStencilState(&dd, &dsWrite), "ds write");
+    dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO; check(d.CreateDepthStencilState(&dd, &dsRead), "ds read");
+    dd.DepthEnable = FALSE; check(d.CreateDepthStencilState(&dd, &dsOff), "ds off");
+    dd.DepthEnable = TRUE; dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL; dd.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+    check(d.CreateDepthStencilState(&dd, &dsShadow), "ds shadow");
+
+    D3D11_BLEND_DESC bd{}; bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    check(d.CreateBlendState(&bd, &bsOpaque), "blend opaque");
+    auto& rt = bd.RenderTarget[0]; rt.BlendEnable = TRUE; rt.SrcBlend = D3D11_BLEND_ONE; rt.DestBlend = D3D11_BLEND_INV_SRC_ALPHA; rt.BlendOp = D3D11_BLEND_OP_ADD;
+    rt.SrcBlendAlpha = D3D11_BLEND_ZERO; rt.DestBlendAlpha = D3D11_BLEND_ONE; rt.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    rt.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE;
+    check(d.CreateBlendState(&bd, &bsPremul), "blend premul");
+    rt.DestBlend = D3D11_BLEND_ONE; check(d.CreateBlendState(&bd, &bsAdd), "blend add");
+
+    // Shadow cascades: 2 slices of 2048^2.
+    {
+        D3D11_TEXTURE2D_DESC td{}; td.Width = td.Height = 2048; td.MipLevels = 1; td.ArraySize = 2; td.Format = DXGI_FORMAT_R32_TYPELESS;
+        td.SampleDesc.Count = 1; td.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+        check(d.CreateTexture2D(&td, nullptr, &shadow.tex), "shadow tex");
+        D3D11_SHADER_RESOURCE_VIEW_DESC sv{}; sv.Format = DXGI_FORMAT_R32_FLOAT; sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+        sv.Texture2DArray.MipLevels = 1; sv.Texture2DArray.ArraySize = 2; check(d.CreateShaderResourceView(shadow.tex.Get(), &sv, &shadow.srv), "shadow srv");
+        shadow.w = shadow.h = 2048;
+        for (int k = 0; k < 2; k++) {
+            D3D11_DEPTH_STENCIL_VIEW_DESC dv{}; dv.Format = DXGI_FORMAT_D32_FLOAT; dv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY;
+            dv.Texture2DArray.FirstArraySlice = UINT(k); dv.Texture2DArray.ArraySize = 1;
+            check(d.CreateDepthStencilView(shadow.tex.Get(), &dv, &shadowDsv[k]), "shadow dsv");
+        }
+    }
+    resize(width, height);
+}
+
+void Renderer::resize(int width, int height) { W = width; H = height; createTargets(); }
+
+void Renderer::createTargets() {
+    auto& g = *gpu;
+    hdrMS = g.color(W, H, DXGI_FORMAT_R16G16B16A16_FLOAT, samples, false);
+    depthMS = g.depth(W, H, samples);
+    hdr = g.color(W, H, DXGI_FORMAT_R16G16B16A16_FLOAT, 1);
+    reflection = g.color(W / 2, H / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, 1);
+    reflDepth = g.depth(W / 2, H / 2, 1);
+    for (auto& l : ldr) l = g.color(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, 1);
+    dofT = g.color(W / 2, H / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, 1);
+    int bw = W / 2, bh = H / 2;
+    for (auto& b : bloom) { b = g.color(std::max(bw, 1), std::max(bh, 1), DXGI_FORMAT_R16G16B16A16_FLOAT, 1); bw /= 2; bh /= 2; }
+}
+
+void Renderer::ensureInstances(size_t n) {
+    if (n <= instanceCap) return;
+    instanceCap = std::max<size_t>(n * 3 / 2, 1024);
+    instanceVB = gpu->buffer(UINT(instanceCap * sizeof(GpuInstance)), D3D11_BIND_VERTEX_BUFFER, nullptr, true);
+}
+void Renderer::ensureBones(size_t n) {
+    if (n <= boneCap && boneBuf) return;
+    boneCap = std::max<size_t>(n * 3 / 2, 4096);
+    boneBuf = gpu->buffer(UINT(boneCap * 48), D3D11_BIND_SHADER_RESOURCE, nullptr, true, 16);
+    D3D11_SHADER_RESOURCE_VIEW_DESC sv{}; sv.Format = DXGI_FORMAT_UNKNOWN; sv.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+    sv.Buffer.FirstElement = 0; sv.Buffer.NumElements = UINT(boneCap * 3);
+    boneSRV.Reset(); check(gpu->dev->CreateShaderResourceView(boneBuf.Get(), &sv, &boneSRV), "bone srv");
+}
+
+void Renderer::drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis) {
+    auto* c = gpu->ctx.Get();
+    c->IASetInputLayout(meshLayout.Get()); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    c->VSSetShader(vsMesh.Get(), nullptr, 0);
+    UINT stride[2] = {sizeof(Vertex), sizeof(GpuInstance)}, off[2] = {0, 0};
+    auto shown = [&](size_t i) { return !vis || (*vis)[i]; };
+    size_t k = 0;
+    while (k < order.size()) {
+        if (!shown(k)) { k++; continue; }
+        // Contiguous run of one mesh with the same dither state; instances were uploaded in this order.
+        const DrawItem& d0 = f.draws[size_t(order[k])]; const GpuMesh* m = d0.mesh; bool dither = d0.inst.alpha < .999f; size_t start = k;
+        while (k < order.size() && shown(k) && f.draws[size_t(order[k])].mesh == m && (f.draws[size_t(order[k])].inst.alpha < .999f) == dither) k++;
+        c->PSSetShader(depthOnly ? (dither ? psDepthClip.Get() : nullptr) : psMesh.Get(), nullptr, 0);
+        ID3D11Buffer* vbs[2] = {m->vb, instanceVB.Get()};
+        c->IASetVertexBuffers(0, 2, vbs, stride, off);
+        c->IASetIndexBuffer(m->ib, DXGI_FORMAT_R32_UINT, 0);
+        c->DrawIndexedInstanced(m->count, UINT(k - start), 0, 0, UINT(start));
+    }
+}
+
+void Renderer::fullscreen(ID3D11PixelShader* ps, Target& dst, ID3D11ShaderResourceView* const* srvs, int nsrv, bool additive) {
+    auto* c = gpu->ctx.Get();
+    ID3D11ShaderResourceView* none[3] = {};
+    c->PSSetShaderResources(0, 3, none);
+    c->OMSetRenderTargets(1, dst.rtv.GetAddressOf(), nullptr);
+    D3D11_VIEWPORT vp{0, 0, float(dst.w), float(dst.h), 0, 1}; c->RSSetViewports(1, &vp);
+    c->OMSetBlendState(additive ? bsAdd.Get() : bsOpaque.Get(), nullptr, 0xffffffff);
+    c->OMSetDepthStencilState(dsOff.Get(), 0);
+    c->IASetInputLayout(nullptr); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    c->VSSetShader(vsFull.Get(), nullptr, 0); c->PSSetShader(ps, nullptr, 0);
+    c->PSSetShaderResources(0, UINT(nsrv), srvs);
+    c->Draw(3, 0);
+    c->PSSetShaderResources(0, 3, none);
+}
+
+void Renderer::stamp(int i) {
+    if (!profiling) return;
+    if (!qDisjoint) {
+        D3D11_QUERY_DESC d{D3D11_QUERY_TIMESTAMP_DISJOINT, 0}; check(gpu->dev->CreateQuery(&d, &qDisjoint), "disjoint query");
+        d.Query = D3D11_QUERY_TIMESTAMP; for (auto& q : qStamp) check(gpu->dev->CreateQuery(&d, &q), "timestamp query");
+    }
+    gpu->ctx->End(qStamp[i].Get());
+}
+
+void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
+    auto* c = gpu->ctx.Get();
+    if (profiling) { stamp(0); c->Begin(qDisjoint.Get()); stamp(0); }
+    // Sort draws by (dither, mesh) so instanced runs share state; shadow casters are picked via instance order.
+    std::vector<int> order(f.draws.size());
+    for (size_t i = 0; i < order.size(); i++) order[i] = int(i);
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+        const DrawItem &x = f.draws[size_t(a)], &y = f.draws[size_t(b)];
+        bool dx = x.inst.alpha < .999f, dy = y.inst.alpha < .999f;
+        return dx != dy ? dy : x.mesh < y.mesh;
+    });
+    ensureInstances(order.size() + 1);
+    {
+        std::vector<GpuInstance> inst(order.size());
+        for (size_t k = 0; k < order.size(); k++) {
+            const auto& d = f.draws[size_t(order[k])].inst; auto& g = inst[k];
+            for (int r = 0; r < 3; r++) for (int q = 0; q < 4; q++) g.r[r][q] = d.world.m[r][q];
+            g.tint[0] = d.tint.x; g.tint[1] = d.tint.y; g.tint[2] = d.tint.z; g.tint[3] = d.alpha;
+            g.mat[0] = float(d.material); g.mat[1] = float(d.boneOffset); g.mat[2] = d.emissive; g.mat[3] = d.variation;
+        }
+        if (!inst.empty()) gpu->upload(instanceVB.Get(), inst.data(), inst.size() * sizeof(GpuInstance));
+    }
+    ensureBones(f.bones.size() + 1);
+    if (!f.bones.empty()) {
+        std::vector<float> rows(f.bones.size() * 12);
+        for (size_t b = 0; b < f.bones.size(); b++) for (int r = 0; r < 3; r++) for (int q = 0; q < 4; q++) rows[b * 12 + r * 4 + q] = f.bones[b].m[r][q];
+        gpu->upload(boneBuf.Get(), rows.data(), rows.size() * 4);
+    }
+
+    // ---- matrices
+    const float nearZ = 0.08f;
+    M4 view = lensView(f.lens), proj = lensProjection(f.lens, nearZ), vp = proj * view;
+    V3 eye = f.lens.pos + V3{0, f.lens.eye, 0};
+    V3 L = normalize(f.sunDir);
+    auto lightVP = [&](V3 focus, float R) {
+        M4 lv = M4::lookAt(focus + L * (R * 3), focus, std::fabs(L.y) > .95f ? V3{0, 0, 1} : V3{0, 1, 0});
+        return M4::ortho(-R, R, -R, R, 0.1f, R * 6) * lv;
+    };
+    M4 svp[2] = {lightVP(f.shadowFocus, f.shadowRadius), lightVP(f.shadowFarFocus, f.shadowFarRadius)};
+
+    // Culling: a world-space bounding sphere per instance (in upload order) tested against each pass's frustum.
+    // Skinned actors are never culled - their bones, not the instance matrix, place them.
+    struct Sphere { V3 c; float r; };
+    std::vector<Sphere> bound(order.size());
+    for (size_t k = 0; k < order.size(); k++) {
+        const DrawItem& d = f.draws[size_t(order[k])]; const M4& w = d.inst.world;
+        if (d.inst.boneOffset >= 0) { bound[k] = {{}, -1}; continue; }
+        float sx = length(V3{w.m[0][0], w.m[1][0], w.m[2][0]}), sy = length(V3{w.m[0][1], w.m[1][1], w.m[2][1]}), sz = length(V3{w.m[0][2], w.m[1][2], w.m[2][2]});
+        bound[k] = {w.point((d.mesh->lo + d.mesh->hi) * .5f), length(d.mesh->hi - d.mesh->lo) * .5f * std::max(sx, std::max(sy, sz))};
+    }
+    auto cullMask = [&](const M4& m, std::vector<char>& vis) {
+        float pl[6][4]; const float sg[6] = {1, -1, 1, -1, 0, -1}; const int ax[6] = {0, 0, 1, 1, 2, 2};
+        for (int p = 0; p < 6; p++) for (int q = 0; q < 4; q++) pl[p][q] = (p == 4 ? 0.f : m.m[3][q]) + sg[p] * m.m[ax[p]][q] + (p == 4 ? m.m[2][q] : 0.f);
+        vis.assign(order.size(), 1);
+        for (size_t k = 0; k < order.size(); k++) {
+            const Sphere& s = bound[k]; if (s.r < 0) continue;
+            for (int p = 0; p < 6; p++) {
+                float n = std::sqrt(pl[p][0] * pl[p][0] + pl[p][1] * pl[p][1] + pl[p][2] * pl[p][2]);
+                if (n < 1e-6f) continue;  // degenerate plane (the infinite reversed-z projection has no far plane)
+                if ((pl[p][0] * s.c.x + pl[p][1] * s.c.y + pl[p][2] * s.c.z + pl[p][3]) / n < -s.r) { vis[k] = 0; break; }
+            }
+        }
+    };
+
+    SceneCB cb{};
+    auto fillCB = [&](const M4& viewProj, V3 cam, bool reflectPass) {
+        put(cb.viewProj, viewProj); put(cb.invViewProj, inverse4(viewProj)); put(cb.shadowVP[0], svp[0]); put(cb.shadowVP[1], svp[1]);
+        put4(cb.camPos, cam, float(f.time)); put4(cb.sunDir, L, float(int(f.style)));
+        put4(cb.sunColor, f.sunColor, f.flicker); put4(cb.skyAmb, f.skyAmbient, f.stepTime); put4(cb.groundAmb, f.groundAmbient, f.snowfall);
+        put4(cb.rimColor, f.rimColor, f.wind); put4(cb.fogColor, f.fog.color, f.fog.density);
+        cb.fogParams[0] = f.fog.heightFalloff; cb.fogParams[1] = f.fog.startDist; cb.fogParams[2] = f.waterLevel; cb.fogParams[3] = reflectPass ? 1.f : 0.f;
+        cb.screen[0] = float(reflectPass ? W / 2 : W); cb.screen[1] = float(reflectPass ? H / 2 : H); cb.screen[2] = 1.f / W; cb.screen[3] = 1.f / H;
+        cb.lensP[0] = f.lens.focal; cb.lensP[1] = f.lens.horizon; cb.lensP[2] = f.lens.eye; cb.lensP[3] = f.reflections ? 1.f : 0.f;
+        size_t nl = std::min<size_t>(f.lights.size(), size_t(kMaxLights));
+        for (size_t i = 0; i < nl; i++) { put4(cb.lightPos[i], f.lights[i].pos, f.lights[i].radius); put4(cb.lightCol[i], f.lights[i].color, f.lights[i].flicker); }
+        cb.counts[0] = float(nl); cb.counts[2] = 1;
+        const auto& s = f.sky;
+        put4(cb.skyZenith, s.zenith, s.sunSize); put4(cb.skyHorizon, s.horizon, s.sunGlow); put4(cb.skyHaze, s.groundHaze, s.moon);
+        put4(cb.skySunDir, normalize(s.sunDir), s.stars); put4(cb.skySunCol, s.sunColor, s.aurora); put4(cb.skyMoonDir, normalize(s.moonDir), s.clouds);
+        put4(cb.skyAurora, s.auroraColor, s.cloudShade); cb.skyMisc[0] = s.meteor; cb.skyMisc[1] = s.milkyWay;
+        gpu->upload(sceneCB.Get(), &cb, sizeof cb);
+    };
+
+    ID3D11ShaderResourceView* nullSRV[3] = {};
+    c->VSSetConstantBuffers(0, 1, sceneCB.GetAddressOf()); c->PSSetConstantBuffers(0, 1, sceneCB.GetAddressOf());
+    c->VSSetShaderResources(0, 1, boneSRV.GetAddressOf());
+    ID3D11SamplerState* samps[2] = {cmpSampler.Get(), linSampler.Get()};
+    c->PSSetSamplers(0, 2, samps);
+    c->PSSetShaderResources(0, 3, nullSRV);
+
+    // ---- shadow cascades (casters only)
+    std::vector<char> visMask;
+    c->RSSetState(rsShadow.Get()); c->OMSetDepthStencilState(dsShadow.Get(), 0); c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff);
+    for (int k = 0; k < 2; k++) {
+        // Casters inside this cascade's box (instance index == position in sorted order).
+        cullMask(svp[k], visMask);
+        std::vector<int> casters; casters.reserve(order.size());
+        for (size_t q = 0; q < order.size(); q++) if (visMask[q] && f.draws[size_t(order[q])].shadow) casters.push_back(int(q));
+        ID3D11DepthStencilView* dsv = shadowDsv[k].Get();
+        c->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1, 0);
+        c->OMSetRenderTargets(0, nullptr, dsv);
+        D3D11_VIEWPORT v{0, 0, 2048, 2048, 0, 1}; c->RSSetViewports(1, &v);
+        fillCB(svp[k], eye, false);
+        // Draw caster runs (instance index == position in sorted order).
+        c->IASetInputLayout(meshLayout.Get()); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        c->VSSetShader(vsShadow.Get(), nullptr, 0); c->PSSetShader(nullptr, nullptr, 0);
+        UINT stride[2] = {sizeof(Vertex), sizeof(GpuInstance)}, off[2] = {0, 0};
+        size_t j = 0;
+        while (j < casters.size()) {
+            size_t s = j; const GpuMesh* m = f.draws[size_t(order[size_t(casters[j])])].mesh;
+            while (j < casters.size() && casters[j] == casters[s] + int(j - s) && f.draws[size_t(order[size_t(casters[j])])].mesh == m) j++;
+            ID3D11Buffer* vbs[2] = {m->vb, instanceVB.Get()}; c->IASetVertexBuffers(0, 2, vbs, stride, off);
+            c->IASetIndexBuffer(m->ib, DXGI_FORMAT_R32_UINT, 0);
+            c->DrawIndexedInstanced(m->count, UINT(j - s), 0, 0, UINT(casters[s]));
+        }
+    }
+    c->RSSetState(rsSolid.Get());
+    stamp(1);
+
+    auto drawSky = [&]() {
+        c->OMSetDepthStencilState(dsOff.Get(), 0); c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff);
+        c->IASetInputLayout(nullptr); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        c->VSSetShader(vsSky.Get(), nullptr, 0); c->PSSetShader(psSky.Get(), nullptr, 0); c->Draw(3, 0);
+    };
+    auto drawScene = [&](bool reflectPass, ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, const std::vector<char>* vis) {
+        c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff);
+        // Depth pre-pass: the expensive material shader then runs once per visible pixel.
+        c->OMSetRenderTargets(0, nullptr, dsv); c->OMSetDepthStencilState(dsWrite.Get(), 0);
+        drawMeshes(f, order, true, vis);
+        c->OMSetRenderTargets(1, &rtv, dsv); c->OMSetDepthStencilState(dsRead.Get(), 0);
+        ID3D11ShaderResourceView* srv[3] = {nullptr, shadow.srv.Get(), reflectPass ? nullptr : reflection.srv.Get()};
+        c->PSSetShaderResources(0, 3, srv);
+        drawMeshes(f, order, false, vis);
+        c->PSSetShaderResources(0, 3, nullSRV);
+    };
+    auto drawFlakes = [&]() {
+        c->OMSetDepthStencilState(dsRead.Get(), 0); c->OMSetBlendState(bsPremul.Get(), nullptr, 0xffffffff);
+        if (f.snowfall > 0.01f) {
+            c->IASetInputLayout(nullptr); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+            c->VSSetShader(vsSnow.Get(), nullptr, 0); c->PSSetShader(psSnow.Get(), nullptr, 0);
+            c->DrawInstanced(4, UINT(9000 * std::min(f.snowfall, 1.f)), 0, 0);
+        }
+        if (!f.particles.empty()) {
+            std::vector<GpuParticle> ps(f.particles.size());
+            // Back-to-front for soft alpha particles.
+            std::vector<int> po(f.particles.size()); for (size_t i = 0; i < po.size(); i++) po[i] = int(i);
+            std::sort(po.begin(), po.end(), [&](int a, int b) { return f.particles[size_t(a)].pos.z < f.particles[size_t(b)].pos.z; });
+            for (size_t i = 0; i < po.size(); i++) {
+                const auto& p = f.particles[size_t(po[i])]; auto& g = ps[i];
+                put4(g.posSize, p.pos, p.size); put4(g.col, p.color, p.alpha); g.kind[0] = float(p.kind);
+            }
+            if (ps.size() > partCap) { partCap = ps.size() * 2; partVB = gpu->buffer(UINT(partCap * sizeof(GpuParticle)), D3D11_BIND_VERTEX_BUFFER, nullptr, true); }
+            gpu->upload(partVB.Get(), ps.data(), ps.size() * sizeof(GpuParticle));
+            UINT st = sizeof(GpuParticle), of = 0; c->IASetVertexBuffers(0, 1, partVB.GetAddressOf(), &st, &of);
+            c->IASetInputLayout(partLayout.Get()); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+            c->VSSetShader(vsPart.Get(), nullptr, 0); c->PSSetShader(psPart.Get(), nullptr, 0);
+            c->DrawInstanced(4, UINT(ps.size()), 0, 0);
+        }
+    };
+
+    // ---- planar reflection (ice / water)
+    if (f.reflections) {
+        M4 R; R.m[1][1] = -1; R.m[1][3] = 2 * f.waterLevel;
+        V3 reye{eye.x, 2 * f.waterLevel - eye.y, eye.z};
+        float clr[4] = {0, 0, 0, 0}; c->ClearRenderTargetView(reflection.rtv.Get(), clr);
+        c->ClearDepthStencilView(reflDepth.dsv.Get(), D3D11_CLEAR_DEPTH, 0, 0);
+        c->OMSetRenderTargets(1, reflection.rtv.GetAddressOf(), reflDepth.dsv.Get());
+        D3D11_VIEWPORT v{0, 0, float(W / 2), float(H / 2), 0, 1}; c->RSSetViewports(1, &v);
+        fillCB(vp * R, reye, true);
+        cullMask(vp * R, visMask);
+        drawSky(); drawScene(true, reflection.rtv.Get(), reflDepth.dsv.Get(), &visMask);
+    }
+    stamp(2);
+
+    // ---- main pass
+    fillCB(vp, eye, false);
+    cullMask(vp, visMask);
+    float clr[4] = {0, 0, 0, 0}; c->ClearRenderTargetView(hdrMS.rtv.Get(), clr);
+    c->ClearDepthStencilView(depthMS.dsv.Get(), D3D11_CLEAR_DEPTH, 0, 0);
+    c->OMSetRenderTargets(1, hdrMS.rtv.GetAddressOf(), depthMS.dsv.Get());
+    D3D11_VIEWPORT v{0, 0, float(W), float(H), 0, 1}; c->RSSetViewports(1, &v);
+    drawSky(); stamp(3); drawScene(false, hdrMS.rtv.Get(), depthMS.dsv.Get(), &visMask); stamp(4); drawFlakes(); stamp(5);
+    c->OMSetRenderTargets(0, nullptr, nullptr);
+    c->ResolveSubresource(hdr.tex.Get(), 0, hdrMS.tex.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    stamp(6);
+
+    // ---- post
+    PostCB pc{};
+    auto postSet = [&](const Target& src) {
+        pc.texel[0] = 1.f / src.w; pc.texel[1] = 1.f / src.h; pc.texel[2] = float(src.w); pc.texel[3] = float(src.h);
+        gpu->upload(postCB.Get(), &pc, sizeof pc);
+    };
+    const auto& P = f.post;
+    pc.grade0[0] = P.exposure; pc.grade0[1] = P.bloom; pc.grade0[2] = P.vignette; pc.grade0[3] = P.grain;
+    pc.grade1[0] = P.saturation; pc.grade1[1] = P.contrast; pc.grade1[2] = float(int(f.style)); pc.grade1[3] = float(f.time);
+    put4(pc.lift, P.lift, P.focusDist); put4(pc.gain, P.gain, P.focusRange);
+    pc.dof[0] = P.dofAmount * (W / 1280.f); pc.dof[1] = P.tiltShift; pc.dof[2] = P.weave; pc.dof[3] = 0;
+    pc.frame[0] = float(frameIndex);
+    c->VSSetConstantBuffers(0, 1, postCB.GetAddressOf()); c->PSSetConstantBuffers(0, 1, postCB.GetAddressOf());
+    c->PSSetSamplers(1, 1, linSampler.GetAddressOf());
+
+    postSet(hdr); { ID3D11ShaderResourceView* s[1] = {hdr.srv.Get()}; fullscreen(psPrefilter.Get(), bloom[0], s, 1); }
+    for (int k = 1; k < 6; k++) { postSet(bloom[k - 1]); ID3D11ShaderResourceView* s[1] = {bloom[k - 1].srv.Get()}; fullscreen(psDown.Get(), bloom[k], s, 1); }
+    for (int k = 5; k > 0; k--) { postSet(bloom[k]); ID3D11ShaderResourceView* s[1] = {bloom[k].srv.Get()}; fullscreen(psUp.Get(), bloom[k - 1], s, 1, true); }
+    stamp(7);
+    if (P.dofAmount > 0) { postSet(hdr); ID3D11ShaderResourceView* s[1] = {hdr.srv.Get()}; fullscreen(psDof.Get(), dofT, s, 1); }
+    stamp(8);
+    postSet(hdr);
+    { ID3D11ShaderResourceView* s[3] = {hdr.srv.Get(), bloom[0].srv.Get(), dofT.srv.Get()}; fullscreen(psComposite.Get(), ldr[slot], s, 3); }
+    stamp(9);
+    if (profiling) {
+        c->End(qDisjoint.Get());
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
+        while (c->GetData(qDisjoint.Get(), &dj, sizeof dj, 0) != S_OK) Sleep(0);
+        UINT64 ts[10]{};
+        for (int i = 0; i < 10; i++) while (c->GetData(qStamp[i].Get(), &ts[i], sizeof(UINT64), 0) != S_OK) Sleep(0);
+        static const char* names[] = {"shadows", "reflection", "sky", "meshes", "snow+particles", "resolve", "bloom", "dof", "composite"};
+        timings.clear();
+        if (!dj.Disjoint) for (int i = 1; i < 10; i++) timings.push_back({names[i - 1], double(ts[i] - ts[i - 1]) * 1e3 / double(dj.Frequency)});
+    }
+}
+
+void Renderer::present(ID3D11RenderTargetView* rtv, int vx, int vy, int vw, int vh, float t) {
+    auto* c = gpu->ctx.Get();
+    PostCB pc{}; pc.texel[0] = 1.f / W; pc.texel[1] = 1.f / H; pc.dof[3] = t; gpu->upload(postCB.Get(), &pc, sizeof pc);
+    c->PSSetConstantBuffers(0, 1, postCB.GetAddressOf()); c->PSSetSamplers(1, 1, linSampler.GetAddressOf());
+    c->OMSetRenderTargets(1, &rtv, nullptr);
+    D3D11_VIEWPORT vp{float(vx), float(vy), float(vw), float(vh), 0, 1}; c->RSSetViewports(1, &vp);
+    c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff); c->OMSetDepthStencilState(dsOff.Get(), 0);
+    c->IASetInputLayout(nullptr); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    c->VSSetShader(vsFull.Get(), nullptr, 0); c->PSSetShader(psBlend.Get(), nullptr, 0);
+    ID3D11ShaderResourceView* s[2] = {ldr[0].srv.Get(), ldr[1].srv.Get()}; c->PSSetShaderResources(0, 2, s);
+    c->Draw(3, 0);
+    ID3D11ShaderResourceView* none[2] = {}; c->PSSetShaderResources(0, 2, none);
+}
+
+void Renderer::readback(int slot, std::vector<uint8_t>& rgba) {
+    D3D11_TEXTURE2D_DESC d{}; ldr[slot].tex->GetDesc(&d);
+    d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture2D> st; check(gpu->dev->CreateTexture2D(&d, nullptr, &st), "staging");
+    gpu->ctx->CopyResource(st.Get(), ldr[slot].tex.Get());
+    D3D11_MAPPED_SUBRESOURCE m{}; check(gpu->ctx->Map(st.Get(), 0, D3D11_MAP_READ, 0, &m), "map staging");
+    rgba.resize(size_t(W) * H * 4);
+    for (int y = 0; y < H; y++) memcpy(&rgba[size_t(y) * W * 4], (uint8_t*)m.pData + size_t(y) * m.RowPitch, size_t(W) * 4);
+    gpu->ctx->Unmap(st.Get(), 0);
+}
+
+} // namespace wp

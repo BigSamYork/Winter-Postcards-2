@@ -1,0 +1,89 @@
+#pragma once
+// Everything the renderer needs to draw one postcard frame. Filled by the world
+// layer; contains no API objects except mesh handles.
+#include "mesh.hpp"
+#include <vector>
+
+namespace wp {
+
+enum class Style : int { Storybook = 0, Miniature = 1 };
+inline const char* styleName(Style s) { return s == Style::Storybook ? "Storybook 3D" : "Stop-Motion Miniature"; }
+
+// Upstream lens model: 1280x600 picture, camera level at eye height, looking -z,
+// horizon at a pixel row, focal length in pixels. Optional yaw/pitch extend it.
+struct Lens {
+    float horizon = 190, focal = 1020, eye = 2.14f;
+    V3 pos{0, 0, 0};   // added to (0, eye, 0)
+    float yaw = 0, pitch = 0;
+    V3 at(float px, float py, float depth) const { return {(px - 640) * depth / focal, eye + (horizon - py) * depth / focal, -depth}; }
+    V3 ground(float px, float py) const { V3 p = at(px, py, focal * eye / std::max(py - horizon, 1e-3f)); p.y = 0; return p; }
+    V3 project(V3 p) const { return {640 + p.x * focal / (-p.z), horizon + (eye - p.y) * focal / (-p.z), -p.z}; }
+};
+
+struct Instance {
+    M4 world;
+    V3 tint{1, 1, 1};
+    float alpha = 1;
+    int material = 0;     // used when vertex material is M_INSTANCE
+    int boneOffset = -1;  // >=0: skinned with palette at this offset
+    float emissive = 0;
+    float variation = 0;  // per-instance random for procedural detail
+};
+
+struct DrawItem {
+    const GpuMesh* mesh = nullptr;
+    Instance inst;
+    bool shadow = true;
+    bool reflect = true;
+};
+
+struct PointLight { V3 pos; float radius = 10; V3 color; float flicker = 0; };
+constexpr int kMaxLights = 48;  // must match the light arrays in shaders/scene.hlsl
+
+struct Particle { V3 pos; float size = .1f; V3 color{1, 1, 1}; float alpha = 1; int kind = 0; }; // kind: 0 soft, 1 glow (additive), 2 flame, 3 smoke
+
+struct SkyDesc {
+    V3 zenith{.08f, .14f, .32f}, horizon{.55f, .62f, .75f}, groundHaze{.6f, .65f, .7f};
+    V3 sunDir{0, .3f, -1}; V3 sunColor{1, .9f, .8f}; float sunSize = .02f, sunGlow = .3f;
+    V3 moonDir{0, .5f, -1}; float moon = 0;
+    float stars = 0, aurora = 0, clouds = .3f, cloudShade = .5f;
+    V3 auroraColor{.2f, 1.f, .5f};
+    float meteor = -1;
+    float milkyWay = 0;   // 0..1 Milky Way band (desert / salt-flat skies)
+};
+
+struct FogDesc { V3 color{.6f, .65f, .72f}; float density = .004f; float heightFalloff = .08f; float startDist = 20; };
+
+struct PostDesc {
+    float exposure = 1, bloom = .06f, vignette = .25f, grain = 0, saturation = 1.05f, contrast = 1.05f;
+    V3 lift{0, 0, 0}, gain{1, 1, 1};
+    float focusDist = 15, focusRange = 6, dofAmount = 0; // dofAmount px of max blur (tilt-shift)
+    float tiltShift = 0;  // 0..1 strength of screen-space band focus
+    float weave = 0;      // gate weave amplitude (px)
+};
+
+struct FrameDesc {
+    Lens lens;
+    Style style = Style::Storybook;
+    double time = 0;        // scene clock (seconds)
+    float stepTime = 0;     // time used for stop-motion stepping noise
+    V3 sunDir{-.6f, .7f, .4f};  // direction toward the key light
+    V3 sunColor{2.4f, 2.2f, 2.0f};
+    V3 skyAmbient{.35f, .42f, .55f}, groundAmbient{.30f, .30f, .32f};
+    V3 rimColor{.6f, .7f, .9f};
+    std::vector<PointLight> lights;
+    SkyDesc sky; FogDesc fog; PostDesc post;
+    std::vector<DrawItem> draws;
+    std::vector<M4> bones;  // skin palette (bone world * inverse bind)
+    std::vector<Particle> particles;
+    float snowfall = 0;     // 0..1 density of falling snow
+    float wind = .3f;
+    bool reflections = false; float waterLevel = 0;
+    V3 shadowFocus{0, 0, -15}; float shadowRadius = 22;  // near cascade
+    V3 shadowFarFocus{0, 0, -60}; float shadowFarRadius = 90;
+    float flicker = 0;      // practical light flicker 0..1 (miniature)
+
+    void add(const GpuMesh* m, const Instance& i, bool shadow = true) { if (m && m->count) draws.push_back({m, i, shadow, true}); }
+};
+
+} // namespace wp

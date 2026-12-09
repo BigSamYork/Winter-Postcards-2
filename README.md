@@ -1,0 +1,111 @@
+# Winter Postcards 2
+
+A 3D re-creation of [Winter Postcards 1.4.5](https://github.com/BigSamYork/Winter-Postcards) (MIT) for Windows. The original
+show of 41 animated winter postcards plays over 30 photographic plates. This version rebuilds every plate as a
+procedural 3D set and every character as a procedural model, in two art styles you can switch live. The original
+choreography is ported verbatim, so every skater, elf, bear and courier moves exactly as in the original show.
+
+Version: see [VERSION](VERSION). Changes: [CHANGELOG.md](CHANGELOG.md).
+
+## Build
+
+Requirements: Windows 10 or 11, the Visual Studio C++ build tools (MSVC x64) and a Windows 10/11 SDK. There are no
+other dependencies, assets or downloads. All geometry, materials, skies and motion are generated in code.
+
+```
+build.cmd            (Release; or: build.cmd Debug)
+```
+
+The build finds MSVC and the SDK itself (no developer prompt needed). It is incremental and follows `#include "..."`.
+Delete `out\obj` to force a full rebuild (about 2.5 minutes). It produces:
+
+| File | What it is |
+|---|---|
+| `out\WinterPostcards.exe` | The player (copy or rename it to `.scr` to use it as a screen saver) |
+| `out\wp-tool.exe` | Offline renders, benchmarks and the measured motion study |
+
+The shaders are embedded at build time. To edit them without rebuilding, set
+`WP_SHADER_DIR=C:\path\to\WinterPostcards\shaders` and the player loads them from disk.
+
+## Running
+
+| Command line | Mode |
+|---|---|
+| *(none)* | The show: borderless, topmost, on the monitor under the cursor |
+| `/w` | In a window |
+| `/garage` | Garage framing (the original's alternative crop) |
+| `/s` | Screen saver: exits on any input |
+| `/c` | About box |
+| `/p <hwnd>` | Screen-saver preview |
+| `/storybook`, `/miniature` | Start in that style |
+| `/seed <n>` | A fixed route |
+| `/card <story> <plate>` | Start on one card (development) |
+
+### Keys
+
+| Key | Action |
+|---|---|
+| **S** | Switch art style (0.8 s dissolve) |
+| Right arrow, Space | Fade to the next postcard |
+| N, Page Down | Cut to the next postcard |
+| P, Pause | Pause / resume |
+| B / Y | Call the polar bears / the yeti |
+| 1–9 | Hold each postcard 10–90 s; 0: 60–120 s; A: the original timing |
+| G | Garage framing |
+| F, F11, Alt+Enter | Full screen / window |
+| F1 | Key list |
+| F2 | Frame rate, GPU time per postcard, render scale, card id |
+| F12 | Save a picture to `Pictures\Winter Postcards 2` |
+| Esc | Exit |
+
+The hold time and style are saved under `HKCU\Software\Winter Postcards 2` (`SceneHold`, `Style`). This is a
+different key from the original's, so the two players don't share settings.
+
+## The two styles
+
+| | Storybook 3D | Stop-Motion Miniature |
+|---|---|---|
+| Look | Feature-animation holiday special: rounded, exaggerated forms, saturated cloth, soft shadows, bloom | A hand-made set: felt, clay, cotton-wool snow, glitter, painted wood, practical lights |
+| Camera | Deep focus, cinematic grade | Tilt-shift depth of field, film grain, gate weave |
+| Timing | Smooth | Animated on twos (12 poses a second) with a slight boil |
+
+The motion, timing and routes are identical in both, and only the rendering differs. See [docs/STYLES.md](docs/STYLES.md).
+
+## `wp-tool`
+
+| Command | What it does |
+|---|---|
+| `shot <out.png> <story> <plate> <time> [seed] [style]` | One postcard |
+| `shots <prefix> <story> <plate> <seed> <style> <t1> <t2> …` | Many moments of one card (fast) |
+| `sheet <dir> <style> [time]` | All 41 postcards |
+| `montage <out.jpg> <cols> <thumbW> <dir or files…>` | Labelled contact sheet |
+| `study <out.md>` | The measured motion study (about 25 s): ground contact, spacing, planted feet, the glacier decorations, skate blades on the ice, set obstacles |
+| `bench <story> <plate> [style w h msaa frames start]` | Preparation time, per-pass GPU time, frame rate |
+| `actors <story> <plate> <seed> <time>` | Every actor the choreography places at that moment |
+| `lineup`, `portrait`, `inventory` | Character sheets and the mesh inventory |
+
+`tools\devshot.ps1 -Plates a,b -Story n -Style s` builds and renders one shot per plate for set work.
+
+## Source layout
+
+```
+src/core     math, hashing and noise, image writing (WIC)
+src/render   D3D11 device, meshes, renderer (shadows, reflection, sky, snow, post)
+src/art      character construction (SDF bodies, outfits, animals), actor meshes
+src/motion   the verbatim upstream choreography (motion/upstream) and its adapter (choreo.cpp)
+src/world    the 30 sets (sets.cpp), props, the glacier fir and its decorations, the whale, the world composer
+src/show     the deck, route shuffle, journey clock, visits and calls
+src/app      the player and wp-tool
+shaders      HLSL (embedded into the executables)
+docs         ARCHITECTURE.md, STYLES.md, HANDOFF.md (working notes), spec/ (the upstream motion, read from source)
+studies      rendered evidence and the motion study, per revision
+archive      earlier revisions' sources
+```
+
+How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Credits and licence
+
+The choreography in `src/motion/upstream` is from Winter Postcards 1.4.5 by BigSamYork, MIT licence
+(`src/motion/upstream/LICENSE-upstream.txt`). The original's photographs, shaders and assets are not used. The
+sets were modelled by eye against the photographs, and every mesh, material and sky is generated in code.

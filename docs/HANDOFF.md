@@ -1,0 +1,462 @@
+# HANDOFF: Winter Postcards 2 (session 5 → next session)
+
+Read this first, then `PLAN.md`. Everything listed as done below was compiled, run and inspected.
+`README.md` (build, keys, tools) and `docs/ARCHITECTURE.md` (how a frame is made) are now the stable overview.
+This file holds the working state.
+
+## 000. Session 5 summary (Glacier decorations, studies, docs)
+- **Backup:** the session-4 source is in `archive/r1-s4-end-src/`.
+- **Evidence:**
+  - Iterations: `studies/r1/s5/` (`z*_*.png` are zoomed crops, `_full.jpg` shows both styles).
+  - The 41-card sheets: `studies/r1/sheet5-s0|s1/_page0..4.jpg`.
+- **Glacier decorations (old priority 4), done** (`src/world/glacier.cpp`, `glacier.hpp`):
+  - `elfPieces()` (`motion/choreo.cpp`) lists the 10 glass balls, 14 strands and 18 garlands with their tree-local
+    frames (upstream `garland()`) and commit times:
+
+    | Piece | Commit time |
+    |---|---|
+    | Glass | visit start + 1.5 |
+    | Strand | visit start + 4.75 (fully unrolled) |
+    | Garland | start + 3.45 (fully paid out) |
+
+  - The fir (`elfFir`) is built on the spec cone `R(y)`: whorls of fishbone boughs (a main spray plus side sprays,
+    with snow loads), a dark core and a leader tuft. The bough tips end about 2 cm beyond the cone, so the hooks,
+    strands and garlands (2–12 cm outside it) sit at the tips.
+  - `ElfTree` (`ChoreoOut::elfTrees`) carries the position, scale, work clock, live lamp clock, the `lightShow`
+    flag and the `moving` pieces.
+  - `elfHands()` parks prop bones 2..15 while they carry glass, strands or garlands. The props mesh only has hook
+    ornaments, and these bones used to draw a stretched ornament. Instead, it reports their live frames to the world
+    layer.
+  - Lamps:
+    - The 76 garland lamps are split by garland length (2–7 each), for 202 in all.
+    - One shared `M_LAMP` sphere; the colour is in `Instance::tint` (× 0.65, because the shader multiplies lamp
+      albedo by 4).
+    - Colour: `lampColour()` is the spec's §2.11 glint and jewel chase.
+    - A warm point light 1.1 m in front of the tree scales with the lamps lit.
+  - **Light-show fix:** `elfLampClock` is now the live card clock. It used to freeze at 318.97 s, which stopped the
+    chase 9 s in.
+  - **Guest crews** (`extras()`): the crew on plates 4, 26 and 29 gets an `ElfTree` at the stage mark, scaled by
+    `mark.z`. It is decorated by its work clock, with no light show.
+  - The set-22 `glacierFir` instance was removed (the fir is drawn with the choreography).
+  - `World::prepare` prewarms the elf meshes on plates 22, 4, 26 and 29.
+  - **Measured** (study): the hand-to-tree swap jumps 0.0 mm for all 42 pieces. Lamps lit by show clock: 54 @30,
+    94 @60, 137 @100, 162 @150, 171 @200, 202 @260.
+  - **Performance** (`wp-tool bench 16 22 s 1920 900 4 120 312`): 62 fps Storybook and 57 fps Miniature, fully
+    decorated; 66 fps at 10 s.
+- **Other fixes:**
+  - Plate 5 sandstone: beyond about 120 m the strata pinch into lenses and the streaks widen (`scene.hlsl` m == 31).
+    This removes the plaid.
+  - Plate 22: the shore grid is 360 columns, so the diagonal shore no longer stair-steps.
+  - Cast skate runners (`art/actors.cpp` case 19/20): the blade bottom is now exactly at the sole point.
+- **Sets shared by several stories:** `treadField` takes the union of every deck story on the same set (`deckCards()`
+  in `show.hpp`, `setVariant()` in `world.hpp`), since `World::set` shares one set per plate and variant. Props
+  placed with it:
+  - Avenue sidewalk spruces: the first spot along the kerb whose skirt misses every trodden cell.
+  - Plate 2's snag: slid along its row.
+  - Plate 29's snow mound: moved from (220, 392) to (150, 392), clear of the elves' stage.
+- **Study additions** (`wp-tool study`, about 25 s):
+  - **Glacier decorations** (above).
+  - **Skate blades:** each skater's own `M_STEEL` vertices are skinned per frame. Median 0.0 mm, p99 0.0–0.1 mm,
+    lowest −3.5 to −4.6 mm while carving (upstream allows −7…+4 mm). Separations: 2.42 / 1.94 / 5.19 m.
+  - **Set obstacles:** trees are circles (`Kit::tree`: trunk 3.5 %, skirt 30 % of the height). Everything else that
+    is `Kit::add`ed rasterises its triangles in the 0.15–1.5 m band into a 10 cm distance field (`SolidField`, only
+    when `gSetStudy`).
+  - The `Workshop` props actor (model 2) is no longer counted as a person in *Spacing* (its "feet" were ornaments).
+- **Tools:** `wp-tool actors <story> <plate> <seed> <time>` lists every actor (world position, picture pixel, scale)
+  and the elf trees. `bench` takes an optional start time (9th argument).
+- **Docs:** `README.md`, `docs/ARCHITECTURE.md` and `docs/STYLES.md` are new. CHANGELOG and the PLAN checkboxes are
+  updated. The clean rebuild from scratch has 0 warnings (85 s).
+- **Player:** ran `/w /card 16 22` for 14 s; it stayed responsive and closed cleanly.
+
+### Next session: start here
+1. **Set obstacles still hit** (`studies/r1/motion-study.md`, *Set obstacles*):
+   - **Plate 4 photo tree (1137, 568) at (3.7, −7.7):**
+     - The Nativity sheep (Cast 13) starts inside its bough skirt.
+     - The deer, bear and yeti calls pass 24–67 cm into it.
+   - **Plate 29 photo tree (584, 545):** the bears pass 20 cm into it.
+   - **Plate 2 photo tree (731, 556):** the bears pass 42 cm into it.
+   - The photo trees can't move, because the Yeti seats stars at their tips. Options: a narrower `wide` for photo
+     trees (young firs with thin lower boughs), or lift the lowest tier so legs pass under it.
+   - **Plate 11, Lantern walk (story 19):** 22 cm into a solid near (8.1, −7.9). Check with
+     `wp-tool actors 19 11 2654435761 34` against the shop fronts at x = 8.5. It is probably a doorstep or awning
+     pole.
+2. **Study classification:**
+   - The large planted-foot "slips" on Sled 10/26 (187 mm) and Express 9/24 (52 mm) are riders. Skip actors whose
+     root moves with a vehicle.
+   - Then classify the negative footprint clearances (−0.42 m worst) into intended contacts (dancers holding hands,
+     passengers) and real overlaps. The upstream motion is verbatim, so only set or staging fixes are allowed.
+3. **Motion contact sheets** (Phase D/G): `shots` + `montage` sequences for skating, walking, snowball and wildlife,
+   in both styles.
+4. Still open from session 1: depot decorations (Village 36–38), snow tracks, faces and hands polish.
+5. Weak plates (from §00): 1 (more broken rock; the rim trees read as cut-outs), 12 (the elm crown), 11/25 (dark
+   forest on the mountain's lower slopes), 5–9/15 (the canyon walls are smooth sheets; `M_TUFF`-style ribs).
+6. `git init` (no push): planned in Phase H. It was not done, pending the user's go-ahead.
+
+## 00. Session 4 summary (the weak plates, performance)
+- **Backup:** the session-3 source is in `archive/r1-s3-end-src/`.
+- **Evidence:**
+  - Iterations with photo comparisons: `studies/r1/s4/_c*.jpg`.
+  - The full 41-card sheets: `studies/r1/sheet4-s0|s1/_page0..4.jpg`.
+- **Plate 1 (Yellowstone), rebuilt** (`sets.cpp` case 1):
+  - The lens stands on a snowy spur.
+  - The river `cx(d)` was traced from the photograph about 127 m below the eye, with the falls at 764 m. The river level
+    is `floorAt(d)`.
+  - The walls are an asymmetric V: steep and spired on the left, gentler on the right.
+  - Ridged noise down the fall line gives ribs, pinnacle crests and partial ribs.
+  - The rims are soft, with a plateau rising to a forested ridge.
+  - The material is `M_TUFF` (34): vertical streaks and flutes, with snow on the ledges computed in the shader. The
+    `M_TUFF` and `M_FORESTFAR` (36) bump detail is not faded with distance (`keepsFarRelief`).
+  - `plungeFalls` uses `M_FALLS` (35, animated streaks), with large mist (`SetData::mistScale`).
+  - About 4,200 rim spruces, as instances with level of detail.
+  - Shadows: `quietShadowRadius` 260 m and a 650 m far cascade.
+- **Plate 3 (aerial), rebuilt:**
+  - `SetData::camPitch / camPos` raise the lens to 45 m and pitch it −30°. `World::compose` applies this only when a
+    set asks.
+  - **Safe only because plate 3 has no ground actors, calls or owl.** Never use it on a plate with choreography.
+  - Every cabin is placed from the two ends of its front wall in the photo (`A(px,py)` traces a pixel to the ground
+    through the pitched camera).
+  - Open zones are polygons in photo pixels (`inPoly`). A spruce is dropped if its crown would cover a cabin or the court.
+  - The cabins use `BuildingOpts::units = 2` (duplex) and `decks` (entry deck with railings and steps).
+- **Plate 12 (town tree), rebuilt:**
+  - The street is 18.5 m below the lens, with a ground patch only under the block, so elsewhere "below the horizon"
+    shows the navy sky.
+  - `townTree` (grand-tree mode 2): dense multicolour bulbs and a white star.
+  - The elm is one trunk plus three tilted limb systems from `bareTree(..., generations = 5)`. Five generations add twig
+    sprays and a minimum twig thickness.
+  - The block is white clapboard (`M_WOOD`) and brick, with `roofSnow = false`.
+- **Plate 22 (glacier), rebuilt:**
+  - The level snow (the action) ends at a diagonal shore. The shore is 7.6 m out on the left and 11.5 m on the right,
+    which keeps it more than 1 m from the Yeti's lane (6.0–6.5 m), the fire (6.1 m) and the elves.
+  - The lake is glossy `M_ICE` out to 18.8 m (row 318), then a hidden drop.
+  - The range sits 300 m lower:
+    - Its crest is traced from the photo's skyline (`crest[]` holds pixel rows).
+    - A darker shoulder sits in front on the left.
+    - The spurs and gullies catch the moonlight.
+  - The aurora episodes are still the upstream behaviour.
+- **`mountainRange`** now ramps its near edge to the ground. This fixes the floating band at the end of the avenue
+  (11, 25), and the other ranges barely change (checked on 24, 26, 28, 19, 30, 29, 4, 10, 2).
+- **Renderer and world:**
+  - Shadow focus: a card with no actors now uses `actionCenter` including its y (sets below y = 0 get shadows).
+  - Per-set far cascade (`shadowFarFocus/Radius`).
+  - **Frustum culling** per pass: bounding spheres against the main view, the reflection and each shadow cascade.
+    Skinned actors are never culled.
+  - Pitched cameras get a proper DOF focus distance.
+- **Spruce level of detail:** `spruce(..., detail)` 2/1/0. `Kit::lod()` picks by on-screen height (>160 px full, >50
+  medium) and `Kit::lodScale` biases it (plate 3 uses 0.45). `Kit::eye` must be set when a set raises the camera.
+- **Performance** (laptop Iris Xe, 1920×900, 4× MSAA, `wp-tool bench`):
+
+  | Card | fps |
+  |---|---|
+  | Bears 23 | 67 |
+  | Glacier 22 | 52 |
+  | Plate 29 | 50 |
+  | Deer on plate 4 | 38 (was 20) |
+  | Rink 13 | 30 |
+  | Plate 1 | 25 |
+  | Plate 3 | 21 |
+  | Plate 12 | 93 |
+
+  The new plates 1 and 3 are triangle- and overdraw-bound, so dynamic resolution helps them less. The RTX 2080 is fine.
+- **Still weak or next:**
+  - ~~14 lighthouse~~ and ~~the Zion walls~~ were done in the second half (below).
+  - 1: the rock could still be more broken. The rim trees read as a row of cut-outs against the sky.
+  - 12: the elm crown is denser than before but still heavier than the photo's fine twigs.
+  - 11 and 25: the mountain could use a dark forest colour on its lower slopes (it is grey rock now).
+  - 5–9 and 15: the canyon walls are smooth sheets. Plate 1's ribs and spires (`M_TUFF`) would suit them.
+- **`tools/devshot.ps1`** now writes to `studies/r1/s4` by default (use `-Dir` to change it).
+
+### Session 4, second half
+- **Plate 14 (lighthouse), rebuilt:**
+  - The tower's lamp keeps the (308, 106) beacon, now 60 m out.
+  - The yellow-brick keeper's house is outlined in coloured bulbs (`BuildingOpts::outlineColour`, `bulbScale` for far
+    buildings).
+  - The cliff is an extruded wall (vertical joints, a talus foot) with a snowy top and a rock rim. A height field can't
+    make a sheer face. The top's drop triangles take their first vertex's paint, which is why the rim is painted as rock.
+  - The lake lies 42 m below the eye and ends 152 m out, so it meets the sky at the photo's row 472 (the sky's colour
+    continues below the horizon).
+- **Canyon 6–9 and 15:**
+  - The valley is narrower (`W = 22 + .16 d`) and the walls rise within 30 m, so they stand right behind the far bank
+    as in the photos. The far end is low, so sky shows above the V.
+  - Moonlight is brighter and the rock a grey-brown rust. The far floor and the low talus are dark brush.
+- **Brick** (`M_BRICK`) fades its mortar pattern beyond about 12–34 m, which stops the moiré on distant brick.
+- **Ground contact (priority item 2), done:**
+  - `treadField(story, plate)` samples the card's choreography (12 seeds, 200 s, guests, bear and Yeti calls) and
+    marks the 0.5 m cells under ground-level actors. A chamfer distance field follows.
+  - `Kit::flat(h)` draws heights to 0 within 0.6 m, blending out by 2.5 m. Beds deeper than 10 cm (ice, rivers) are
+    kept.
+  - Applied to plates 23, 30 (the pond bed was lowered to −15 cm under the ice), 20 (frozen), 29/2, 4, 11/25, 31, 24,
+    26 and 28/10. The rink, glacier and street sets are level by construction.
+  - Measured worst height under a walker: up to 43 cm before (the Wreath door snowbank), 15 cm (avenue sidewalks) and
+    10 cm (bear sastrugi). After: **0.0 cm** on every card.
+- **Motion study (priority item 3), started:**
+  - `wp-tool study studies/r1/motion-study.md` takes about 30 s. It measures ground contact per card, plus clearance,
+    planted-foot slip and lowest sole per story/plate (60 s at 30 Hz).
+  - Walking feet slip 0–11 mm per frame. The large "slips" are riders carried on vehicles (Express, Cutter, Sled).
+  - The Wreath visitor slides up to 29 mm per frame. That is the verbatim upstream motion and is left alone.
+  - The low soles are all by design: the Cutter driver's feet in the footwell, the Peek figure ducking behind the
+    parapet, and the first frame of Village.
+  - Still to add: rink blade gap, and actors against set obstacles.
+
+### Session 4's "next session" plan (Glacier tree decorations): done in session 5, see §000
+The notes below were the plan; the implementation differs slightly (the strand commit is at visit start + 4.75, the
+lamp tint is × 0.65, the garland lamps are split by length).
+Research is done; nothing has been coded yet. The spec is `docs/spec/elves-sled-depot.md` §2.1–2.11.
+- **Already drawn:** Workshop model 2's bones 2–16 carry the 14 hook ornaments (and the crown) from the elves' palms to
+  their hooks (`art/actors.cpp`, `workshopMesh`). Don't duplicate them.
+- **Missing:**
+  - The 14 station lamp strands, 9 lamps each (§2.2 `stations`).
+  - The 10 station glass balls (stations with `i%7 >= 2`).
+  - The 18 festoon garlands (§2.2 `festoons`). Each is a ribbon with bells and candy canes plus the rest of the 202
+    lamps, about 4 per garland, bulging outward by `.052 sin(πu)`.
+  - The lamp glint and the light show (§2.11).
+- **Plan:** add `src/world/glacier.cpp` with `addGlacierDecor(FrameDesc&, Library&, Style, float showClock)`. Call it
+  from `World::compose` when `co.glacier`, using `co.elfLampClock`.
+  - Everything is tree-local; the world position is `tree (2.11672, 0, -8.23171)` plus the local offset.
+  - Each piece becomes visible at its commit time:
+    - strand: `visitStart + 5.35`;
+    - glass: `visitStart + 1.5`;
+    - festoon: `start + 4.48`.
+  - `visitStart = {1, 13, 25, 37, 88, 103, 139, 192, 207, 243}` (already worked out from the pause table). Stations 0–6
+    use visits 0–6; stations 7–13 use visits 0, 1, 2, 3, 7, 8, 9. Stations 7–10 mirror 0–3 (x → −x), except
+    `7.first = (.8009, .605, .0488)`.
+  - Lamps: one shared sphere mesh (`M_LAMP`, white vertex colour), one draw item per lamp with the colour in
+    `Instance::tint`, so the 202 lamps are one instanced draw.
+  - Colour before 309.65: `warm (1.45,.64,.19) * glint`, where
+    `glint = .77 + .28 sin(.97T + 2c) + .08 sin(3.03T + c) + .34 pow(sat(cos(1.43T - c)), 9)` and
+    `c = floor(4y) + .61 floor(3x)` in tree-local coordinates.
+  - From 309.65 the lamps switch to the red/green jewel chase (§2.11).
+  - Add a warm point light at the tree that scales with the number of lamps lit.
+- Check `tools/build.ps1` picks up a new `.cpp` (object files are named by base file name, and `glacier.cpp` is
+  unique). Then verify with `wp-tool shots` on story 16, plate 22 at show clocks 60, 150, 260 and 315.
+
+## 0. Session 3 summary (set rework to match the original plates)
+- **All 30 plates were rebuilt or regraded toward their photographs**, most of them as night scenes lit by Christmas lights.
+  - Evidence: `studies/r1/sheet3-s0|s1/_page0..4.jpg` (41 cards in each style) and `studies/r1/s3/iter_*.jpg` (the iterations).
+  - Compare with the originals in `_orig0..3.jpg` (session folder, see §2).
+- **New props** in `src/world/props.*`:
+  - `grandTree`: fairy lights, twisted tinsel swags, baubles, crossed star. `grandTreeColour` is the multicolour version.
+  - `presentPile`, `brushTuft`, `joshuaTree` and `lighthouse`.
+  - `spruce(..., lights)` now takes a mode: 0 none, 1 dense warm white, 2 multicolour.
+  - `bareTree(..., lights)` winds bulbs round every limb.
+  - `stringLights(..., warmWhite)`.
+  - `campfirePit(..., snow)`: the desert fires use `snow = 0`.
+  - `building()` options: `outline` (bulbs along the eaves, floor lines and corners), `garland` (+ `garlandY`), and `flatRoof` (cornice and
+    parapet). Wide flat fronts get a row of windows.
+- **New materials** (`mesh.hpp` + `scene.hlsl`):
+  - `M_SANDSTONE` (31): strata from world height.
+  - `M_SNOWSCRUB` (32): salt-and-pepper snow over dark scrub.
+  - `M_SALT` (33): Voronoi crust.
+- **Sky:** `SkyDesc::milkyWay` (plate 19).
+- **Engine:**
+  - The point-light limit is now **48** (`kMaxLights` in `frame.hpp`; it must match `scene.hlsl`).
+  - `World::compose` keeps the lights nearest the action when a card has more.
+  - `SetEnv::bloom` (night ×1.6) and `SetEnv::waterGlow` (the milky long-exposure canyon river).
+  - The night presets were re-balanced: a dim moon key, dark sky, and practical lights carry the image. There is a new `envCanyonNight`
+    and `envFrostDusk` (blue hour over frosted forest: 29, 30, 24, 3, 10, 28).
+- **Set helpers in `sets.cpp`:**
+  - `Kit::litSpruce(px, basePy, topPy, ...)` sizes a tree from photo pixels.
+  - `Kit::clearView(p, nearDepth, lo, hi)` keeps near trees out of the middle of the frame.
+  - `Kit::forestSnow` and `forestTint`.
+  - `polyDist` (river and valley polylines) and `terrace`.
+- **What each plate is now:**
+  - 5–9, 15: Zion canyon night (red terraced walls, sand beach, river, grand tree and presents, the fire on the sand). 5 is the overlook,
+    with three rock masses over a black void.
+  - 4, 26: clearings ringed by golden-lit spruces, with a dark forest slope behind.
+  - 11, 25: the night avenue (outlined facades, garlands, lit sidewalk spruces; 11 has wet asphalt that mirrors the lights).
+  - 13: the **city rink** (lilac ice, white boards, bulb-wrapped bare trees, multicolour tree, glowing huts, white lamps, facades).
+  - 21: brick main street seen from above street level, with the sign and garland. The street is 4.5 m below the eye; the Peek figure
+    looks over the third shop's parapet.
+  - 14: lighthouse on the cliff (its lamp is the (308,106) beacon).
+  - 17: the cabin gable outlined in lights.
+  - 19: salt flats with the Milky Way.
+  - 12: multicolour town tree with a brick block.
+  - 16: Grand Canyon rim at sunset, with the fence and tree.
+  - 18: Joshua Tree at dusk with the moon.
+  - 20: the shore point with coloured lights (ShoreSkate keeps the frozen version).
+  - 29, 30, 2: the cabin glowing beyond the meadow (on 2 the clearing falls away from 9 m).
+  - 3: a lodge circle in a forest basin.
+  - 1: a gorge with golden walls.
+  - 10, 28: the red glazed double door with the open landscape to the left.
+  - 22, 24, 31: regraded.
+- **Choreography safety:** the action zones keep flat y = 0 ground where the actors walk. Terrain only rises or falls beyond them (2: from 9 m; 4, 26: from
+  17–30 m; 29, 30: toward the distant cabin).
+- **`tools/devshot.ps1 -Plates a,b -Story n -Style s [-NoBuild]`** builds, then writes `studies/r1/s3/p<plate>_st<story>_s<style>.png`.
+- **Performance (Iris Xe, 1920×900, 4×MSAA):**
+  - Bears 23: 44 fps.
+  - Deer on plate 4: 20 fps.
+  - Rink 13: 18 fps.
+  - The cost is the thousands of tiny emissive bulb spheres, not the light count (capping lights at 24 changed nothing). Dynamic
+    resolution covers the laptop. If the RTX 2080 ever drops below 100 % scale, replace the bulb spheres with an instanced point-sprite
+    pass.
+- **Still weak or to iterate:**
+  - 1 (the gorge reads as blocky): it needs eroded spires and a proper falls.
+  - 3 (the basin is mostly forest).
+  - 12 (the tree and building need better placement).
+  - 22 (the mountains are flat-shaded).
+  - The canyon walls could take more strata contrast in Storybook.
+
+## 1. Where things stand (as of session 2; still valid)
+
+**Build:** `build.cmd` (no arguments = Release; fixed this session). Incremental; a full build takes about 2.5 min.
+Object files are named by **base filename**, so two `.cpp` files must never share a name (that's why the whale mesh lives
+in `art/whale_model.cpp`). Set `$env:WP_SHADER_DIR="C:\temp\WinterPostcards\shaders"` to load shaders from disk at run
+time; without it the copies embedded at build time are used.
+
+**`out\WinterPostcards.exe`: the player is DONE and verified interactively** (`src/app/player_main.cpp`, `player.hpp/.cpp`):
+- **Modes** (as 1.4.5):
+  - Show is borderless and topmost on the cursor's monitor.
+  - `/w` opens a window with client area (60,60)–(1060,529).
+  - `/garage`.
+  - `/s` (or `.scr` with no arguments) is the saver, which exits on input.
+  - `/c` shows the about box.
+  - `/p <hwnd>` is the preview.
+- **Dev options:** `/storybook`, `/miniature`, `/seed n`, `/card story plate`.
+- **Keys** (auto-repeat ignored):
+  - From the original: Right/Space fade, N/PgDn cut, P/Pause, B/Y calls with the original labels, 1–9/0/A holds, G garage, Esc.
+  - New:
+    - **S** switches style, with a 0.8 s dissolve.
+    - **F/F11/Alt+Enter** toggles full screen and window.
+    - **F1** shows the key list.
+    - **F2** shows fps, GPU ms per postcard, render resolution and card id.
+    - **F12** saves a PNG to `Pictures\Winter Postcards 2`.
+- **Preferences:** `HKCU\Software\Winter Postcards 2`, values `SceneHold` (as the original) and `Style`. This is deliberately not the
+  original's key, so the two apps don't interfere.
+- **Background preparation (`Preparer`):**
+  - It builds the set and every actor mesh for the current and next card, in both styles, over each card's whole clock
+    range, including bear and yeti call guests. It uses `World::prepare`, which resolves meshes exactly as `compose` does.
+  - `JourneyClock::tick(dt, mayCue)` delays a cue until the next card is ready, so there are no hitches.
+  - The next card is found by copying the clock and calling `cue()`; the route is deterministic.
+- **Rendering:**
+  - The picture is 1280:600, letterboxed with garage framing.
+  - The internal resolution is the picture size × a dynamic scale (100/85/72/60/50 %). The scale holds one postcard inside 85 % of a
+    60 Hz frame, so crossfades may run near 30 fps.
+  - An RTX 2080 (the user's show PC) should stay at 100 %. This laptop (Iris Xe) runs at 50–60 %.
+- **Thread safety fixes:**
+  - `bindOf()` scratch is now `thread_local`.
+  - `World::set` builds per set through `call_once`, without holding the global lock.
+
+**Renderer performance (this session):**
+- A depth pre-pass, so the material shader runs once per pixel. Dithered instances sort last and use `PS_DepthClip`.
+- Analytic-gradient value noise (`vnoiseD`) for bump mapping.
+- 8-tap PCF computed once per pixel.
+- A cheap reflection pass with no bump, glints or PCF.
+- Cached shadow DSVs.
+- Result: the mesh pass is 3–13× faster.
+- `Renderer::profiling` gives per-pass GPU timestamps; see `wp-tool bench`.
+
+**Snow "dashes" fixed:**
+- The cause was the bump normal facing away from the camera at grazing angles.
+- `shadeSurface` now fades the bump at grazing angles and with distance, and keeps normals camera-facing.
+- **`SV_IsFrontFace` is not reliable for these meshes.** Flip a normal only when `!front && dot(N,V)<0`.
+
+**Whale (user request, this session):**
+- A storybook bowhead in the Polar night / Arctic Shore plate (23). It's in `art/whale_model.*` (mesh, 1/5 scale, drawn ×5) and
+  `world/whale.*` (performance).
+- **Cycle** (every 42 s, the first 7–12 s into the card, alternating direction):
+  1. It surfaces head first with white water.
+  2. A **fountain of water**: a ballistic jet with crown arcs, splashes, sparkles and mist.
+  3. Two smaller **sprays** from the blowhole.
+  4. It cruises.
+  5. An arching fluke-up dive, with drips and a splash.
+- Plate-23 floes now leave the lead clear (z −24…−13 in view), and the sky and water were regraded toward the photo
+  (lilac water, blue-grey sky, sun ~9° up).
+- Evidence: `studies/r1/whale/whale_sequence_s0/s1.jpg`, `_sprays.jpg`.
+
+**`out\wp-tool.exe` commands:**
+
+| Command | What it does |
+|---|---|
+| `shot`, `sheet`, `portrait`, `lineup`, `inventory` | As before |
+| **`bench <story> <plate> [style w h msaa frames]`** | Prepare time, choreography cost, per-pass GPU ms, fps |
+| **`shots <prefix> <story> <plate> <seed> <style> t1 t2 …`** | Many moments from one studio (fast) |
+| **`montage <out.jpg> <cols> <thumbW> <dir|files…>`** | Labelled contact sheet (WIC + GDI) |
+
+## 2. KEY FINDING: the sets do not match the original plates (next big job)
+- The 30 original plate photos (from the 1.4.4 EXE's `PLATES02` resource) were extracted **for reference only** to the session
+  folder `C:\Users\lakdu\.copilot\session-state\15bee6ed-0dcc-41eb-bf7a-4eb30cc49b60\files\plates\` as `plateNN.png` and
+  `maskNN.png`, with contact sheets `_orig0..3.jpg`. **Do not copy them into the project.** Look, then model in 3D.
+- `studies/r1/sheet1-s0|s1` hold the current 41-card renders and the `_pageN.jpg` contact sheets.
+
+**Most plates are NIGHT scenes lit by warm Christmas lights; the first-pass sets are mostly daytime.** What each plate really is:
+
+| Plate | What the photo shows |
+|---|---|
+| 1 | Yellowstone Grand Canyon in daylight: golden canyon walls, the falls, a teal river; an ornament tree at the left edge (mine is a whiteout) |
+| 2 | Blue night; huge snow-laden spruces frame a glowing cabin with lit trees in the distance; stars |
+| 3 | AERIAL view of a snowy cabin village: a red lodge, a lit tree in the centre circle, forest |
+| 4 | Night: golden lit spruces (warm string lights) in a snow clearing, dark forest, dark canyon wall |
+| 5 | Black night sky, red Zion canyon walls, a giant decorated tree with a star (the sleigh flies over it) |
+| 6–9, 15 | Zion canyon river at night: sandy bank, dry brush, a river with rocks, a **big decorated Christmas tree with presents** and a campfire ring on the sand. Mine puts the fire IN the river: wrong. |
+| 10 | Red double door with a wreath on a log cabin at dusk; snowbank |
+| 11, 25 | Banff-like avenue at night: golden lit facades, lamps, lit trees, a snowy mountain at the end |
+| 12 | Blue night: tall multicolour-lit tree, a brick building, a bare tree |
+| 13 | **City Christmas rink at night** (also `pak101/img002`): string-lit bare trees, a big decorated tree, market huts, white boards, glossy lilac ice. Mine is a daytime forest pond: rebuild it. |
+| 14 | Lighthouse on a rock cliff at night (Split Rock), with lights; deep blue sky and lake |
+| 16 | Grand Canyon at sunset; a decorated tree on the rim with a rail fence |
+| 17 | Night snowy forest; a cabin roof outlined with lights at the bottom |
+| 18 | Joshua Tree desert at dusk: decorated tree, Joshua trees, boulders, moon |
+| 19 | Salt flats with a decorated tree under the Milky Way; mountains |
+| 20 | Superior shore at blue hour: snowy point with colourful lights reflected in the water |
+| 21 | Brick main street at night (sign), lights |
+| 22 | Moonlit frozen glacier lake with mountains |
+| 23 | Arctic sunset (OK now) |
+| 24 | Snowy log cabin with frosted spruces, dusk |
+| 26 | Lit Christmas trees in a snow clearing at dusk |
+| 28 | Red door at dusk |
+| 29 | Daylight frosted meadow, glowing cabin, mountains |
+| 30 | Plate 29 plus a fence and a skating pond |
+| 31 | Brick cottages at blue hour, lit trees, a log cabin with a wreath |
+
+Reusable assets the rework needs:
+- A **grand decorated Christmas tree** (lights, garlands, baubles, star) **with presents**, for plates 5–9, 12, 15, 16, 18, 19 and 3.
+- Lit-spruce string lights.
+- Red sandstone canyon walls, a lighthouse, Joshua trees, a salt-flat polygon crust.
+- Night city facades, a rink with boards and market huts.
+
+Other notes:
+- Lighting classes are in `docs/spec/scenes.md` §3 (warm/sun/cool) but the photos set the mood. Use night envs with strong practical
+  lights for the night plates.
+- Keep the anchors (`k.G(px,py)`, photo trees, fire rigs, lanes): the choreography is staged against these pixels.
+
+## 3. Key decisions and learnings (still valid from session 1)
+- **The motion is verbatim upstream** in `src/motion/upstream` (MIT). Never modify it. `choreograph()` is the adapter.
+- **Upstream conventions:** characters face +z, and +x is the character's left. The lamb, horse, locomotive, cutter, sleigh and
+  toboggan face +x. **The camera equals upstream `Lens`:** never move it; move the set instead.
+- Photo trees (the Yeti seats stars at .99·h):
+  - Plate 29: (974,488) h1.38 and (584,545) h1.56. For Snowballs they move to (1114,488) and (202,545).
+  - Plate 4: (1137,568) h1.78 and (518,545) h1.50.
+  - Plate 2: (731,556) h1.28.
+- Particle actors: Village 25 (steam) and Cast 18 (snow powder).
+- Overlay actors share their owner's pose: Cast 28/29, 19/20 and 200/201 (`lastBody`).
+- Windows macros: never name variables `near`/`far`.
+- Claudia canon:
+  - A glossy black bob with heavy bangs, falling straight from the ears.
+  - One clay-orange #D97757 streak on her right (−x); a clay star clip on her left (+x).
+  - An AI ugly-Christmas sweater.
+- Second style: "Stop-Motion Miniature" (Laika / Rankin-Bass). Animated on twos, tilt-shift, felt, clay, cotton. The whale is
+  a painted clay puppet with cotton-wool and glass-bead spray in this style.
+
+## 4. Remaining work (priority order)
+1. ~~Set rework to match the original plates~~ **First pass done in session 3** (§0). **Weak plates 1, 3, 12 and 22 were
+   redone in session 4** (§00). Next: the weak list in §00 (14, the Zion walls, polish on 1 and 12).
+2. ~~**Ground contact**~~ **Done in session 4** (§00): `Kit::flat` and the tread field, measured by `wp-tool study`.
+3. **Motion study** (`wp-tool study`, started in session 4; it writes `studies/r1/motion-study.md`):
+   - Done: ground contact, actor–actor clearance (footprints), planted-foot slip, lowest sole.
+   - ~~The rink blade gap~~ and ~~actors against set obstacles~~: **done in session 5** (§000).
+   - To do: skip vehicle riders in the slip measure, classify the clearance overlaps, contact sheets made with
+     `montage` (§000 "Next session").
+4. **Still open from session 1:**
+   - ~~Glacier tree decorations~~: **done in session 5** (§000).
+   - Depot decorations (Village 36–38).
+   - Snow tracks.
+   - Faces and hands polish.
+5. **Docs:** ~~README, CHANGELOG, `docs/ARCHITECTURE.md`, `docs/STYLES.md`, `PLAN.md` checkboxes~~ **done in session
+   5**. Still to do: git init (no push), pending the user's go-ahead.
+
+## 5. Gotchas
+- The incremental build follows `#include "..."` only. Delete `out/obj` to force a full rebuild.
+- `Library` and set meshes are never freed (process lifetime). The player exits with `ExitProcess` to skip joining busy
+  workers.
+- The `computer-use` tool reports "user input detected" when the user's mouse-wiggler or F15 sender is active. Re-read the
+  state and retry.
+- My testing must not leave the user's preferences changed: reset `SceneHold` with A, and `Style` to 0.

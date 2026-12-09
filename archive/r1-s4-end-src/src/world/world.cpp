@@ -1,0 +1,242 @@
+#include "world.hpp"
+#include "whale.hpp"
+#include "../art/actors.hpp"
+#include "../art/whale_model.hpp"
+#include "../core/random.hpp"
+#include <set>
+#include <tuple>
+
+namespace wp {
+
+float weatherSnow(double evening, uint32_t key) {
+    double position = evening / 72.; int64_t slot = int64_t(std::floor(position)); float f = ease(float(position - double(slot)));
+    auto density = [&](int64_t k) { constexpr float v[] = {0, .13f, .33f, .61f, .95f, .43f}; return v[shuffleKey(uint32_t(k) + key) % 6]; };
+    return mix(density(slot), density(slot + 1), f);
+}
+
+const SetData& World::set(int plate, int story, Style s) {
+    // Some plates change with the story (frozen Superior, meadow court layout, sled/cutter).
+    int variant = (plate == 20 && story == int(Story::ShoreSkate)) ? 1 : (plate == 29 && story == int(Story::Snowballs)) ? 2 : 0;
+    std::string key = std::to_string(plate) + "/" + std::to_string(variant) + "/" + std::to_string(int(s));
+    std::shared_ptr<SetSlot> slot;
+    {
+        std::lock_guard<std::mutex> l(setLock);
+        auto& p = sets[key];
+        if (!p) p = std::make_shared<SetSlot>();
+        slot = p;
+    }
+    // Only callers of the same set wait for its build; others proceed.
+    std::call_once(slot->once, [&] { slot->data = buildSet(plate, story, s, lib, gpu); });
+    return *slot->data;
+}
+
+namespace {
+// Resolves the mesh each choreographed actor is drawn with (shared by compose and prepare).
+struct MeshRef { ActorGroup g; unsigned model, variant, body; };
+template <class F> void forEachMeshActor(const ChoreoOut& co, F&& f) {
+    unsigned lastBody = 0;
+    for (auto& a : co.actors) {
+        if (a.group == ActorGroup::Cast && a.model <= 8) lastBody = a.model;
+        if (isParticleActor(a.group, a.model)) continue;
+        MeshRef r{a.group, a.model, a.group == ActorGroup::Wildlife ? a.member : 0u, (a.group == ActorGroup::Cast && a.model >= 200) ? lastBody : 0u};
+        f(a, r);
+    }
+}
+} // namespace
+
+// Desert canyon fires sit on bare sand: their ring stones carry no snow.
+static const GpuMesh* firePit(Library& lib, int plate, Style style) {
+    bool dry = (plate >= 5 && plate <= 9) || plate == 15 || plate == 18 || plate == 19;
+    return dry ? lib.mesh("campfireDry", style, [](Style s) { return campfirePit(s, 5, 0); })
+               : lib.mesh("campfire", style, [](Style s) { return campfirePit(s, 5); });
+}
+
+bool World::prepare(const PostcardIn& in, double from, double to, const std::atomic<bool>* cancel) {
+    auto cancelled = [&] { return cancel && cancel->load(); };
+    set(in.plate, in.story, in.style);
+    firePit(lib, in.plate, in.style);
+    if (in.plate == 23) lib.mesh("whale", in.style, buildWhale);
+    struct Key { int g; unsigned m, v, b; bool operator<(const Key& o) const { return std::tie(g, m, v, b) < std::tie(o.g, o.m, o.v, o.b); } };
+    std::set<Key> keys;
+    ChoreoOut co; ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.seed = in.seed;
+    double span = std::max(0.0, to - from), step = std::max(.25, span / 600.);
+    // Base timeline, then with a bear call and a yeti call (the guests a viewer can summon).
+    const double calls[3][2] = {{in.bearStart, in.yetiStart}, {from + .5, in.yetiStart}, {in.bearStart, from + .5}};
+    for (auto& c : calls) {
+        ci.bearStart = c[0]; ci.yetiStart = c[1];
+        for (double t = from; t <= to + 1e-9; t += step) {
+            if (cancelled()) return false;
+            ci.time = t; choreograph(ci, co);
+            forEachMeshActor(co, [&](const ActorDraw&, const MeshRef& r) {
+                if (keys.insert({int(r.g), r.model, r.variant, r.body}).second) lib.prewarmActor(r.g, r.model, in.style, r.variant, r.body);
+            });
+        }
+    }
+    for (auto& k : keys) {
+        if (cancelled()) return false;
+        lib.actor(ActorGroup(k.g), k.m, in.style, k.v, k.b);
+    }
+    return true;
+}
+
+namespace {
+V3 fireWorld(const Lens& l, V3 fire, float& width) {
+    V3 p = l.ground(fire.x, fire.y);
+    float depth = -p.z;
+    width = fire.z * 244.f * depth / l.focal;  // the original hearth print is 244 px wide at scale 1
+    return p;
+}
+void addFire(FrameDesc& f, V3 p, float width, float t, uint32_t seed, const GpuMesh* pit, bool mini) {
+    float k = width / .85f;
+    Instance i; i.world = M4::trs(p, Q::ry(hash01(seed) * 6), {k, k, k}); i.variation = .4f; f.add(pit, i);
+    float flick = .53f * std::sin(7.17f * t + .35f * std::sin(1.37f * t)) + .30f * std::sin(10.83f * t + 1.3f) + .17f * std::sin(16.7f * t);
+    f.lights.push_back({p + V3{0, .45f * k, 0}, 9 * k + 4, V3{2.6f, 1.2f, .35f} * (1.f + .18f * flick), .5f});
+    // Flame sheets as layered glowing particles; embers and smoke above.
+    Rng r(seed);
+    for (int n = 0; n < 26; n++) {
+        float u = fract(t * (.9f + .4f * r.uni()) + r.uni());
+        float x = r.range(-.18f, .18f) * k * (1 - u * .7f), z = r.range(-.12f, .12f) * k;
+        float h = u * .55f * k * (1 + .2f * flick);
+        Particle q; q.pos = p + V3{x + .05f * std::sin(t * 3 + n) * u * k, .05f * k + h, z};
+        q.size = (.11f - .07f * u) * k * (mini ? 1.2f : 1.f); q.kind = 2;
+        q.color = mix(V3{2.4f, 1.6f, .55f}, V3{1.8f, .35f, .05f}, u) * 1.4f; q.alpha = (1 - u) * .9f;
+        f.particles.push_back(q);
+    }
+    for (int n = 0; n < 6; n++) {
+        float u = fract(t * .37f + n / 6.f);
+        Particle e; e.pos = p + V3{std::sin(n * 2.3f + t) * .2f * k, .3f * k + u * 1.4f * k, std::cos(n * 1.7f) * .15f * k};
+        e.size = .012f * k + .004f; e.kind = 1; e.color = V3{3.f, 1.f, .2f}; e.alpha = (1 - u); f.particles.push_back(e);
+    }
+    for (int n = 0; n < 8; n++) {
+        float u = fract(t * .12f + n / 8.f);
+        Particle s; s.pos = p + V3{.3f * u * k + .1f * std::sin(t + n), .7f * k + u * 2.4f * k, 0};
+        s.size = (.15f + .5f * u) * k; s.kind = 3; s.color = V3{.35f, .33f, .32f}; s.alpha = .22f * (1 - u) * smooth(u * 5);
+        f.particles.push_back(s);
+    }
+}
+} // namespace
+
+void World::compose(FrameDesc& f, const PostcardIn& in) {
+    const bool mini = in.style == Style::Miniature;
+    // Stop-motion: the miniature world is animated on twos (12 poses per second).
+    double t = mini ? std::floor(in.time * 12.0 + 1e-6) / 12.0 : in.time;
+    const SetData& S = set(in.plate, in.story, in.style);
+    ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.time = t; ci.seed = in.seed; ci.bearStart = in.bearStart; ci.yetiStart = in.yetiStart;
+    ChoreoOut& co = lastChoreo; choreograph(ci, co);
+
+    f.lens = co.lens; f.style = in.style; f.time = t; f.stepTime = float(t);
+    if (S.camPitch != 0 || S.camPos.y != 0) { f.lens.pitch = S.camPitch; f.lens.pos = S.camPos; }
+    const SetEnv& E = S.env;
+    f.sky = E.sky; f.fog = E.fog; f.sunDir = normalize(E.sunDir); f.sunColor = E.sunColor; f.skyAmbient = E.skyAmb; f.groundAmbient = E.groundAmb;
+    f.rimColor = E.rim; f.reflections = E.reflections; f.waterLevel = E.waterLevel;
+    f.lights.clear();
+    for (auto& l : S.lights) f.lights.push_back({l.pos, l.radius, l.color, l.flicker});
+
+    // Weather.
+    float snow = weatherSnow(in.evening, in.showKey) * E.climate;
+    f.snowfall = snow; f.wind = .25f + .2f * float(std::sin(in.evening * .05));
+    f.fog.density *= 1.f + 1.3f * snow;
+    if (E.aurora) {
+        if (in.plate == 22) {
+            int episode = int(std::floor(t / 46.)); float tau = float(t - 46. * episode);
+            uint32_t k = shuffleKey(in.seed ^ uint32_t(episode) * 0x987b5a13u);
+            float start = float((k >> 6) % 9), dur = 21.f + float((k >> 16) % 10);
+            float gate = ease((tau - start) / 4.4f) * (1 - ease((tau - start - dur) / 4.8f));
+            f.sky.aurora = (k % 5 == 0 ? 0.f : gate) * (.67f + .23f * float(std::sin(in.evening * .37)) + .1f * float(std::sin(in.evening * 1.58)));
+        } else f.sky.aurora = .77f + .22f * float(std::sin(in.evening * .081));
+    }
+    bool meteorPlate = in.plate == 5 || in.plate == 14 || in.plate == 17 || in.plate == 19 || in.plate == 21;
+    f.sky.meteor = meteorPlate && in.seed % 3 == 0 ? float((t - (9. + in.seed % 8)) / .96) : -1.f;
+
+    // Static set.
+    Instance si; si.variation = 0;
+    if (S.stat) f.add(S.stat, si);
+    if (S.water) { Instance w; w.emissive = E.waterGlow; f.add(S.water, w, false); }
+    for (auto& p : S.inst) { Instance i; i.world = p.m; i.tint = p.tint; i.variation = p.var; f.add(p.mesh, i, p.shadow); }
+
+    // Campfires (visits + permanent canyon fires).
+    const GpuMesh* pit = firePit(lib, in.plate, in.style);
+    float tf = float(in.time);
+    if (co.fire.z > 0) { float w; V3 p = fireWorld(f.lens, co.fire, w); addFire(f, p, w, tf, in.seed, pit, mini); }
+    for (auto& fi : S.fires) addFire(f, fi.pos, fi.width, tf + .413f * in.plate, 77u + uint32_t(in.plate), pit, mini);
+
+    // Chimney smoke and waterfall mist.
+    for (size_t c = 0; c < S.chimneys.size(); c++) for (int n = 0; n < 10; n++) {
+        float u = fract(tf * .09f + n / 10.f + c * .37f);
+        Particle s; s.pos = S.chimneys[c] + V3{u * 1.6f + .2f * std::sin(tf * .7f + n), u * 3.2f, -u * .4f};
+        s.size = .25f + u * 1.1f; s.kind = 3; s.color = mini ? V3{.82f, .82f, .86f} : V3{.62f, .62f, .66f}; s.alpha = .28f * (1 - u) * smooth(u * 6);
+        f.particles.push_back(s);
+    }
+    for (auto& m : S.mist) for (int n = 0; n < 24; n++) {
+        float u = fract(tf * .15f + n / 24.f), k = S.mistScale;
+        Particle s; s.pos = m + V3{std::sin(n * 7.1f) * (1 + 3 * u), u * 5.f, std::cos(n * 3.3f) * (1 + 2 * u)} * k;
+        s.size = (1.f + 2.5f * u) * k; s.kind = 3; s.color = V3{.85f, .88f, .92f}; s.alpha = .2f * (1 - u); f.particles.push_back(s);
+    }
+
+    // Actors.
+    V3 sum{}; int count = 0;
+    unsigned lastBody = 0;
+    for (auto& a : co.actors) {
+        if (a.group == ActorGroup::Cast && a.model <= 8) lastBody = a.model;
+        if (a.opacity <= 0.002f) continue;
+        if (isParticleActor(a.group, a.model)) {
+            Particle p; p.pos = a.world;
+            if (a.group == ActorGroup::Village) {  // steam / smoke puff
+                bool stove = a.scale < .4f;
+                p.size = a.scale * .55f; p.kind = 3; p.alpha = a.opacity * (stove ? .6f : .7f);
+                p.color = in.plate == 24 && !stove ? V3{.22f, .21f, .22f} : V3{.85f, .86f, .9f};
+            } else {  // snow powder burst
+                p.size = a.scale * .2f; p.kind = 0; p.color = V3{1.4f, 1.45f, 1.55f}; p.alpha = .8f;
+                for (int n = 0; n < 6; n++) {
+                    Particle q = p; float ang = n * 1.047f + a.scale * 7; q.pos = a.world + V3{std::cos(ang), .4f + .2f * (n & 1), std::sin(ang)} * (a.scale * .14f);
+                    q.size = a.scale * .09f; f.particles.push_back(q);
+                }
+            }
+            f.particles.push_back(p); continue;
+        }
+        unsigned variant = a.group == ActorGroup::Wildlife ? a.member : 0;
+        unsigned body = (a.group == ActorGroup::Cast && a.model >= 200) ? lastBody : 0;
+        const GpuMesh* m = lib.actor(a.group, a.model, in.style, variant, body);
+        if (!m) continue;
+        int off = int(f.bones.size());
+        M4 root = a.root();
+        for (int b = 0; b < 17; b++) f.bones.push_back(root * a.bones[size_t(b)]);
+        Instance inst; inst.boneOffset = off; inst.alpha = a.opacity;
+        inst.variation = float((int(a.group) * 37 + int(a.model) * 11 + int(a.member) * 5) % 97) / 97.f + .01f;
+        f.add(m, inst, a.shadow);
+        if (a.group != ActorGroup::Village || a.model >= 26) {
+            if (a.world.z < -1 && a.world.z > -60) { sum += a.world; count++; }
+        }
+    }
+    V3 focus = count ? sum / float(count) : S.actionCenter;
+    // The Arctic Shore whale surfaces in the open lead behind the bears.
+    if (in.plate == 23) addWhale(f, lib.mesh("whale", in.style, buildWhale), t, in.seed, E.waterLevel, mini);
+    float spread = 0; for (auto& a : co.actors) if (a.world.z < -1 && a.world.z > -60) spread = std::max(spread, dist2D(a.world, focus));
+    f.shadowFocus = {focus.x, count ? 0.f : focus.y, focus.z}; f.shadowRadius = count ? clamp(spread + 5, 7, 26) : S.quietShadowRadius;
+    f.shadowFarFocus = S.shadowFarFocus; f.shadowFarRadius = S.shadowFarRadius;
+    // The renderer shades with at most kMaxLights point lights: keep the ones that matter most near the action.
+    if (f.lights.size() > size_t(kMaxLights)) {
+        auto score = [&](const PointLight& l) {
+            float lum = std::max(l.color.x, std::max(l.color.y, l.color.z));
+            return lum * std::min(l.radius, 30.f) / (3 + .5f * dist2D(l.pos, focus) + 2 * std::max(0.f, l.pos.z));
+        };
+        std::stable_sort(f.lights.begin(), f.lights.end(), [&](const PointLight& a, const PointLight& b) { return score(a) > score(b); });
+        f.lights.resize(size_t(kMaxLights));
+    }
+
+    // Grade per style.
+    float focusDist = std::max(3.f, S.camPitch != 0 ? length(focus - (f.lens.pos + V3{0, f.lens.eye, 0})) : -focus.z);
+    if (mini) {
+        f.post.dofAmount = 7.5f; f.post.tiltShift = .6f; f.post.focusDist = focusDist; f.post.focusRange = focusDist * .45f;
+        f.post.grain = .032f; f.post.saturation = 1.08f; f.post.contrast = 1.1f; f.post.vignette = .38f; f.post.weave = .35f;
+        f.post.bloom = .07f * E.bloom; f.post.exposure = E.exposure * 1.02f;
+        f.post.lift = {.012f, .008f, .004f}; f.post.gain = V3{1.04f, 1.0f, .93f} * E.grade;
+        f.flicker = 1;
+    } else {
+        f.post.dofAmount = 0; f.post.grain = 0; f.post.saturation = 1.14f; f.post.contrast = 1.06f; f.post.vignette = .22f;
+        f.post.bloom = .085f * E.bloom; f.post.exposure = E.exposure; f.post.lift = {.0f, .004f, .012f}; f.post.gain = V3{1.02f, 1.0f, .98f} * E.grade;
+        f.flicker = 0;
+    }
+}
+
+} // namespace wp

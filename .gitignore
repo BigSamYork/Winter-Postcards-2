@@ -1,0 +1,21 @@
+# Build output
+/out/
+
+# Study images that show the original park photographs next to renders.
+# Those photographs are distributed with permission only inside the finished
+# Winter Postcards show (see the original's ASSET-NOTICES.md). Never commit them.
+/studies/r1/s4/_c*.jpg
+/studies/r1/s4/_final_weak4.jpg
+
+# Earlier sessions' rendered evidence is kept locally only; Git holds the latest.
+/studies/r1/dev/
+/studies/r1/perf/
+/studies/r1/whale/
+/studies/r1/s3/
+/studies/r1/s4/
+/studies/r1/sheet1-s0/
+/studies/r1/sheet1-s1/
+/studies/r1/sheet3-s0/
+/studies/r1/sheet3-s1/
+/studies/r1/sheet4-s0/
+/studies/r1/sheet4-s1/

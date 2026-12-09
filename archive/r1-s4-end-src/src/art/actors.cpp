@@ -1,0 +1,477 @@
+#include "actors.hpp"
+#include "characters.hpp"
+#include "../world/props.hpp"
+#include "../core/random.hpp"
+
+namespace wp {
+
+namespace {
+Paint P(V3 c, uint8_t m) { return {c, m}; }
+Bind bindFor(ActorGroup g, unsigned model) { const auto& b = bindOf(g, model); Bind j; for (size_t i = 0; i < 19; i++) j[i] = b[i]; return j; }
+
+// Rigid mesh skinned to one bone.
+MeshData rigidOn(MeshData m, int bone) { MeshData out; appendRigid(out, m, bone); out.computeBounds(); return out; }
+
+// Unit strap/rope along +x (0..1); thickness in model units.
+MeshData strap(float r, V3 color, uint8_t mat) {
+    MeshData m; std::vector<V3> pts; for (int k = 0; k <= 6; k++) pts.push_back({k / 6.f, 0, 0});
+    m.tube(pts, std::vector<float>(pts.size(), r), P(color, mat), 6); return m;
+}
+
+Outfit kid(V3 coat, V3 hat, V3 pants, Hat hk, uint32_t seed) {
+    Outfit o; o.coat = coat; o.hat = hat; o.hatTrim = hat * .8f; o.pompom = rgb(0xf3efe6); o.trousers = pants; o.hatKind = hk;
+    o.mittens = hat; o.scarf = rgb(0xf3efe6); o.scarf2 = hat; o.boots = rgb(0x4a3020); o.seed = seed; o.coatButtons = false; return o;
+}
+
+MeshData human(ActorGroup g, unsigned model, Body body, const Outfit& o, Style s) {
+    Bind j = bindFor(g, model); return buildHuman(body, o, s, &j).mesh;
+}
+
+// ------------------------------------------------------------------ cast (town) people
+MeshData castPerson(unsigned id, Style s) {
+    const ActorGroup G = ActorGroup::Cast;
+    switch (id) {
+    case 0: {  // girl: red Christmas jumper, red bobble beanie, grey trousers
+        Outfit o = kid(rgb(0xb3192c), rgb(0xc4161c), rgb(0x6d6f78), Hat::Bobble, 11); o.sweater = true; o.scarfOn = false;
+        o.hair = rgb(0x7a4a26); o.hairStyle = HairStyle::Ponytail; return human(G, id, Body::ChildA, o, s);
+    }
+    case 1: {  // boy: green-and-gold jumper, green beanie, darker skin
+        Outfit o = kid(rgb(0x1f6a3c), rgb(0x1c5a34), rgb(0x55575f), Hat::Beanie, 12); o.sweater = true; o.scarfOn = false;
+        o.skin = rgb(0x9a6a48); o.hair = rgb(0x1c1410); o.hatTrim = rgb(0xe0b84a); return human(G, id, Body::ChildB, o, s);
+    }
+    case 2: {  // Santa
+        Outfit o; o.coat = rgb(0xb3121b); o.coatTrim = rgb(0xf6f3ee); o.hatKind = Hat::Santa; o.hat = rgb(0xb3121b); o.beard = true; o.coatLong = true;
+        o.belt = true; o.scarfOn = false; o.mittens = rgb(0x1c1a19); o.boots = rgb(0x161312); o.trousers = rgb(0xb3121b); o.hair = rgb(0xf4f2ee);
+        o.skin = rgb(0xf0c4a8); o.eyes = rgb(0x3d5f86); o.seed = 2; return human(G, id, Body::AdultM, o, s);
+    }
+    case 3: {  // Mary
+        Outfit o; o.lower = Lower::Dress; o.coat = rgb(0x2f5d9a); o.hat = rgb(0xe9e4d8); o.hatKind = Hat::Headscarf; o.scarfOn = false;
+        o.mittensOn = false; o.coatButtons = false; o.boots = rgb(0x5a4030); o.hair = rgb(0x3a2418); o.seed = 3; return human(G, id, Body::Woman, o, s);
+    }
+    case 4: {  // Joseph
+        Outfit o; o.lower = Lower::Robe; o.coat = rgb(0x7a5a3a); o.hat = rgb(0xb9a27a); o.hatKind = Hat::Headscarf; o.scarfOn = false;
+        o.mittensOn = false; o.coatButtons = false; o.boots = rgb(0x4a3424); o.hair = rgb(0x3b2a1e); o.beard = false; o.belt = true; o.seed = 4;
+        return human(G, id, Body::Joseph, o, s);
+    }
+    case 5: {  // child with lantern / parcel courier child
+        Outfit o = kid(rgb(0x1f7a80), rgb(0xe3a12f), rgb(0x3b4a6b), Hat::Bobble, 15); o.scarf = rgb(0xe3a12f); o.scarf2 = rgb(0xf3efe6);
+        o.hair = rgb(0x5a3a22); return human(G, id, Body::ChildA, o, s);
+    }
+    case 6: {  // courier / lantern keeper adult
+        Outfit o; o.coat = rgb(0x2c3442); o.hat = rgb(0x6b4a30); o.hatTrim = rgb(0x5a3e28); o.hatKind = Hat::Beanie; o.scarf = rgb(0xb3262c);
+        o.scarf2 = rgb(0xe8dcc6); o.trousers = rgb(0x3a3630); o.mittens = rgb(0x6b4a30); o.hair = rgb(0x4a3020); o.seed = 6;
+        return human(G, id, Body::AdultM, o, s);
+    }
+    case 7: { Bind j = bindFor(G, 7); return buildClaudia(s, 0, &j).mesh; }
+    case 8: {  // short child (peek)
+        Outfit o = kid(rgb(0x6a3d8f), rgb(0xe06a9a), rgb(0x2e2e3a), Hat::Bobble, 18); o.scarf = rgb(0xf3efe6); o.scarf2 = rgb(0xe06a9a);
+        o.hair = rgb(0xc49a5a); return human(G, id, Body::ChildB, o, s);
+    }
+    case 22: case 23: case 24: {  // Magi
+        const uint32_t robes[] = {0x5b2a7a, 0x1f5a4a, 0x8a1f2a}, trims[] = {0xe0b84a, 0xe0c060, 0xe8c454};
+        Outfit o; o.lower = Lower::Robe; o.coat = rgb(robes[id - 22]); o.coatTrim = rgb(trims[id - 22]); o.hat = rgb(trims[id - 22]);
+        o.hatKind = id == 23 ? Hat::Turban : Hat::Crown; o.scarfOn = false; o.mittensOn = false; o.coatButtons = false; o.belt = true;
+        o.skin = id == 24 ? rgb(0x7a5038) : id == 23 ? rgb(0xc49470) : rgb(0xe8c0a0); o.hair = rgb(0x2a2018); o.beard = id == 22;
+        o.seed = id; Body b = id == 22 ? Body::Magus : Body::AdultM;
+        MeshData m = human(G, id, b, o, s);
+        if (o.hatKind == Hat::Crown) {
+            Bind j = bindFor(G, id); float hs = (j[HEAD].y - j[LSOLE].y) / 1.54f;
+            float hk = s == Style::Storybook ? 1.26f : 1.1f;
+            V3 top = j[HEAD] + V3{0, (.072f + .104f * hk * 1.55f) * hs, .01f * hs};
+            MeshData cr; cr.cylinder(M4::translate(top + V3{0, -.03f * hs, 0}), .085f * hs * hk, .09f * hs * hk, .05f * hs, P(rgb(0xe0b84a), M_GOLD), 20, false);
+            for (int k = 0; k < 7; k++) { float a = TAU * k / 7; cr.cone(M4::translate(top + V3{std::cos(a) * .087f * hs * hk, .02f * hs, std::sin(a) * .087f * hs * hk}), .016f * hs, .05f * hs, P(rgb(0xe0b84a), M_GOLD), 6);
+                cr.sphere(M4::trs(top + V3{std::cos(a) * .092f * hs * hk, 0, std::sin(a) * .092f * hs * hk}, {}, V3{1, 1, 1} * (.008f * hs)), P(k & 1 ? rgb(0xc4161c) : rgb(0x1f6ac4), M_GLASSORN), 6, 4); }
+            appendRigid(m, cr, HEAD);
+        }
+        return m;
+    }
+    default: return {};
+    }
+}
+
+// ------------------------------------------------------------------ village people
+MeshData villagePerson(unsigned id, Style s) {
+    const ActorGroup G = ActorGroup::Village;
+    switch (id) {
+    case 26: {  // Clerk (market stall keeper): apron, cap
+        Outfit o; o.coat = rgb(0x7a2a2a); o.apron = true; o.apronColor = rgb(0xefe6d6); o.hatKind = Hat::Beanie; o.hat = rgb(0x2f6a3c);
+        o.hatTrim = rgb(0xe8dcc6); o.scarf = rgb(0x2f6a3c); o.trousers = rgb(0x3a3630); o.seed = 26; return human(G, id, Body::Woman, o, s);
+    }
+    case 27: {  // DriverActor: engineer / cutter driver
+        Outfit o; o.coat = rgb(0x26303e); o.hatKind = Hat::Earmuffs; o.hat = rgb(0x4a2e22); o.hatTrim = rgb(0x222222); o.scarf = rgb(0xc8202e);
+        o.scarf2 = rgb(0xf0e6d0); o.trousers = rgb(0x2a2a2e); o.mittens = rgb(0x3a2a20); o.beard = false; o.seed = 27; return human(G, id, Body::AdultM, o, s);
+    }
+    case 28: {  // Guest: shopper / sled puller
+        Outfit o; o.coat = rgb(0x8a6a3a); o.hatKind = Hat::Bobble; o.hat = rgb(0xc8202e); o.pompom = rgb(0xf2efe6); o.scarf = rgb(0xf2efe6);
+        o.scarf2 = rgb(0xc8202e); o.trousers = rgb(0x2f3540); o.hairStyle = HairStyle::Long; o.hair = rgb(0x6a4026); o.seed = 28; return human(G, id, Body::Woman, o, s);
+    }
+    case 29: {  // Child (village)
+        Outfit o = kid(rgb(0x2a5d8f), rgb(0xe3a12f), rgb(0x3a2f2a), Hat::Bobble, 29); o.scarf = rgb(0xc8202e); return human(G, id, Body::ChildA, o, s);
+    }
+    case 34: {  // PineBuyer (Clerk rig)
+        Outfit o; o.coat = rgb(0x5a7a4a); o.hatKind = Hat::Beanie; o.hat = rgb(0xe8dcc6); o.hatTrim = rgb(0x8a2a2a); o.scarf = rgb(0x8a2a2a);
+        o.trousers = rgb(0x3a3036); o.seed = 34; return human(G, id, Body::Woman, o, s);
+    }
+    case 35: {  // TrailHanger: bright red trail shell, black overtrousers
+        Outfit o; o.coat = rgb(0xd0201e); o.hatKind = Hat::Beanie; o.hat = rgb(0x1a1a1c); o.hatTrim = rgb(0x333333); o.scarfOn = false;
+        o.lower = Lower::SnowPants; o.trousers = rgb(0x141416); o.coatButtons = false; o.seed = 35; return human(G, id, Body::AdultM, o, s);
+    }
+    default: return {};
+    }
+}
+
+// ------------------------------------------------------------------ cast props
+MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
+    switch (id) {
+    case 9: { MeshData m; m.sphere(M4::scale({.064f, .064f, .064f}), P({.95f, .96f, .98f}, M_SNOW), 14, 10); return rigidOn(m, 0); }
+    case 10: {  // lantern: handle ring at the origin, body hanging below
+        MeshData lt = lantern(s); MeshData m; m.append(lt, M4::translate({0, -.39f, 0})); return rigidOn(m, 0);
+    }
+    case 11: {  // crib/manger with the infant (bone 1 breathes, bone 2 head turns)
+        MeshData out; MeshData mg = manger(s); appendRigid(out, mg, 0);
+        MeshData baby; baby.sphere(M4::trs({0, .47f, .01f}, {}, {.17f, .07f, .09f}), P(rgb(0xf2efe6), M_COTTON), 16, 10);
+        appendRigid(out, baby, 1);
+        MeshData head; head.sphere(M4::trs({.145f, .504f, .011f}, {}, {.055f, .05f, .05f}), P(rgb(0xf0c8a8), M_SKIN), 14, 10);
+        head.sphere(M4::trs({.14f, .53f, .011f}, {}, {.045f, .03f, .045f}), P(rgb(0xf2efe6), M_COTTON), 10, 6);
+        appendRigid(out, head, 2);
+        out.computeBounds(); return out;
+    }
+    case 12: { MeshData m = nativityShelter(s); return rigidOn(m, 0); }
+    case 13: {  // lamb faces +x in the original rig
+        Bind up = bindFor(ActorGroup::Cast, 13), j{};
+        for (size_t i = 0; i < 19; i++) j[i] = {-up[i].z, up[i].y, up[i].x};
+        BeastLook look; auto mm = buildBeast(Beast::Lamb, look, s, &j).mesh;
+        M4 back = M4::rotate(Q::ry(PI / 2));
+        MeshData out; out.append(mm, back); out.computeBounds(); return out;
+    }
+    case 14: {  // animated snowman (plate 4): arms 1/2, smile 4..10, eyelids 11/12
+        MeshData out; MeshData body = snowman(s, 14, 1.f, true, rgb(0xc8202e));
+        // Remove the static face so the animated pieces can replace it: keep body as built (coal smile is static there).
+        appendRigid(out, body, 0);
+        for (int k = 0; k < 2; k++) {
+            float side = k ? 1.f : -1.f; V3 a{side * .24f, .98f, .02f}, b = a + V3{side * .4f, .26f, .05f};
+            MeshData arm; arm.tube({a, mix(a, b, .5f) + V3{0, .03f, 0}, b}, {.02f, .016f, .01f}, P(rgb(0x4a3526), M_BARK), 5);
+            V3 c = mix(a, b, .7f); arm.tube({c, c + V3{side * .08f, .12f, 0}}, {.01f, .006f}, P(rgb(0x4a3526), M_BARK), 4);
+            appendRigid(out, arm, 1 + k);
+        }
+        for (int k = 0; k < 2; k++) {
+            MeshData lid; lid.sphere(M4::trs({k ? .082f : -.082f, 1.405f, .2f}, {}, {.024f, .024f, .012f}), P({.93f, .95f, .98f}, M_SNOW), 8, 6);
+            appendRigid(out, lid, 11 + k);
+        }
+        out.computeBounds(); return out;
+    }
+    case 15: { MeshData m = santaSleigh(s); MeshData r; r.append(m, M4::rotate(Q::ry(PI / 2))); return rigidOn(r, 0); }
+    case 16: { MeshData m = giftBox(s, {.16f, .1f, .13f}, rgb(0x2f7a3c), rgb(0xc8202e)); MeshData r; r.append(m, M4::translate({0, -.04f, 0})); return rigidOn(r, 0); }
+    case 17: {  // shepherd's crook staff standing on the ground
+        MeshData m; std::vector<V3> pts; for (int k = 0; k <= 8; k++) pts.push_back({0, 1.55f * k / 8, 0});
+        for (int k = 1; k <= 6; k++) { float a = PI * k / 6; pts.push_back({.08f * (1 - std::cos(a)), 1.55f + .08f * std::sin(a), 0}); }
+        m.tube(pts, std::vector<float>(pts.size(), .018f), P(rgb(0x6b4a30), M_WOOD), 6); return rigidOn(m, 0);
+    }
+    case 19: case 20: {  // skate runners on the reference child's soles (blade edge 3.8 cm below the boot)
+        Bind j = bindFor(ActorGroup::Cast, id - 19);
+        MeshData out;
+        for (int k = 0; k < 2; k++) {
+            V3 sole = j[size_t(17 + k)]; MeshData b;
+            b.roundBox(M4::translate({sole.x, sole.y - .019f, sole.z - .01f}), {.0025f, .017f, .12f}, .002f, P(rgb(0xd6dbe0), M_STEEL), 2);
+            for (int q = -1; q <= 1; q += 2) b.cylinder(M4::translate({sole.x, sole.y - .03f, sole.z - .01f + q * .065f}), .006f, .006f, .03f, P(rgb(0xb8bec4), M_STEEL), 6);
+            appendRigid(out, b, k ? 11 : 5);
+        }
+        out.computeBounds(); return out;
+    }
+    case 21: {  // market decoration: lit tree in a planter tub
+        MeshData m; m.cylinder(M4{}, .3f, .36f, .4f, P(rgb(0x7a4a2a), M_WOOD), 16);
+        m.cylinder(M4::translate({0, .4f, 0}), .31f, .31f, .03f, P({.93f, .95f, .98f}, M_SNOW), 16);
+        MeshData t = spruce(s, 21, 1.5f, .4f, 0, true); m.append(t, M4::translate({0, .4f, 0}));
+        MeshData st = star(s, .09f); m.append(st, M4::translate({0, 1.95f, 0}));
+        return rigidOn(m, 0);
+    }
+    case 25: case 26: case 27: {  // the Magi's gifts
+        MeshData m;
+        if (id == 25) { m = giftBox(s, {.11f, .07f, .08f}, rgb(0xd9b13b), rgb(0x8a1f2a)); for (auto& v : m.v) if (v.c[3] == M_PAINT) v.c[3] = M_GOLD; }
+        else if (id == 26) m.lathe(M4{}, {{.0f, 0}, {.07f, .01f}, {.08f, .08f}, {.04f, .14f}, {.05f, .17f}, {.0f, .18f}}, P(rgb(0xb8b8c8), M_METAL), 16);
+        else { m.lathe(M4{}, {{.0f, 0}, {.06f, .0f}, {.09f, .06f}, {.06f, .12f}, {.0f, .13f}}, P(rgb(0x6a3a1a), M_GLOSSY), 16); m.sphere(M4::trs({0, .15f, 0}, {}, V3{1, 1, 1} * .025f), P(rgb(0xe0b84a), M_GOLD), 8, 6); }
+        return rigidOn(m, 0);
+    }
+    case 28: case 29: { Bind j = bindFor(ActorGroup::Cast, 7); return buildClaudia(s, id == 28 ? 1 : 2, &j).mesh; }
+    case 30: {  // Lantern Village snowman pieces on bones 0..5 (pins)
+        const V3 pins[] = {{0, .39f, 0}, {0, .89f, 0}, {0, 1.32f, 0}, {0, 1.535f, 0}, {.25f, .98f, .02f}, {-.25f, .98f, .02f}};
+        const float radii[] = {.44f, .345f, .248f};
+        MeshData out;
+        for (int k = 0; k < 3; k++) {
+            MeshData b; b.sphere(M4::trs(pins[k], {}, V3{1, .96f, 1} * radii[k]), P({.94f, .95f, .98f}, M_SNOW), 28, 16);
+            if (k == 1) for (int q = 0; q < 3; q++) b.sphere(M4::trs(pins[1] + V3{0, .12f - q * .12f, radii[1] * .97f}, {}, V3{1, 1, 1} * .03f), P(rgb(0x141414), M_GLOSSY), 8, 6);
+            if (k == 2) {
+                for (int sd = -1; sd <= 1; sd += 2) b.sphere(M4::trs(pins[2] + V3{sd * .08f, .06f, radii[2] * .92f}, {}, V3{1, 1, 1} * .028f), P(rgb(0x141414), M_GLOSSY), 8, 6);
+                b.cone(M4::trs(pins[2] + V3{0, 0, radii[2] * .9f}, Q::rx(PI / 2)), .03f, .2f, P(rgb(0xe8701a), M_PAINT), 10);
+                for (int q = 0; q < 5; q++) { float a = (q - 2) * .3f; b.sphere(M4::trs(pins[2] + V3{std::sin(a) * .12f, -.08f - std::cos(a) * .02f + .02f, radii[2] * .88f}, {}, V3{1, 1, 1} * .016f), P(rgb(0x141414), M_GLOSSY), 6, 4); }
+            }
+            if (k == 1) b.torus(M4::translate(pins[1] + V3{0, .28f, 0}), .22f, .05f, P(rgb(0x2f6a3c), M_KNIT), 20, 8);
+            appendRigid(out, b, k);
+        }
+        MeshData hat; hat.cylinder(M4::translate(pins[3] + V3{0, -.03f, 0}), .29f, .29f, .025f, P(rgb(0x1a1a1c), M_CLOTH), 20);
+        hat.cylinder(M4::translate(pins[3] + V3{0, -.02f, 0}), .18f, .17f, .24f, P(rgb(0x1a1a1c), M_CLOTH), 20);
+        hat.cylinder(M4::translate(pins[3] + V3{0, .01f, 0}), .182f, .182f, .04f, P(rgb(0xb3121b), M_CLOTH), 20, false);
+        appendRigid(out, hat, 3);
+        for (int k = 0; k < 2; k++) {
+            float sd = k ? -1.f : 1.f; V3 a = pins[4 + k], b = a + V3{sd * .5f, .3f, .05f};
+            MeshData arm; arm.tube({a, mix(a, b, .5f) + V3{0, .04f, 0}, b}, {.024f, .018f, .01f}, P(rgb(0x4a3526), M_BARK), 5);
+            V3 c = mix(a, b, .72f); arm.tube({c, c + V3{sd * .1f, .14f, 0}}, {.012f, .006f}, P(rgb(0x4a3526), M_BARK), 4);
+            appendRigid(out, arm, 4 + k);
+        }
+        out.computeBounds(); return out;
+    }
+    case 200: case 201: {  // Superior collar knits (rigid to the chest)
+        bool child = id == 201; Bind j = bindFor(ActorGroup::Cast, bodyModel);
+        float hs = (j[HEAD].y - j[LSOLE].y) / 1.54f;
+        V3 base{0, j[LSHOULDER].y + .03f * hs, j[CHEST].z + .02f * hs};
+        V3 c0 = child ? rgb(0xf7b637) : rgb(0x4faaaa), c1 = child ? rgb(0x67282f) : rgb(0xdce7cf);
+        MeshData m; m.torus(M4::translate(base), .075f * hs, .036f * hs, P(c0, M_KNIT), 24, 10);
+        m.torus(M4::translate(base + V3{0, .03f * hs, 0}), .07f * hs, .028f * hs, P(c1, M_KNIT), 24, 8);
+        for (int k = 0; k < 4; k++) m.roundBox(M4::translate(base + V3{.05f * hs, -.05f * hs - k * .05f * hs, .09f * hs}), V3{.03f, .024f, .008f} * hs, .005f * hs, P(k & 1 ? c1 : c0, M_KNIT), 2);
+        return rigidOn(m, CHEST);
+    }
+    default: return {};
+    }
+}
+
+// ------------------------------------------------------------------ village props
+MeshData villageProp(unsigned id, Style s) {
+    const V3 black = rgb(0x18191b), brass = rgb(0xd9b13b), red = rgb(0x9a1a1a), green = rgb(0x1d4a33);
+    switch (id) {
+    case 0: {  // Locomotive body (faces +x). Bone 1: cab regulator lever.
+        MeshData out, m;
+        m.cylinder(M4::trs({-.9f, 1.55f, 0}, Q::rz(-PI / 2)), .6f, .6f, 3.5f, P(green, M_PAINT), 24);
+        for (int k = 0; k < 3; k++) m.torus(M4::trs({-.4f + k * 1.1f, 1.55f, 0}, Q::rz(PI / 2)), .61f, .025f, P(brass, M_GOLD), 24, 6);
+        m.cylinder(M4::trs({2.6f, 1.55f, 0}, Q::rz(-PI / 2)), .62f, .62f, .08f, P(black, M_METAL), 24);
+        m.cylinder(M4::translate({1.28f, 2.0f, 0}), .2f, .28f, .45f, P(black, M_METAL), 14);
+        m.cylinder(M4::translate({1.28f, 2.45f, 0}), .3f, .24f, .15f, P(black, M_METAL), 14);
+        m.sphere(M4::trs({.3f, 2.15f, 0}, {}, {.2f, .2f, .2f}), P(brass, M_GOLD), 12, 8);
+        m.roundBox(M4::translate({-1.9f, 1.85f, 0}), {.75f, .95f, .85f}, .06f, P(green, M_PAINT), 2);
+        m.box(M4::translate({-1.15f, 2.3f, 0}), {.02f, .28f, .5f}, P(rgb(0xffc77a), M_WINDOW));
+        m.roundBox(M4::translate({-1.9f, 2.88f, 0}), {.85f, .07f, .95f}, .05f, P(black, M_METAL), 2);
+        m.roundBox(M4::translate({-1.9f, 2.98f, 0}), {.82f, .06f, .92f}, .06f, P({.93f, .95f, .98f}, M_SNOW), 2);
+        m.box(M4::translate({.3f, .92f, 0}), {2.6f, .1f, .78f}, P(red, M_PAINT));
+        m.sphere(M4::trs({2.72f, 1.5f, 0}, {}, {.08f, .18f, .18f}), P(rgb(0xfff0c0), M_LAMP), 12, 8);
+        m.cone(M4::trs({3.05f, .5f, 0}, Q::rz(-1.0f)), .65f, .55f, P(red, M_PAINT), 4);
+        // Cylinders and steam chest.
+        for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({1.2f, .78f, sd * .62f}, Q::rz(-PI / 2)), .18f, .18f, .7f, P(black, M_METAL), 12);
+        appendRigid(out, m, 0);
+        MeshData lever; lever.cylinder(M4::trs({-1.46f, 1.34f, .095f}, fromTo({0, 1, 0}, normalize(V3{-1.63f + 1.46f, 1.578f - 1.34f, .007f}))), .02f, .015f, .3f, P(brass, M_GOLD), 6);
+        appendRigid(out, lever, 1);
+        out.computeBounds(); return out;
+    }
+    case 1: case 2: {  // driving wheel r .5 / truck wheel r .302, axis z, spun by rz
+        float r = id == 1 ? .5f : .302f; MeshData m;
+        m.torus(M4::rotate(Q::rx(PI / 2)), r * .93f, r * .07f, P(red, M_PAINT), 32, 8);
+        m.cylinder(M4::trs({0, 0, -.04f}, Q::rx(PI / 2)), r * .14f, r * .14f, .08f, P(black, M_METAL), 12);
+        for (int k = 0; k < (id == 1 ? 12 : 8); k++) { float a = TAU * k / (id == 1 ? 12 : 8); m.box(M4::trs({std::cos(a) * r * .5f, std::sin(a) * r * .5f, 0}, Q::rz(a)), {r * .42f, r * .035f, .02f}, P(red, M_PAINT)); }
+        if (id == 1) m.box(M4::trs({0, -r * .45f, 0}, {}), {r * .35f, r * .18f, .03f}, P(red, M_PAINT));
+        return rigidOn(m, 0);
+    }
+    case 3: { MeshData m; m.roundBox(M4::translate({1.08f, 0, 0}), {1.14f, .05f, .025f}, .02f, P(rgb(0xb8bcc4), M_STEEL), 2); return rigidOn(m, 0); }
+    case 4: { MeshData m; m.roundBox(M4::translate({.795f, 0, 0}), {.82f, .045f, .025f}, .02f, P(rgb(0xb8bcc4), M_STEEL), 2); return rigidOn(m, 0); }
+    case 5: { MeshData m; m.box(M4{}, {.12f, .08f, .06f}, P(rgb(0x6a6a70), M_STEEL)); return rigidOn(m, 0); }
+    case 6: {  // tender
+        MeshData m; m.roundBox(M4::translate({0, 1.45f, 0}), {1.6f, .7f, .85f}, .06f, P(green, M_PAINT), 2);
+        m.roundBox(M4::translate({0, 2.15f, 0}), {1.5f, .12f, .75f}, .08f, P(rgb(0x141414), M_ROCK), 2);
+        m.box(M4::translate({0, .85f, 0}), {1.6f, .1f, .7f}, P(black, M_METAL));
+        for (float x : {-1.0f, -.3f, .4f, 1.1f}) for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({x, .42f, sd * .62f}, Q::rx(PI / 2)), .3f, .3f, .06f, P(black, M_METAL), 14);
+        return rigidOn(m, 0);
+    }
+    case 7: {  // open excursion coach: low sides, roof on posts so passengers show
+        MeshData m; m.box(M4::translate({0, .85f, 0}), {2.15f, .06f, .95f}, P(rgb(0x5a3a22), M_WOOD));
+        for (int sd = -1; sd <= 1; sd += 2) m.roundBox(M4::translate({0, 1.15f, sd * .95f}), {2.15f, .28f, .05f}, .03f, P(rgb(0x8a1f1f), M_PAINT), 2);
+        for (int ex = -1; ex <= 1; ex += 2) m.roundBox(M4::translate({ex * 2.15f, 1.15f, 0}), {.05f, .28f, .95f}, .03f, P(rgb(0x8a1f1f), M_PAINT), 2);
+        for (float x : {-2.05f, -.7f, .7f, 2.05f}) for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::translate({x, 1.3f, sd * .92f}), .035f, .035f, 1.3f, P(brass, M_GOLD), 8);
+        m.roundBox(M4::translate({0, 2.62f, 0}), {2.3f, .07f, 1.1f}, .06f, P(rgb(0x8a1f1f), M_PAINT), 2);
+        m.roundBox(M4::translate({0, 2.72f, 0}), {2.25f, .07f, 1.05f}, .07f, P({.93f, .95f, .98f}, M_SNOW), 2);
+        for (float x : {-1.5f, -.48f, .52f, 1.5f}) m.roundBox(M4::translate({x, 1.08f, 0}), {.18f, .2f, .8f}, .04f, P(rgb(0x6a4a2a), M_WOOD), 1);
+        m.append(stringLights(s, {{-2.2f, 2.55f, 1.0f}, {2.2f, 2.55f, 1.0f}}, 18, 7, nullptr, .1f), M4{});
+        for (float x : {-1.4f, 1.4f}) for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({x, .42f, sd * .62f}, Q::rx(PI / 2)), .3f, .3f, .06f, P(black, M_METAL), 14);
+        return rigidOn(m, 0);
+    }
+    case 8: {  // 2.7 m of track
+        MeshData m; for (int sd = -1; sd <= 1; sd += 2) m.box(M4::translate({0, .1f, sd * .616f}), {1.35f, .04f, .03f}, P(rgb(0x6a6a70), M_STEEL));
+        for (int k = 0; k < 4; k++) m.box(M4::translate({-1.0f + k * .675f, .03f, 0}), {.11f, .04f, .85f}, P(rgb(0x3a2a20), M_WOOD));
+        return rigidOn(m, 0);
+    }
+    case 10: { MeshData c = cutter(s); MeshData m; m.append(c, M4::rotate(Q::ry(PI / 2))); return rigidOn(m, 0); }
+    case 11: { MeshData t = toboggan(s); MeshData m; m.append(t, M4::rotate(Q::ry(PI / 2))); return rigidOn(m, 0); }
+    case 12: return rigidOn(strap(.008f, rgb(0x2a1a12), M_LEATHER), 0);
+    case 13: return rigidOn(strap(.006f, rgb(0xc8a46a), M_CLOTH), 0);
+    case 31: case 32: return rigidOn(strap(.012f, rgb(0x2a1a12), M_LEATHER), 0);
+    case 33: {  // towline: 8 links, bone i spans x in [i/8,(i+1)/8]
+        MeshData out;
+        for (int i = 0; i < 8; i++) {
+            MeshData seg; seg.tube({{i / 8.f, 0, 0}, {(i + 1) / 8.f, 0, 0}}, {.01f, .01f}, P(rgb(0xc8a46a), M_CLOTH), 5);
+            appendRigid(out, seg, i);
+        }
+        out.computeBounds(); return out;
+    }
+    case 14: case 15: case 16: {  // signboards: posts, board, letters (bones 1..12), corner ornaments (13..16)
+        Bind j = bindFor(ActorGroup::Village, id); float W = j[17].x, H = j[17].y;
+        float top = j[13].y + .02f, y0 = j[1].y;
+        MeshData out, base;
+        for (int sd = -1; sd <= 1; sd += 2) base.cylinder(M4::translate({sd * W * .5f, 0, 0}), .05f, .045f, y0 + H * .7f, P(rgb(0x4a3a2a), M_WOOD), 8);
+        base.roundBox(M4::translate({0, y0, 0}), {W * .5f + .05f, H * .42f, .03f}, .02f, P(rgb(0x2a4a3a), M_PAINT), 1);
+        base.roundBox(M4::translate({0, y0 + H * .45f, .01f}), {W * .5f + .1f, .04f, .07f}, .04f, P({.93f, .95f, .98f}, M_SNOW), 2);
+        appendRigid(out, base, 0);
+        for (int b = 1; b <= 12; b++) {
+            MeshData l; l.roundBox(M4::translate(j[size_t(b)] + V3{0, 0, .01f}), {.04f, .09f, .01f}, .01f, P(rgb(0xf0e2b8), M_PAINT), 1);
+            appendRigid(out, l, b);
+        }
+        for (int b = 13; b <= 16; b++) {
+            MeshData o; o.sphere(M4::trs(j[size_t(b)], {}, V3{1, 1, 1} * .05f), P(b & 1 ? rgb(0xc4161c) : rgb(0x2f7a3c), M_GLASSORN), 10, 8);
+            appendRigid(out, o, b);
+        }
+        (void)top; out.computeBounds(); return out;
+    }
+    case 17: { MeshData m = marketStall(s, rgb(0xc4161c), 17); return rigidOn(m, 0); }
+    case 18: { MeshData m; m.sphere(M4::trs({0, -.08f, 0}, {}, {.1f, .12f, .08f}), P(rgb(0xb08a5a), M_CLOTH), 12, 8); m.torus(M4::translate({0, 0, 0}), .04f, .008f, P(rgb(0x7a5a3a), M_CLOTH), 10, 4); return rigidOn(m, 0); }
+    case 19: { MeshData m; m.cylinder(M4::rotate(Q::rx(PI / 2)), .012f, .012f, .003f, P(rgb(0xe0b84a), M_GOLD), 12); return rigidOn(m, 0); }
+    case 20: { MeshData m = windmill(s); return rigidOn(m, 0); }
+    case 21: { MeshData m = windmillSails(s); return rigidOn(m, 0); }
+    case 22: { MeshData m; m.cylinder(M4::translate({0, -.08f, 0}), .32f, .32f, .16f, P(rgb(0x8a8680), M_STONE), 20); return rigidOn(m, 0); }
+    case 23: { MeshData w = wreath(s, .2f); MeshData m; m.append(w, M4::rotate(Q::rx(PI / 2))); return rigidOn(m, 0); }
+    case 24: { MeshData m; m.tube({{0, -.03f, 0}, {0, 0, .01f}, {0, .02f, .02f}}, {.006f, .006f, .006f}, P(brass, M_GOLD), 5); return rigidOn(m, 0); }
+    case 9: {  // horse body (faces +x): bones 0 body, 15 neck base, 2/3/4 neck, 13 head, 14/6 tail, 7..10 hooves
+        Bind h = bindFor(ActorGroup::Village, 9); Bind L = bindFor(ActorGroup::Village, 30);
+        SdfModel m; m.cell = .016f; m.weightSharpness = 1.f / .03f;
+        V3 bay = rgb(0x6e3a1e), dark = rgb(0x1e1512);
+        m.ellipsoid({-.05f, 1.36f, 0}, {.78f, .36f, .3f}, 0, P(bay, M_FUR), .1f).noiseAmp = s == Style::Miniature ? .003f : 0;
+        m.ellipsoid({.42f, 1.42f, 0}, {.32f, .34f, .27f}, 0, P(bay, M_FUR), .08f);
+        m.ellipsoid({-.55f, 1.4f, 0}, {.36f, .33f, .3f}, 0, P(bay, M_FUR), .08f);
+        m.capsule(h[15], h[2], .2f, .17f, 15, P(bay, M_FUR), .06f, 2);
+        m.capsule(h[2], h[3], .17f, .14f, 2, P(bay, M_FUR), .04f, 3);
+        m.capsule(h[3], h[4], .14f, .12f, 3, P(bay, M_FUR), .04f, 4);
+        m.capsule(h[4] + V3{.04f, -.02f, 0}, h[13] + V3{.38f, -.24f, 0}, .11f, .075f, 13, P(bay, M_FUR), .04f);
+        m.ellipsoid(h[13] + V3{.42f, -.27f, 0}, {.08f, .07f, .07f}, 13, P(rgb(0x2a1a14), M_SKIN), .02f);
+        for (int sd = -1; sd <= 1; sd += 2) m.capsule(h[4] + V3{-.02f, .06f, sd * .05f}, h[4] + V3{-.06f, .2f, sd * .07f}, .03f, .01f, 13, P(bay, M_FUR), .01f);
+        auto& mane = m.capsule(h[15] + V3{-.1f, .2f, 0}, h[4] + V3{-.08f, .1f, 0}, .06f, .05f, 15, P(dark, M_HAIR), .02f, 4);
+        mane.priority = .004f; mane.noiseAmp = .01f;
+        m.capsule(h[14], h[6], .07f, .1f, 14, P(dark, M_HAIR), .03f, 6).noiseAmp = .01f;
+        for (int k = 0; k < 4; k++) {  // hooves: fetlock to ground
+            V3 crown = h[size_t(7 + k)], fet = L[size_t(4 + 4 * k)];
+            m.capsule(fet, crown + V3{0, .02f, 0}, .055f, .062f, 7 + k, P(dark, M_FUR), .02f);
+            m.capsule(crown, crown + V3{.02f, -.08f, 0}, .07f, .075f, 7 + k, P(rgb(0x2a2420), M_GLOSSY), .01f).priority = .004f;
+        }
+        // Harness: collar and saddle pad.
+        auto& col = m.torus(mix(h[15], h[2], .3f) + V3{0, -.05f, 0}, .22f, .045f, 15, P(rgb(0x3a1a12), M_LEATHER), .01f, Q::rz(-.9f) * Q::rx(PI / 2));
+        col.priority = .01f;
+        auto& pad = m.box({.24f, 1.7f, 0}, {.2f, .05f, .32f}, .04f, 0, P(rgb(0x8a1f1f), M_LEATHER), .01f);
+        pad.priority = .01f;
+        MeshData mesh = polygonize(m);
+        MeshData eyes; for (int sd = -1; sd <= 1; sd += 2) eyes.sphere(M4::trs(h[13] + V3{.12f, .0f, sd * .085f}, {}, V3{1, 1, 1} * .022f), P(rgb(0x0e0b0a), M_EYE), 8, 6);
+        appendRigid(mesh, eyes, 13);
+        MeshData bells; for (int k = -2; k <= 2; k++) bells.sphere(M4::trs(mix(h[15], h[2], .3f) + V3{-.05f, -.2f + .05f * std::fabs(float(k)), k * .07f}, {}, V3{1, 1, 1} * .025f), P(rgb(0xe8c04a), M_GOLD), 8, 6);
+        appendRigid(mesh, bells, 15);
+        mesh.computeBounds(); return mesh;
+    }
+    case 30: {  // horse legs: per leg bones b..b+3 (hip, knee, cannon, fetlock)
+        Bind L = bindFor(ActorGroup::Village, 30);
+        SdfModel m; m.cell = .012f; m.weightSharpness = 1.f / .025f;
+        V3 bay = rgb(0x6e3a1e), dark = rgb(0x1e1512);
+        for (int k = 0; k < 4; k++) {
+            int b = 1 + 4 * k; bool hind = L[size_t(b)].x < 0;
+            m.capsule(L[size_t(b)] + V3{0, .06f, 0}, L[size_t(b + 1)], hind ? .15f : .12f, .085f, b, P(bay, M_FUR), .04f, b + 1);
+            m.capsule(L[size_t(b + 1)], L[size_t(b + 2)], .075f, .05f, b + 1, P(bay, M_FUR), .03f, b + 2);
+            m.capsule(L[size_t(b + 2)], L[size_t(b + 3)], .045f, .042f, b + 2, P(dark, M_FUR), .02f, b + 3);
+        }
+        return polygonize(m);
+    }
+    case 36: case 37: case 38: return {};  // depot decorations: drawn by the world layer
+    default: return {};
+    }
+}
+
+// ------------------------------------------------------------------ wildlife
+MeshData wildlifeMesh(unsigned id, Style s, unsigned variant) {
+    Bind j = bindFor(ActorGroup::Wildlife, id);
+    BeastLook L; L.seed = id * 17 + variant;
+    switch (id) {
+    case 0: L.santaHat = true; return buildBeast(Beast::Sow, L, s, &j).mesh;
+    case 1: L.sweater = true;
+        if (variant & 1) { L.sweaterColor = rgb(0x1f6a3c); L.sweater2 = rgb(0xf2efe6); }
+        else { L.sweaterColor = rgb(0xc4161c); L.sweater2 = rgb(0x2f7a3c); }
+        return buildBeast(Beast::Cub, L, s, &j).mesh;
+    case 2: L.coat = rgb(0x7a5a40); L.antlers = true; return buildBeast(Beast::Hind, L, s, &j).mesh;
+    case 3: L.coat = rgb(0x8a6648); return buildBeast(Beast::Calf, L, s, &j).mesh;
+    case 4: L.coat = rgb(0xe8eef4); return buildBeast(Beast::Yeti, L, s, &j).mesh;
+    case 5: return buildBeast(Beast::Owl, L, s, &j).mesh;
+    case 6: L.coat = rgb(0x6e4c34); L.antlers = true; L.harness = true; L.redNose = false; return buildBeast(Beast::Hind, L, s, &j).mesh;
+    case 7: { MeshData m; std::vector<V3> p; for (int k = 0; k <= 6; k++) p.push_back({0, 0, k / 6.f}); m.tube(p, std::vector<float>(p.size(), .007f), P(rgb(0x8a1f1f), M_LEATHER), 5); return rigidOn(m, 0); }
+    case 8: {  // crown star with its stem (stem grip at (0,.057,0))
+        MeshData m = star(s, .13f); MeshData out; out.append(m, M4::translate({0, .2f, 0}));
+        out.cylinder(M4{}, .012f, .012f, .1f, P(rgb(0xd9b13b), M_GOLD), 8);
+        return rigidOn(out, 0);
+    }
+    default: return {};
+    }
+}
+
+// ------------------------------------------------------------------ workshop (Glacier)
+MeshData workshopMesh(unsigned id, Style s) {
+    if (id < 2) {
+        Bind j = bindFor(ActorGroup::Workshop, id);
+        Outfit o; o.hatKind = Hat::Elf; o.belt = true; o.scarfOn = false; o.coatButtons = true; o.boots = rgb(0x3a2412);
+        o.lower = Lower::Trousers; o.mittens = rgb(0xe8dcc6); o.seed = 45 + id;
+        if (id == 0) { o.coat = rgb(0x2f7a3c); o.trousers = rgb(0xb3121b); o.hat = rgb(0xb3121b); o.hatTrim = rgb(0xf2efe6); o.hair = rgb(0x6a3a1a); }
+        else { o.coat = rgb(0xa8232a); o.trousers = rgb(0x1f6a3c); o.hat = rgb(0x1f6a3c); o.hatTrim = rgb(0xe0b84a); o.hair = rgb(0x8a6a40); o.hairStyle = HairStyle::Ponytail; }
+        return buildHuman(Body::Elf, o, s, &j).mesh;
+    }
+    // Tree props: bone 1 ladder (ladder-local: side, height, outward); bones 2..16 ornaments hung at their hook.
+    MeshData out;
+    MeshData lad; float len = std::hypot(2.64f, 1.04f);
+    for (int sd = -1; sd <= 1; sd += 2) lad.roundBox(M4::translate({sd * .17f, len * .5f, 0}), {.022f, len * .5f, .03f}, .01f, P(rgb(0x6a4a28), M_WOOD), 1);
+    for (float y = .222f; y < len - .05f; y += .222f) lad.cylinder(M4::trs({-.17f, y, 0}, Q::rz(-PI / 2)), .014f, .014f, .34f, P(rgb(0xa8784a), M_WOOD), 6);
+    appendRigid(out, lad, 1);
+    const V3 glass[] = {rgb(0xb3121b), rgb(0xd9a53a), rgb(0x1f8a7a), rgb(0x9fb6cc)};
+    for (int b = 2; b <= 16; b++) {
+        MeshData o;
+        o.cylinder(M4::translate({0, -.03f, 0}), .008f, .008f, .03f, P(rgb(0xd9b13b), M_GOLD), 6);
+        o.sphere(M4::trs({0, -.075f, 0}, {}, V3{1, 1, 1} * .045f), P(glass[b % 4], M_GLASSORN), 14, 10);
+        appendRigid(out, o, b);
+    }
+    out.computeBounds(); return out;
+}
+
+// ------------------------------------------------------------------ Ribbon Rink adults (built-in skates, long scarves)
+MeshData rinkSkater(unsigned who, Style s) {
+    Bind j = bindFor(ActorGroup::Rink, who);
+    Outfit o; o.skates = true; o.lower = Lower::Trousers; o.trousers = rgb(0x3a4a6a); o.coatButtons = false;
+    switch (who) {
+    case 0: o.coat = rgb(0xb3192c); o.hatKind = Hat::None; o.hairStyle = HairStyle::Long; o.hair = rgb(0x8a7458); o.whiteSkates = true;
+        o.scarf = rgb(0x1f5a3a); o.scarf2 = rgb(0xe8d8b8); o.mittens = rgb(0x1f5a3a); break;
+    case 1: o.coat = rgb(0x1f6a3c); o.hatKind = Hat::Santa; o.hat = rgb(0xb3121b); o.hatTrim = rgb(0xece4d0); o.pompom = rgb(0xece4d0); o.hair = rgb(0x2a201a);
+        o.scarf = rgb(0xa8152a); o.scarf2 = rgb(0xe8d8b8); o.mittens = rgb(0xa8152a); o.boots = rgb(0x1c1a19); break;
+    default: o.coat = rgb(0x6a1a24); o.sweater = true; o.hatKind = Hat::Beanie; o.hat = rgb(0xc8b48a); o.hatTrim = rgb(0xb8a070); o.hair = rgb(0x5a4434);
+        o.scarf = rgb(0xc8b48a); o.scarf2 = rgb(0x9a1a2a); o.mittens = rgb(0x2a6a6e); o.whiteSkates = true; break;
+    }
+    o.seed = 300 + who;
+    Body b = j[HEAD].y > 1.6f ? Body::AdultM : Body::Woman;
+    return buildHuman(b, o, s, &j).mesh;
+}
+} // namespace
+
+bool isParticleActor(ActorGroup g, unsigned model) {
+    return (g == ActorGroup::Village && model == 25) || (g == ActorGroup::Cast && model == 18);
+}
+
+MeshData buildActorMesh(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel) {
+    switch (g) {
+    case ActorGroup::Cast: {
+        bool person = model <= 8 || (model >= 22 && model <= 24);
+        return person ? castPerson(model, s) : castProp(model, s, bodyModel);
+    }
+    case ActorGroup::Village: {
+        bool person = (model >= 26 && model <= 29) || model == 34 || model == 35;
+        return person ? villagePerson(model, s) : villageProp(model, s);
+    }
+    case ActorGroup::Wildlife: return wildlifeMesh(model, s, variant);
+    case ActorGroup::Workshop: return workshopMesh(model, s);
+    case ActorGroup::Rink: return rinkSkater(model, s);
+    default: return {};
+    }
+}
+
+} // namespace wp

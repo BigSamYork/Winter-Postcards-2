@@ -1,0 +1,149 @@
+# Architecture
+
+Winter Postcards 2 is a C++17 / Direct3D 11 program with no third-party code. The motion of every character comes
+from the original show's choreography, kept verbatim. Everything that is drawn (sets, characters, materials, skies)
+is generated in code, and the photographs of the original are not used. This page explains how one postcard frame
+is made and where each piece lives.
+
+## Layers
+
+```
+app/      player (WinterPostcards.exe) and wp-tool              Win32, D2D overlay, WIC
+show/     deck, route shuffle, journey clock, visits, calls     (port of the original's route/visits)
+world/    sets, props, glacier fir, whale, World::compose       -> FrameDesc
+art/      characters and actor meshes for both styles           -> MeshData
+motion/   upstream choreography + adapter (choreo.cpp)          -> ChoreoOut
+render/   D3D11 device, GPU meshes, Renderer                    FrameDesc -> pixels
+core/     math, noise, hashing, image writing
+```
+
+Only `render/` and `app/` touch the graphics API. `motion/`, `show/`, `world/` and `art/` produce plain data
+(`ChoreoOut`, `MeshData`, `FrameDesc`).
+
+## One frame
+
+1. **Show clock** (`show/show.cpp`, `JourneyClock`): which card is playing, its clock, its seed, the crossfade and
+   any bear or yeti call. The rules (41 cards a round, no two adjacent cards in the same setting, 3.2 s fades,
+   holds, the Glacier card's bookmark and light show) are the original's.
+2. **Choreography** (`motion/choreo.cpp`, `choreograph()`): calls the upstream code in `motion/upstream` for the
+   story, plate, time and seed. It returns every actor as 17 bone transforms plus a root (`ActorDraw`), the
+   campfire, the owl, and the elves' firs (`ElfTree`: position, scale, work clock, lamp clock, and the pieces in
+   the elves' hands). This is the only file that includes upstream headers.
+3. **Compose** (`world/world.cpp`, `World::compose`):
+   - The **set** for the plate (built once per plate, variant and style by `buildSet` in `world/sets.cpp`).
+   - The environment and weather (sky, fog, aurora, snowfall).
+   - The campfires and particles.
+   - The actors: each `ActorDraw` becomes a skinned draw item whose bones go into the frame's palette, with the
+     mesh from the `Library`.
+   - The elf trees (`world/glacier.cpp`) and the whale.
+   - The point lights, trimmed to the 48 that matter most near the action.
+   - The per-style grade (on the Miniature side the clock is stepped to twos first).
+   The result is a `FrameDesc`: draw items, bones, lights, particles, sky, fog and post settings.
+4. **Render** (`render/renderer.cpp`): sorts the draw items by mesh so each mesh is one instanced draw, then runs
+   these passes:
+   1. Two shadow cascades (near: the action; far: the set), each with frustum culling.
+   2. The planar reflection, for ice and water.
+   3. The sky, then the meshes: a depth pre-pass, then one shading pass.
+   4. Snowfall and particles.
+   5. The MSAA resolve.
+   6. Bloom, depth of field and tilt-shift (Miniature).
+   7. The composite: ACES tonemap, grade, vignette, grain and gate weave, into an LDR postcard slot.
+
+   `present()` blends the two slots for crossfades and the style dissolve.
+5. **Player** (`app/player_main.cpp`, `app/player.cpp`):
+   - It letterboxes the 1280:600 picture.
+   - It picks a dynamic render scale (100–50 %) that keeps one postcard inside 85 % of a 60 Hz frame.
+   - It draws the text overlay with Direct2D.
+   - The `Preparer` builds the next card's set and meshes on a background thread (`World::prepare`). The journey
+     clock waits to cue the next card until they are ready, so there are no hitches.
+
+## The camera never moves
+
+The original composited its characters onto photographs. Each card's camera is the original **lens**: the
+horizon row, the focal length in pixels and the eye height (`Lens` in `render/frame.hpp`). The choreography was
+staged against pixels of those photographs, so the lens is never changed, and the sets are built around it
+instead:
+- `Kit::G(px, py)` (= `lens.ground`) puts a landmark where the photograph has it.
+- Trees, fires, lanes and stage marks are placed by photograph pixel.
+
+The one exception is plate 3, the aerial village: nothing walks there, so `SetData::camPitch/camPos` raise and
+pitch its camera.
+
+## Sets (`world/sets.cpp`)
+
+`buildSet(plate, story, style)` builds one plate as merged static geometry (`stat`), an optional water or ice
+surface, instanced pieces (trees, brush), lights, fires, chimneys and an environment (`SetEnv`). The `Kit` helpers
+cover the common jobs:
+- Terrain grids.
+- Forests with levels of detail (`Kit::lod` chooses by on-screen height).
+- Lit spruces sized from photograph pixels.
+- Buildings and props (`world/props.cpp`).
+
+**Ground contact.** The choreography stands everyone on y = 0. `treadField` samples the choreography of every
+story the show plays on that set, over 12 seeds and 200 s, with the visiting guests and the bear and yeti calls.
+It marks where people and animals walk, and `Kit::flat` draws the terrain down to 0 there. Sets also place their
+props clear of those cells (the avenue's sidewalk spruces, plate 2's snag, plate 29's snow mound).
+
+**Set variants.** Plate 20 freezes for ShoreSkate, and plate 29 gets its snowball court for Snowballs
+(`setVariant`). Every other plate has one set shared by all the stories played on it.
+
+## Characters (`art/`)
+
+Every body is an SDF model polygonised on the shared 19-joint bind (`art/sdf.*`, `art/characters.*`), so its
+skinning matches the upstream skeleton exactly (`bindOf`). `art/actors.cpp` maps each actor id the choreography
+emits to an outfit or a beast. Some ids are rigid props instead (signs, sleds, the ladder, the hook ornaments).
+The `Library` caches meshes by key and style and builds them on a worker pool (D3D11 buffer creation is
+free-threaded).
+
+## The Glacier fir (`world/glacier.cpp`)
+
+The elves' fir follows the spec's needle cone (`docs/spec/elves-sled-depot.md` §1.3), built from whorls of drooping
+fishbone boughs. Everything the elves hang on it comes from the upstream build tables (stations, festoons, pause
+table):
+- 10 glass balls.
+- 14 strands of 9 lamps.
+- 18 garlands, each with a ribbon, bells, candy canes and its share of the other 76 lamps (by length).
+
+`elfPieces()` in `choreo.cpp` gives each piece's frame on the tree and the instant it is committed.
+
+While a piece is in an elf's hands, the choreography reports its live frame (`ElfTree::moving`) and parks the prop
+bone that would otherwise draw an ornament there. The study measures the jump at the swap from the hand copy to
+the tree copy as 0.0 mm.
+
+All 202 lamps share one mesh and are a single instanced draw, with each lamp's colour in its instance tint:
+- Before the star is seated they twinkle with the upstream `glint`.
+- From 309.65 s they run the red/green chase.
+
+A warm point light at the tree grows with the number of lamps lit. The visiting crew on plates 4, 26 and 29
+brings its own fir, scaled to the stage mark.
+
+## Shaders (`shaders/`)
+
+`scene.hlsl` does the mesh shading (one ubershader keyed by material id), the sky, the snowfall and the particles.
+`post.hlsl` does bloom, depth of field and the composite. Material ids are shared between `render/mesh.hpp` (`Mat`)
+and `scene.hlsl` and must be kept in sync. So must `kMaxLights` (48), in `render/frame.hpp` and the shader's light
+arrays.
+
+## Studies (`app/tool_main.cpp`)
+
+`wp-tool study studies/r1/motion-study.md` measures, rather than eyeballs, these things:
+- Ground contact under every walker.
+- Footprint clearance.
+- Planted-foot slip.
+- The lowest soles.
+- The glacier decorations' swaps and the lamp count.
+- The skate blades on the ice (skinned from each skater's own mesh).
+- Actors against the set's trees and solid pieces.
+
+Set pieces record their footprints only while `gSetStudy` is on, so the player pays nothing for this.
+
+## Conventions and pitfalls
+
+- **Units:** metres, seconds, radians.
+- **Axes:** y up. The camera looks down −z. Characters face +z, and +x is the character's left.
+- Never modify `src/motion/upstream`.
+- Object files are named by the source's base name, so two `.cpp` files must never share a name.
+- Windows macros: never name variables `near` or `far`.
+- `SV_IsFrontFace` is unreliable for these meshes. Flip a normal only when it is back-facing *and* faces away from
+  the view.
+- Meshes built by the `Library` and the sets live for the whole process. The player exits with `ExitProcess`.
