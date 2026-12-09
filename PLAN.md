@@ -130,6 +130,17 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 - [x] Clean build from scratch, run every check, on git (session 6: clean rebuild 0 warnings, full study, player
       run, bench; published to GitHub `BigSamYork/Winter-Postcards-2` at the user's request)
 
+### Phase I — Graphics polish (session 7 on)
+- [x] Texture path: texture arrays, triplanar in world and object space, embedded, `WP_NO_TEXTURES` A/B (session 7)
+- [x] Textures made in GIMP from CC0 scans and GIMP's own noise; sources recorded (`textures/SOURCES.md`)
+- [x] A/B of textured against procedural, both styles; keep whichever looks better (`studies/r1/s7/ab`)
+- [x] Flowing river water and an animated waterfall (plates 1, 6–9, 15)
+- [x] Plate 1's river and shoreline rebuilt from photographs of the Lower Falls
+- [ ] Performance re-checked on the desktop with textures (the laptop's numbers were too noisy in session 7)
+- [ ] The Lower Falls' notch, spray cloud and far rapids (HANDOFF §00000, next step 2)
+- [ ] Remaining weak spots: plate 12's elm, 11/25's mountain slopes, depot decorations (Village 36–38), snow
+      tracks, faces and hands
+
 ## 5. Work log
 - **Session 1:**
   - Specs extracted (`docs/spec/*`, Phase A done).

@@ -47,14 +47,28 @@ Lower Falls, researched from photographs of it.
     only, to hold the cost down. Re-bench on the desktop (RTX 2080); dynamic resolution covers the player.
 
 ### Next session: start here
-1. **Look at the sheets** `studies/r1/sheet7-s0|s1/_page*.jpg` for anything the new materials broke on cards not in
-   the A/B list (30's pond is newly visible; check the skaters there).
-2. **Textures, still to do:** `roof` and `plaster` are loaded but unused (`M_ROOF` and painted walls could take
-   them); bark on Joshua trees and the elm; leather is only on `M_LEATHER` parts.
-3. **Water:** the Lower Falls curtain's sides are straight; the photographs show the curtain hugging dark rock and a
-   wider base with a cloud of spray hiding the pool. The lake and sea (kind 0) could take the ripple layer too.
-4. Still open: the Lantern-walk staging (§0000), depot decorations (Village 36–38), snow tracks, faces and hands,
-   plate 12's elm, 11/25's mountain slopes.
+Everything from session 7 is committed and pushed (`1683b8c`). The sheets were inspected: nothing broke, and the
+skaters on plate 30's newly visible pond look right.
+1. **Re-bench on the desktop** (RTX 2080) and check the player there: `wp-tool bench 2 4 0 1920 900 4 120`, the same
+   for `0 1` and `15 13`, each with and without `WP_NO_TEXTURES=1`. If textures cost too much: fade more materials'
+   textures by distance as snow does (`snowNear`), or fetch albedo only (`triTexN(..., false)`) where the normal
+   barely shows. Also still open from session 6: does the player exit slowly when closed in its first seconds?
+2. **The Lower Falls, closer to the photographs.** The reference photographs are in session 7's folder
+   (`C:\Users\lakdu\.copilot\session-state\f65cd5c7-4228-4732-8d94-5256720a1c1c\files\yellowstone_ref`, `ref00`–`ref08`;
+   reference only, never commit). What they show and the set still lacks:
+   - The curtain is set back in a notch: dark, wet rock on the west, a pale yellow buttress on the east, both
+     overhanging it. Our curtain's sides are straight lines against smooth walls.
+   - The lower half disappears into a dense, glowing cloud of spray that hides the plunge pool. We have
+     particles, but the cloud is thin; a large soft volume (or bigger, slower particles) is needed.
+   - Below the falls the river is green-white rapids between grey scree fans. Ours is mostly smooth teal from the
+     rim, because foam finer than a pixel averages out. Consider brighter far foam (`cover` in the river shader) and
+     more pinch at the fans.
+3. **Textures not yet used:** `roof` and `plaster` are loaded but nothing samples them (`M_ROOF`, plastered or painted
+   walls). Joshua trees and the elm could use `bark_furrow` (check which material their trunks use).
+4. **Water elsewhere:** lakes and the sea (kind 0: plates 14, 20, 23) still use the old two-octave noise; they could
+   take the GIMP ripple layer with a slow drift.
+5. **Still open from earlier sessions:** the Lantern-walk staging (§0000, Phase G), depot decorations (Village 36–38),
+   snow tracks, faces and hands, plate 12's elm crown, 11/25's mountain lower slopes.
 
 ## 0000. Session 6 summary (GitHub, firs and staging, study cleanup, contact sheets)
 - **Git and GitHub** (the user asked to use their account):
