@@ -211,7 +211,9 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
     // Coat skirt / robe / dress (skinned to the pelvis only).
     if (o.coatLong || o.lower == Lower::Robe || o.lower == Lower::Dress || o.lower == Lower::Skirt) {
         bool full = o.lower == Lower::Robe || o.lower == Lower::Dress;
-        float bottom = full ? j[LANKLE].y + .07f * hs : (o.lower == Lower::Skirt ? mix(j[LKNEE].y, j[LHIP].y, .12f) : mix(j[LKNEE].y, j[LHIP].y, .25f));
+        // Santa's coat (coatLong) ends at mid-thigh, so the knees show in profile: the skirt is rigid to the pelvis and a
+        // hem at the knee hid them, which read as a crouch.
+        float bottom = full ? j[LANKLE].y + .07f * hs : (o.lower == Lower::Skirt ? mix(j[LKNEE].y, j[LHIP].y, .12f) : mix(j[LKNEE].y, j[LHIP].y, o.coatLong ? .45f : .25f));
         float rTop = hipW * .98f, rBot = full ? .27f * hs : .22f * hs;
         Paint pp = (o.lower == Lower::Skirt && !o.coatLong) ? trousers : coat;
         if (o.lower == Lower::Dress || o.lower == Lower::Robe) pp = coat;

@@ -24,8 +24,14 @@ struct SetEnv {
 
 struct SetInst { const GpuMesh* mesh = nullptr; M4 m; V3 tint{1, 1, 1}; float var = 0; bool shadow = true; };
 struct SetFire { V3 pos; float width; };
-// A tree nobody should walk through (motion study): its trunk and its bough skirt, as circles.
-struct SetObstacle { enum Kind : int { Trunk, Boughs } kind = Trunk; V3 c; float r = 0; };
+// A tree nobody should walk through (motion study): its trunk and its bough skirt, as circles. Spruces also record
+// their mesh template (spruce(1000 + variant, 10 m)) and placement, so the study can test actors against the real
+// trunk and needle surfaces.
+struct SetObstacle {
+    enum Kind : int { Trunk, Boughs } kind = Trunk; V3 c; float r = 0;
+    int variant = -1; float sx = 0, sy = 0;  // largest horizontal and the vertical scale of the 10 m template
+    M4 toWorld, toTree;                      // template <-> world
+};
 // Study only: the set pieces standing in the walking band (0.15-1.5 m: walls, boards, fences, props) as a distance
 // field on a 10 cm grid (metres to the nearest occupied cell). Built when gSetStudy is set before a set's first build.
 struct SolidField {

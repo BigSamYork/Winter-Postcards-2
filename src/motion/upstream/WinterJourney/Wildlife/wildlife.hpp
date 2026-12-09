@@ -209,11 +209,21 @@ inline Mark crossingRoute(const Scene& s,const Actor& a,double time){
     if(s.plate==4){
         // The large photographed spruce blocks the western edge. Enter
         // from the east, round a planted U-turn on the snow, leave east.
+        // Winter Postcards 2 (3D): the firs are round, not cards. Each bear pivots far enough east to round the
+        // west fir, and bends its way out in front of the east fir (half-width w, half-length l in rig metres).
+        auto west=cathedralTree(s.cam,1),east=cathedralTree(s.cam,0);
+        float w=bearHalfWidth(a.model)*a.scale,l=bearHalfLength(a.model)*a.scale;
         V pivot=s.cam.ground(700,row);
         float radius=.77f+lateral,edge=s.cam.ground(1670,row-26).x;
+        // At the apex the body runs along z, but the head swings out through the turn: keep 15 cm more.
+        pivot.x=std::max(pivot.x,west.pose.world.x+firReach(west)+.21f+radius+w);
         float straight=edge-pivot.x,distance=u*(2*straight+pi*radius);
         if(distance<straight)return {{edge-distance,0,center.z-radius},-pi*.5f};
-        if(distance>straight+pi*radius)return {{pivot.x+distance-straight-pi*radius,0,center.z+radius},pi*.5f};
+        if(distance>straight+pi*radius){
+            float x=pivot.x+distance-straight-pi*radius,lane=center.z+radius;
+            float slope=(firBend(east,x+.01f,lane,w,l)-firBend(east,x-.01f,lane,w,l))/.02f;
+            return {{x,0,lane+firBend(east,x,lane,w,l)},std::atan2(1.f,slope)};
+        }
         float turn=(distance-straight)/radius;
         return {{pivot.x-radius*std::sin(turn),0,center.z-radius*std::cos(turn)},turn-pi*.5f};
     }
@@ -225,6 +235,10 @@ inline Mark crossingRoute(const Scene& s,const Actor& a,double time){
     if(s.plate==2){
         float stump=s.cam.ground(449,589).x,q=(x-stump)/1.15f,hump=.36f*std::exp(-q*q);
         z+=hump;dz-=hump*2*q/1.15f*(2*side*half);
+        // Winter Postcards 2 (3D): and in front of the round cabin fir (the lane's own sway fades where it bends).
+        auto fir=cabinTree(s.cam);float w=bearHalfWidth(a.model)*a.scale,l=bearHalfLength(a.model)*a.scale;
+        float need=firNeed(fir,z,w),span=firSpan(fir,x,l),slope=(firSpan(fir,x+.01f,l)-firSpan(fir,x-.01f,l))/.02f;
+        z+=need*span;if(need>0)dz=dz*(1-span)+need*slope*(2*side*half);
     }
     return {{x,0,z},std::atan2(2*side*half,dz)};
 }

@@ -19,3 +19,7 @@
 /studies/r1/sheet3-s1/
 /studies/r1/sheet4-s0/
 /studies/r1/sheet4-s1/
+
+# Session 6 on: the sheet pages and contact sheets are committed, their single cards and raw frames stay local.
+/studies/r1/sheet6-s*/[0-9]*.jpg
+/studies/r1/s6/motion/

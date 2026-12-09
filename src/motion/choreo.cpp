@@ -69,6 +69,7 @@ template <class T> V3 v3(const T& v) { return {v.x, v.y, v.z}; }
 // Beats after which a piece stays on the tree: the glass as it settles on its bough, the strand once fully unrolled
 // (before the hand lets go and returns), the garland once paid out to its last point.
 constexpr float kGlassHung = 1.5f, kStrandHung = 4.75f, kGarlandHung = 3.45f;
+constexpr float kNativityForward = .8f;  // see collection()
 
 // The tree-prop bones 2..15 also carry the glass ball, the lamp strand and the garland while an elf holds them. The
 // props mesh only has the hook ornaments, so for those moments the frames go to the world layer and the bones are parked.
@@ -94,7 +95,12 @@ template <class Poses> void elfHands(Poses& p, float clock, ElfTree& tree) {
 }
 
 void collection(const Scene& s, std::vector<Draw>& out) {
-    wildlife(s, out); village(s, out); town::perform(s, out);
+    wildlife(s, out); village(s, out);
+    size_t cast = out.size(); town::perform(s, out);
+    // Winter Postcards 2 (3D): at home on plate 4 the Nativity stands 0.8 m nearer the lens, so the sheep and the
+    // Magi pass in front of the round firs (the original's flat tree cards stood among them). A rigid move keeps
+    // every planted foot.
+    if (s.story == Story::Nativity && s.plate == 4) for (size_t i = cast; i < out.size(); i++) out[i].pose.world.z += kNativityForward;
     depot::perform(s, out); sled_hill::perform(s, out);
     if (s.story == Story::ShoreSkate) superior::perform(s, out, kShoreScarf);
     town::backgroundSnowballs(s, out);
@@ -169,6 +175,7 @@ void choreograph(const ChoreoIn& in, ChoreoOut& o) {
     if (yeti < 0 && v.cast == Guest::Yeti) yeti = start;
     if (bear < 0 && v.cast == Guest::Bears) bear = start;
     if (s.story == Story::Nativity || v.cast == Guest::Nativity) bear = -1;
+    if (s.story == Story::Nativity && s.plate == 4) yeti = -1;  // Winter Postcards 2 (3D): see visits.hpp
     Scene footprint = s;
     if (s.story == Story::Elves) footprint.time = workshop::blockingTime(float(s.time));
     if (yeti >= 0 && s.story != Story::Yeti) { footprint.story = Story::Yeti; footprint.time = std::max(0., s.time - yeti); footprint.crossing = true; }

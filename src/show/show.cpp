@@ -70,7 +70,7 @@ Visits visits(Story story, int plate, uint32_t seed) {
     auto add = [&](Guest g) { pool[count++] = g; };
     if (plate == 2 || plate == 29 || plate == 26 || plate == 4) {
         if (story != Story::Deer && story != Story::Bears && story != Story::Nativity) { add(Guest::Deer); add(Guest::Bears); }
-        if (story != Story::Yeti) add(Guest::Yeti);
+        if (story != Story::Yeti && !(plate == 4 && story == Story::Nativity)) add(Guest::Yeti);  // see visits.hpp
     }
     if (plate == 29 || plate == 26 || (plate == 4 && story == Story::Snowman)) add(Guest::Elves);
     if ((plate == 29 || plate == 26 || plate == 2) && story != Story::Bears && story != Story::Deer) add(Guest::Nativity);
@@ -157,7 +157,7 @@ void JourneyClock::dispatchCalls() {
         if (now.bearStart < 0 || now.clock - now.bearStart >= kTrailSeconds) now.bearStart = now.clock;
         bearPending = false;
     }
-    if (yetiPending && woodland) {
+    if (yetiPending && woodland && !(c.plate == 4 && c.story == Story::Nativity)) {  // the plate-4 Nativity takes no Yeti (visits.hpp)
         bool decorated = c.plate == 4 || (c.plate == 29 && c.story != Story::Snowballs);
         if (c.story != Story::Yeti && (now.yetiStart < 0 || (!decorated && now.clock - now.yetiStart >= kTrailSeconds))) now.yetiStart = now.clock;
         yetiPending = false;

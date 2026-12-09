@@ -53,7 +53,9 @@ inline Visits visits(const Scene& s){
     auto add=[&](Guest g){pool[count++]=g;};
     if(s.plate==2||s.plate==29||s.plate==26||s.plate==4){
         if(s.story!=Story::Deer&&s.story!=Story::Bears&&s.story!=Story::Nativity){add(Guest::Deer);add(Guest::Bears);}
-        if(s.story!=Story::Yeti)add(Guest::Yeti);
+        // Winter Postcards 2 (3D): the Nativity on plate 4 stands 0.8 m nearer the lens (choreo.cpp), on the Yeti's
+        // star-placing route, so like the deer and bears he does not visit it there.
+        if(s.story!=Story::Yeti&&!(s.plate==4&&s.story==Story::Nativity))add(Guest::Yeti);
     }
     if(s.plate==29||s.plate==26||(s.plate==4&&s.story==Story::Snowman)){add(Guest::Elves);}
     if((s.plate==29||s.plate==26||s.plate==2)&&s.story!=Story::Bears&&s.story!=Story::Deer){add(Guest::Nativity);}

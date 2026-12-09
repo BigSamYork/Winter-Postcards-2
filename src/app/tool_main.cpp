@@ -165,8 +165,9 @@ struct Studio {
         gpu.create(false); r = std::make_unique<Renderer>(); r->init(gpu, w, h, msaa);
         lib = std::make_unique<Library>(gpu); world = std::make_unique<World>(gpu, *lib);
     }
-    void shot(int story, int plate, double t, uint32_t seed, Style st, const std::wstring& out, double evening = 300) {
+    void shot(int story, int plate, double t, uint32_t seed, Style st, const std::wstring& out, double evening = 300, double bearStart = -1, double yetiStart = -1) {
         PostcardIn in; in.story = story; in.plate = plate; in.time = t; in.seed = seed; in.style = st; in.evening = evening; in.showKey = 7;
+        in.bearStart = bearStart; in.yetiStart = yetiStart;
         FrameDesc f; world->compose(f, in);
         r->render(f, 0, 1);
         std::vector<uint8_t> px; r->readback(0, px);
@@ -185,16 +186,20 @@ static int shot(int argc, wchar_t** argv) {
 }
 
 static int shots(int argc, wchar_t** argv) {
-    // shots <outPrefix> <story> <plate> <seed> <style> <t1> [t2 ...]: one studio, many moments.
-    std::wstring prefix = argv[2]; int story = _wtoi(argv[3]), plate = _wtoi(argv[4]); uint32_t seed = uint32_t(_wtoi(argv[5]));
+    // shots <outPrefix> <story> <plate> <seed> <style> <t1> [t2 ...]: one studio, many moments. A "bears" or "yeti"
+    // token among the times calls that guest at time 0 for the shots after it.
+    std::wstring prefix = argv[2]; int story = _wtoi(argv[3]), plate = _wtoi(argv[4]); uint32_t seed = uint32_t(wcstoul(argv[5], nullptr, 10));
     Style st = _wtoi(argv[6]) ? Style::Miniature : Style::Storybook;
-    Studio s;
+    Studio s; int n = 0; double bears = -1, yeti = -1;
     for (int i = 7; i < argc; i++) {
+        std::wstring a = argv[i];
+        if (a == L"bears") { bears = 0; continue; }
+        if (a == L"yeti") { yeti = 0; continue; }
         double t = _wtof(argv[i]);
-        wchar_t name[64]; swprintf(name, 64, L"_%02d_t%.1f.jpg", i - 7, t);
-        s.shot(story, plate, t, seed, st, prefix + name);
+        wchar_t name[64]; swprintf(name, 64, L"_%02d_t%.1f.jpg", n++, t);
+        s.shot(story, plate, t, seed, st, prefix + name, 300, bears, yeti);
     }
-    printf("%d shots\n", argc - 7);
+    printf("%d shots\n", n);
     return 0;
 }
 
@@ -256,11 +261,14 @@ static int bench(int argc, wchar_t** argv) {
     return 0;
 }
 
-// montage <out.jpg> <cols> <thumbW> <dir|files...>: labelled contact sheet (GDI halftone scaling).
+// montage <out.jpg> <cols> <thumbW> [--crop x y w h] <dir|files...>: labelled contact sheet (GDI halftone scaling);
+// --crop takes the same rectangle (source pixels) from every image.
 static int montage(int argc, wchar_t** argv) {
     std::wstring out = argv[2]; int cols = std::max(1, _wtoi(argv[3])), tw = std::max(64, _wtoi(argv[4]));
+    int first = 5, cx = 0, cy = 0, cw = 0, ch = 0;
+    if (argc >= 10 && std::wstring(argv[5]) == L"--crop") { cx = _wtoi(argv[6]); cy = _wtoi(argv[7]); cw = _wtoi(argv[8]); ch = _wtoi(argv[9]); first = 10; }
     std::vector<std::wstring> files;
-    for (int i = 5; i < argc; i++) {
+    for (int i = first; i < argc; i++) {
         std::wstring a = argv[i];
         DWORD attr = GetFileAttributesW(a.c_str());
         if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) {
@@ -274,7 +282,7 @@ static int montage(int argc, wchar_t** argv) {
         } else files.push_back(a);
     }
     if (files.empty()) { printf("no images\n"); return 1; }
-    int th = tw * 600 / 1280, rows = int((files.size() + size_t(cols) - 1) / size_t(cols)), W = cols * tw, H = rows * th;
+    int th = cw > 0 ? tw * ch / cw : tw * 600 / 1280, rows = int((files.size() + size_t(cols) - 1) / size_t(cols)), W = cols * tw, H = rows * th;
     BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = W; bi.bmiHeader.biHeight = -H; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
     void* bits = nullptr; HDC dc = CreateCompatibleDC(nullptr); HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
     HGDIOBJ old = SelectObject(dc, bmp); SetStretchBltMode(dc, HALFTONE); SetBrushOrgEx(dc, 0, 0, nullptr);
@@ -283,6 +291,12 @@ static int montage(int argc, wchar_t** argv) {
     for (size_t i = 0; i < files.size(); i++) {
         int w, h; std::vector<uint8_t> px;
         if (!readImage(files[i], w, h, px)) continue;
+        if (cw > 0) {  // keep only the crop rectangle (clamped to the image)
+            int x0 = std::clamp(cx, 0, w - 1), y0 = std::clamp(cy, 0, h - 1), ww = std::min(cw, w - x0), hh = std::min(ch, h - y0);
+            std::vector<uint8_t> sub(size_t(ww) * hh * 4);
+            for (int y = 0; y < hh; y++) memcpy(&sub[size_t(y) * ww * 4], &px[(size_t(y0 + y) * w + x0) * 4], size_t(ww) * 4);
+            px.swap(sub); w = ww; h = hh;
+        }
         for (size_t p = 0; p < px.size(); p += 4) std::swap(px[p], px[p + 2]);  // RGBA -> BGRA
         BITMAPINFO sb = bi; sb.bmiHeader.biWidth = w; sb.bmiHeader.biHeight = -h;
         int x = int(i % size_t(cols)) * tw, y = int(i / size_t(cols)) * th;
@@ -299,9 +313,57 @@ static int montage(int argc, wchar_t** argv) {
     return 0;
 }
 
+// The real outline of a set spruce (template spruce(1000 + v, 10 m), Storybook): for each 10 cm slice of height and
+// each 10-degree sector, the largest radius its needles (boughs and their snow) and its bark reach.
+struct SpruceShell {
+    static constexpr int ny = 110, na = 36; static constexpr float dy = .1f;
+    std::vector<float> needles, bark;  // [slice * na + sector], template metres; 0 = nothing there
+    explicit SpruceShell(int v) : needles(size_t(ny) * na, 0), bark(size_t(ny) * na, 0) {
+        MeshData m = spruce(Style::Storybook, 1000u + uint32_t(v), 10.f, .75f);
+        auto at = [&](uint32_t i) { const auto& p = m.v[i].p; return V3{p[0], p[1], p[2]}; };
+        for (size_t t = 0; t + 2 < m.i.size(); t += 3) {
+            uint8_t mat = m.v[m.i[t]].c[3];
+            if (mat != M_BARK && mat != M_NEEDLES && mat != M_SNOW) continue;
+            auto& dst = mat == M_BARK ? bark : needles;
+            V3 A = at(m.i[t]), B = at(m.i[t + 1]), C = at(m.i[t + 2]);
+            const int n = 16;  // ~4 cm between samples on the largest bough triangles, finer than a slice
+            for (int a = 0; a <= n; a++) for (int b = 0; a + b <= n; b++) {
+                float u = a / float(n), w = b / float(n);
+                V3 p = A * u + B * w + C * (1 - u - w);
+                int j = int(p.y / dy); if (j < 0 || j >= ny) continue;
+                float& r = dst[size_t(j) * na + sector(std::atan2(p.z, p.x))];
+                r = std::max(r, std::sqrt(p.x * p.x + p.z * p.z));
+            }
+        }
+    }
+    static size_t sector(float a) { return size_t(int(std::floor(a / TAU * na)) % na + na) % na; }
+    // How far (template metres) the point at radius r, angle a, height y is inside the shell; very negative = clear.
+    float depth(const std::vector<float>& s, float r, float a, float y) const {
+        int j = int(std::floor(y / dy)); if (j < 0 || j >= ny) return -1e9f;
+        float R = s[size_t(j) * na + sector(a)];
+        return R > 0 ? R - r : -1e9f;
+    }
+};
+
+// The motion study's bodies: people and walking animals (the actor builders' person rule), not props, vehicles or
+// garments.
+static bool isBody(ActorGroup g, unsigned m) {
+    switch (g) {
+    case ActorGroup::Cast: return m <= 8 || m == 13 || (m >= 22 && m <= 24);  // 13: the Nativity lamb
+    case ActorGroup::Village: return (m >= 26 && m <= 29) || m == 34 || m == 35;
+    case ActorGroup::Wildlife: return m <= 4;  // bears, deer, the Yeti (not the owl, the flying team or the star)
+    case ActorGroup::Workshop: return m <= 1;
+    case ActorGroup::Rink: return true;
+    default: return false;
+    }
+}
+
 static int study(int argc, wchar_t** argv) {
-    // study <out.md> : measured motion/set checks for every postcard of the deck (ground contact for now)
+    // study <out.md> [spacing|obstacles]: measured motion/set checks for every postcard of the deck. Ground contact
+    // always runs; a section name runs only that section besides (for quick work).
     std::wstring out = argv[2];
+    const std::wstring only = argc >= 4 ? argv[3] : L"";
+    const bool doSpacing = only.empty() || only == L"spacing", doObstacles = only.empty() || only == L"obstacles";
     gSetStudy = true;  // sets built from here on also record where their pieces stand (Set obstacles)
     Studio s(320, 150, 1);
     FILE* f = nullptr; if (_wfopen_s(&f, out.c_str(), L"w") || !f) { printf("cannot write %ls\n", out.c_str()); return 1; }
@@ -325,61 +387,81 @@ static int study(int argc, wchar_t** argv) {
     }
     fprintf(f, "\nWorst remaining height under a walker: **%.1f cm**.\n", worst * 100);
 
+    if (doSpacing) {
     // Spacing and planted feet: 60 s at 30 Hz (seed 11) per story/plate pair.
     fprintf(f, "\n## Spacing and planted feet\n\nEach story/plate pair is sampled for 60 s at 30 Hz (seed 11, background life on).\n"
-               "*Clearance* is the closest approach between two ground-level actors' footprints (people r = 0.22 m x scale,\n"
-               "animals r = 0.45 m x scale; negative = footprints overlap). *Slip* is how far a person's sole moves between\n"
-               "frames while it stays planted (sole < 6 mm in both frames; moves over 0.3 m are re-entries and are skipped);\n"
-               "skating cards glide by design and are not measured.\n"
+               "*Clearance* is the closest approach between two ground-level bodies' footprints (people r = 0.22 m x scale,\n"
+               "animals r = 0.45 m x scale; negative = footprints overlap; props, vehicles and garments are not bodies, and\n"
+               "pairs that are both beyond the picture's edges are skipped); where negative the time and the two actors are\n"
+               "given. *Slip* is how far a person's sole moves between\n"
+               "frames while it stays planted (sole < 6 mm in both frames; moves over 0.3 m are re-entries and are skipped;\n"
+               "where the worst is over 2 cm its time and actor are given);\n"
+               "skating cards glide by design and are not measured. *Carried* counts the planted-sole samples left out because\n"
+               "the body moved as one: both soles moved with the root (within 3 mm of its own move of over 3 mm) or together\n"
+               "(the same move, over 3 mm), as a rider on a sled, cutter or train does.\n"
                "*Lowest sole* is the lowest any person's sole goes (below 0 = into the floor; parts parked more than 1 m below\n"
                "the floor to hide them are ignored; where it is below -2 cm the time and actor (group x 1000 + model) are given).\n"
                "Overlays sharing their owner's pose are not counted as neighbours.\n\n"
-               "| Story | Plate | Actors | Clearance | Feet | Slip p99 | Slip max | Lowest sole |\n|---|---|---|---|---|---|---|---|\n");
+               "| Story | Plate | Actors | Clearance | Feet | Carried | Slip p99 | Slip max | Lowest sole |\n|---|---|---|---|---|---|---|---|---|\n");
     std::set<int> seen;
     for (auto c : kDeck) {
         if (!seen.insert(c.story * 100 + c.plate).second) continue;
         bool skating = c.story == 15 || c.story == 20 || c.story == 22;
-        ChoreoOut co; std::map<uint64_t, std::pair<V3, V3>> prev; std::vector<float> slips;
-        float clear = 1e9f, low = 1e9f, lowAt = 0; int lowWho = 0; size_t most = 0;
+        struct Soles { V3 L, R, root; };
+        ChoreoOut co; std::map<uint64_t, Soles> prev; std::vector<float> slips; size_t carried = 0; float slipMax = 0, slipAt = 0; int slipWho = 0;
+        float clear = 1e9f, clearAt = 0, low = 1e9f, lowAt = 0; int lowWho = 0, clearA = 0, clearB = 0; size_t most = 0;
         for (int fr = 0; fr < 1800; fr++) {
             ChoreoIn ci; ci.story = c.story; ci.plate = c.plate; ci.time = fr / 30.0; ci.seed = 11; choreograph(ci, co);
-            struct Foot { V3 p; float r; }; std::vector<Foot> ground;
-            std::map<uint64_t, std::pair<V3, V3>> now_;
+            struct Foot { V3 p; float r; int who; bool seen; }; std::vector<Foot> ground;
+            std::map<uint64_t, Soles> now_;
             for (auto& a : co.actors) {
-                if (a.opacity <= .01f || std::fabs(a.world.y) > .4f || isParticleActor(a.group, a.model) || a.group == ActorGroup::Ladder || a.group == ActorGroup::Tree) continue;
-                if (a.group == ActorGroup::Workshop && a.model >= 2) continue;  // the elves' ladder and ornaments (an elf bind, not a person)
-                bool animal = a.group == ActorGroup::Wildlife;
-                ground.push_back({a.world, (animal ? .45f : .22f) * a.scale});
+                if (a.opacity <= .01f || std::fabs(a.world.y) > .4f || !isBody(a.group, a.model)) continue;
+                bool animal = a.group == ActorGroup::Wildlife || (a.group == ActorGroup::Cast && a.model == 13);
+                float r = (animal ? .45f : .22f) * a.scale, depth = std::max(-a.world.z, .1f), px = co.lens.project(a.world).x, rp = r * co.lens.focal / depth;
+                ground.push_back({a.world, r, int(a.group) * 1000 + int(a.model), px > -rp && px < 1280 + rp});
                 if (animal) continue;
                 const auto& b = bindOf(a.group, a.model);
                 if (std::fabs(b[17].y) > .05f || std::fabs(b[18].y) > .05f) continue;  // not a human rig
                 V3 L = a.point(b[17], 5), R = a.point(b[18], 11);
                 if (std::min(L.y, R.y) > -1 && std::min(L.y, R.y) < low) { low = std::min(L.y, R.y); lowAt = float(ci.time); lowWho = int(a.group) * 1000 + int(a.model); }
                 uint64_t key = (uint64_t(a.group) << 40) | (uint64_t(a.model) << 20) | a.member;
-                now_[key] = {L, R};
+                now_[key] = {L, R, a.world};
                 auto it = prev.find(key);
                 if (!skating && it != prev.end()) {
-                    auto planted = [&](V3 p, V3 q) { float m = dist2D(p, q); if (p.y < .006f && q.y < .006f && m < .3f) slips.push_back(m); };
-                    planted(L, it->second.first); planted(R, it->second.second);
+                    const Soles& o = it->second; V3 d = a.world - o.root, dL = L - o.L, dR = R - o.R;
+                    auto flat = [](V3 v) { return std::sqrt(v.x * v.x + v.z * v.z); };
+                    // Carried: both soles move with the root, or (riders posed through their bones) with each other.
+                    bool carry = (flat(d) > .003f && flat(dL - d) < .003f && flat(dR - d) < .003f) || (flat(dL) > .003f && flat(dL - dR) < .003f);
+                    auto planted = [&](V3 p, V3 q) {
+                        float m = dist2D(p, q); if (!(p.y < .006f && q.y < .006f && m < .3f)) return;
+                        if (carry) { carried++; return; }
+                        slips.push_back(m);
+                        if (m > slipMax) { slipMax = m; slipAt = float(ci.time); slipWho = int(a.group) * 1000 + int(a.model); }
+                    };
+                    planted(L, o.L); planted(R, o.R);
                 }
             }
             prev.swap(now_); most = std::max(most, ground.size());
             for (size_t i = 0; i < ground.size(); i++) for (size_t j = i + 1; j < ground.size(); j++) {
+                if (!ground[i].seen && !ground[j].seen) continue;  // both beyond the picture's edges
                 float dd = dist2D(ground[i].p, ground[j].p);
-                if (dd < .02f) continue;  // overlays (garments, carried props) share their owner's pose
-                clear = std::min(clear, dd - ground[i].r - ground[j].r);
+                if (dd < .02f) continue;  // overlays share their owner's pose
+                float cl2 = dd - ground[i].r - ground[j].r;
+                if (cl2 < clear) { clear = cl2; clearAt = float(ci.time); clearA = ground[i].who; clearB = ground[j].who; }
             }
         }
         std::sort(slips.begin(), slips.end());
-        char cl[32], s99[32], smax[32], lo[64];
-        if (most > 1) snprintf(cl, 32, "%.2f m", clear); else snprintf(cl, 32, "-");
-        if (!slips.empty()) { snprintf(s99, 32, "%.1f mm", slips[slips.size() * 99 / 100] * 1000); snprintf(smax, 32, "%.1f mm", slips.back() * 1000); }
+        char cl[64], s99[32], smax[48], lo[64];
+        if (most > 1) snprintf(cl, 64, clear < 0 ? "%.2f m (t %.1f, %d / %d)" : "%.2f m", clear, clearAt, clearA, clearB); else snprintf(cl, 64, "-");
+        if (!slips.empty()) { snprintf(s99, 32, "%.1f mm", slips[slips.size() * 99 / 100] * 1000); snprintf(smax, 48, slipMax > .02f ? "%.1f mm (t %.1f, %d)" : "%.1f mm", slipMax * 1000, slipAt, slipWho); }
         else { snprintf(s99, 32, skating ? "glide" : "-"); snprintf(smax, 32, skating ? "glide" : "-"); }
         if (low < 1e8f) snprintf(lo, 64, low < -.02f ? "%.1f cm (t %.1f, %d)" : "%.1f cm", low * 100, lowAt, lowWho); else snprintf(lo, 64, "-");
-        fprintf(f, "| %d | %d | %zu | %s | %zu | %s | %s | %s |\n", c.story, c.plate, most, cl, slips.size(), s99, smax, lo);
+        fprintf(f, "| %d | %d | %zu | %s | %zu | %zu | %s | %s | %s |\n", c.story, c.plate, most, cl, slips.size(), carried, s99, smax, lo);
         printf("motion story %2d plate %2d done\n", c.story, c.plate); fflush(stdout);
     }
+    }  // spacing
 
+    if (only.empty()) {
     // Glacier decorations: each piece swaps from the copy in an elf's hands to the hung copy at one instant.
     fprintf(f, "\n## Glacier decorations\n\nEvery glass ball, lamp strand and garland the elves hang is drawn from the elf's hand until a set\n"
                "instant, then from its place on the fir. *Jump* is how far the piece's line (start, middle, end) moves at\n"
@@ -451,54 +533,122 @@ static int study(int argc, wchar_t** argv) {
         }
     }
 
-    // Set obstacles: how far a ground-level actor's footprint reaches into a trunk, a bough skirt or a building / prop.
+    }  // glacier, skates
+
+    if (doObstacles) {
+    // Set obstacles: how far an actor reaches into a spruce (its real trunk and needles) or a building / prop.
     fprintf(f, "\n## Set obstacles\n\nEach postcard is sampled over 200 s at 2 Hz for 4 seeds (with the bear / Yeti calls where the plate takes\n"
-               "them). Footprints are as in *Spacing* (people r = 0.22 m x scale, animals 0.45 m x scale). The obstacles are\n"
-               "the set's spruces (trunk r = 3.5 %% of the height, bough skirt r = 30 %%) and every other placed piece where\n"
-               "its triangles reach into the 0.15-1.5 m band (walls, boards, fences, props; 10 cm cells). *Depth* is the\n"
-               "deepest a footprint reaches into one (negative = the closest it stays clear); *> 5 cm* counts actor samples\n"
-               "deeper than that. *Worst at* gives the tree (trunk / boughs) or the actor's position (solid).\n\n"
+               "them). *Trunk* and *Boughs* test every vertex of each nearby actor's own mesh (Storybook, skinned with that\n"
+               "frame's bones) against the spruce's real outline: the largest radius its bark and its needles reach in each\n"
+               "10 cm slice of height and 10-degree sector. *Solid* tests the actor's footprint (people r = 0.22 m x scale,\n"
+               "animals 0.45 m x scale) against every other placed piece where its triangles reach into the 0.15-1.5 m band\n"
+               "(walls, boards, fences, props; 10 cm cells). *Depth* is the deepest an actor reaches into one (negative = the\n"
+               "closest it stays clear); *> 5 cm* counts actor samples deeper than that. *Worst at* gives the tree or the\n"
+               "actor's position (solid); the trees reached are listed under the table.\n\n"
                "| Card | Story | Plate | Trees | Trunk | Boughs | Solid | > 5 cm | Worst at |\n|---|---|---|---|---|---|---|---|---|\n");
     {
         int card = 0; ChoreoOut co;
         const char* kindName[] = {"trunk", "boughs", "solid"};
+        std::vector<std::unique_ptr<SpruceShell>> shells(6);
+        struct ActorShape { MeshData m; float reach = 0; };  // reach: farthest vertex from the root axis (bind, unscaled)
+        std::map<uint64_t, ActorShape> meshes;  // actor meshes (Storybook) by group / model / variant / body
+        struct TreeHit { float depth = -1e9f, height = 0; int kind = 1, actor = 0; double t = 0; uint32_t seed = 0; int call = 0; float band[3] = {-1e9f, -1e9f, -1e9f}; };
+        std::string reached;
         for (auto c : kDeck) {
+            double t0 = now();
             const SetData& d = s.world->set(c.plate, c.story, Style::Storybook);
-            // Bucket the obstacles on a 2 m grid over the walking area.
+            // Bucket the obstacles on a 2 m grid over the walking area (trees padded by the reach of a large animal).
             const float gx0 = -70, gz0 = -150, gc = 2; const int gnx = 70, gnz = 78;
             std::vector<std::vector<int>> grid(size_t(gnx) * gnz);
             for (size_t o = 0; o < d.obstacles.size(); o++) {
-                const auto& ob = d.obstacles[o]; float rr = ob.r + 1;
+                const auto& ob = d.obstacles[o]; if (ob.kind != SetObstacle::Boughs) continue;
+                float rr = ob.r * 1.25f + 3;
                 int i0 = std::max(0, int((ob.c.x - rr - gx0) / gc)), i1 = std::min(gnx - 1, int((ob.c.x + rr - gx0) / gc));
                 int j0 = std::max(0, int((ob.c.z - rr - gz0) / gc)), j1 = std::min(gnz - 1, int((ob.c.z + rr - gz0) / gc));
                 for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) grid[size_t(j) * gnx + size_t(i)].push_back(int(o));
+                if (ob.variant >= 0 && !shells[size_t(ob.variant)]) shells[size_t(ob.variant)] = std::make_unique<SpruceShell>(ob.variant);
             }
-            float deep[3] = {-1e9f, -1e9f, -1e9f}, worstAll = -1e9f; int over = 0; char where[128] = "-"; V3 deepAt[3];
+            std::map<int, TreeHit> hits;  // per tree (obstacle index)
+            float deep[3] = {-1e9f, -1e9f, -1e9f}, worstAll = -1e9f; int over = 0; char where[160] = "-"; V3 deepAt[3];
             const bool calls = c.plate == 2 || c.plate == 4 || c.plate == 26 || c.plate == 29 || c.plate == 23;
+            std::vector<V3> skin; std::vector<int> nearTrees;
             for (uint32_t seed = 1; seed <= 4; seed++) for (int call = 0; call < (calls ? 3 : 1); call++) for (double t = 0; t < 200; t += .5) {
                 ChoreoIn ci; ci.story = c.story; ci.plate = c.plate; ci.time = t; ci.seed = seed * 2654435761u;
                 ci.bearStart = call == 1 ? 0 : -1; ci.yetiStart = call == 2 ? 0 : -1;
                 choreograph(ci, co);
+                unsigned lastBody = 0;
                 for (auto& a : co.actors) {
+                    if (a.group == ActorGroup::Cast && a.model <= 8) lastBody = a.model;
                     if (a.opacity <= .01f || std::fabs(a.world.y) > .25f || isParticleActor(a.group, a.model) || a.group == ActorGroup::Ladder || a.group == ActorGroup::Tree) continue;
                     if (a.group == ActorGroup::Workshop && a.model >= 2) continue;  // the elves' ladder and ornaments
                     if (a.group == ActorGroup::Village && !((a.model >= 26 && a.model <= 29) || a.model >= 34)) continue;  // vehicles, harness, signs, props
                     int gi = int((a.world.x - gx0) / gc), gj = int((a.world.z - gz0) / gc);
                     if (gi < 0 || gj < 0 || gi >= gnx || gj >= gnz) continue;
+                    const int who = int(a.group) * 1000 + int(a.model);
                     float ra = (a.group == ActorGroup::Wildlife ? .45f : .22f) * a.scale, deepest = -1e9f;
-                    auto note = [&](int kind, float pen, V3 at) {
+                    auto note = [&](int kind, float pen, V3 at, float height) {
                         if (pen > deep[kind]) { deep[kind] = pen; deepAt[kind] = at; }
                         deepest = std::max(deepest, pen);
                         if (pen > worstAll) {
                             worstAll = pen;
-                            snprintf(where, sizeof where, "%s (%.1f, %.1f), t %.1f, seed %u%s, actor %d", kindName[kind], at.x, at.z, t, seed, call == 1 ? " bears" : call == 2 ? " yeti" : "", int(a.group) * 1000 + int(a.model));
+                            if (kind == 2) snprintf(where, sizeof where, "solid (%.1f, %.1f), t %.1f, seed %u%s, actor %d", at.x, at.z, t, seed, call == 1 ? " bears" : call == 2 ? " yeti" : "", who);
+                            else snprintf(where, sizeof where, "%s (%.1f, %.1f) at %.2f m up, t %.1f, seed %u%s, actor %d", kindName[kind], at.x, at.z, height, t, seed, call == 1 ? " bears" : call == 2 ? " yeti" : "", who);
                         }
                     };
+                    // Trees: the actor's own mesh against the real trunk and needles.
+                    unsigned variant = a.group == ActorGroup::Wildlife ? a.member : 0, body = (a.group == ActorGroup::Cast && a.model >= 200) ? lastBody : 0;
+                    uint64_t key = (uint64_t(a.group) << 48) | (uint64_t(a.model) << 32) | (uint64_t(variant) << 16) | body;
+                    auto it = meshes.find(key);
+                    if (it == meshes.end()) {
+                        ActorShape sh{buildActorMesh(a.group, a.model, Style::Storybook, variant, body)};
+                        for (auto& v : sh.m.v) sh.reach = std::max(sh.reach, std::sqrt(v.p[0] * v.p[0] + v.p[2] * v.p[2]));
+                        it = meshes.emplace(key, std::move(sh)).first;
+                    }
+                    const float reach = (it->second.reach * 1.3f + .1f) * a.scale;  // posed limbs reach a little past the bind
+                    nearTrees.clear();
                     for (int o : grid[size_t(gj) * gnx + size_t(gi)]) {
                         const auto& ob = d.obstacles[size_t(o)];
-                        note(ob.kind, ra + ob.r - dist2D(a.world, ob.c), ob.c);
+                        if (ob.variant >= 0 && dist2D(a.world, ob.c) < 3.6f * ob.sx + reach) nearTrees.push_back(o);
                     }
-                    if (d.solids) note(2, ra - std::max(0.f, d.solids->at(a.world.x, a.world.z) - SolidField::cell * .5f), a.world);
+                    if (!nearTrees.empty()) {
+                        M4 root = a.root(); skin.clear();
+                        for (auto& v : it->second.m.v) {
+                            V3 p0{v.p[0], v.p[1], v.p[2]}, p{};
+                            float wsum = 0;
+                            for (int k = 0; k < 4; k++) if (v.w[k] && v.b[k] < a.bones.size()) { float w = v.w[k] / 255.f; p = p + a.bones[v.b[k]].point(p0) * w; wsum += w; }
+                            skin.push_back(root.point(wsum > 0 ? p * (1 / wsum) : p0));
+                        }
+                        for (int o : nearTrees) {
+                            const auto& ob = d.obstacles[size_t(o)]; const SpruceShell& sh = *shells[size_t(ob.variant)];
+                            const float out2 = (3.6f * ob.sx) * (3.6f * ob.sx);
+                            float best[2] = {-1e9f, -1e9f}, bestY[2] = {}, band[3] = {-1e9f, -1e9f, -1e9f};
+                            for (V3 w : skin) {
+                                V3 dw = w - ob.c;
+                                if (dw.x * dw.x + dw.z * dw.z > out2 || dw.y < 0) continue;
+                                V3 l = ob.toTree.point(w);  // template metres (the 10 m spruce)
+                                float r = std::sqrt(l.x * l.x + l.z * l.z), ang = std::atan2(l.z, l.x);
+                                // Depth in world metres: from the vertex out along its template radius to the shell.
+                                auto metres = [&](float dt) {
+                                    if (dt < -1e8f) return dt;
+                                    if (r < 1e-4f) return dt * ob.sx;
+                                    float R = r + dt; float m = length(ob.toWorld.point({l.x * R / r, l.y, l.z * R / r}) - w);
+                                    return dt > 0 ? m : -m;
+                                };
+                                float pb = metres(sh.depth(sh.bark, r, ang, l.y)), pn = metres(sh.depth(sh.needles, r, ang, l.y));
+                                if (pb > best[0]) { best[0] = pb; bestY[0] = dw.y; }
+                                if (pn > best[1]) { best[1] = pn; bestY[1] = dw.y; }
+                                float& bb = band[dw.y < .3f ? 0 : dw.y < .8f ? 1 : 2]; bb = std::max(bb, std::max(pn, pb));
+                            }
+                            for (int kind = 0; kind < 2; kind++) {
+                                if (best[kind] < -1e8f) continue;
+                                note(kind, best[kind], ob.c, bestY[kind]);
+                                auto& h = hits[o];
+                                if (best[kind] > h.depth) { h.depth = best[kind]; h.height = bestY[kind]; h.kind = kind; h.actor = who; h.t = t; h.seed = seed; h.call = call; }
+                                for (int b = 0; b < 3; b++) h.band[b] = std::max(h.band[b], band[b]);
+                            }
+                        }
+                    }
+                    if (d.solids) note(2, ra - std::max(0.f, d.solids->at(a.world.x, a.world.z) - SolidField::cell * .5f), a.world, 0);
                     if (deepest > .05f) over++;
                 }
             }
@@ -507,19 +657,34 @@ static int study(int argc, wchar_t** argv) {
                 if (v < -1e8f) snprintf(b, sizeof b, "-"); else if (v > .05f) snprintf(b, sizeof b, "%.0f cm (%.1f, %.1f)", v * 100, deepAt[k].x, deepAt[k].z); else snprintf(b, sizeof b, "%.0f cm", v * 100);
                 return std::string(b);
             };
-            fprintf(f, "| %d | %d | %d | %zu | %s | %s | %s | %d | %s |\n", card, c.story, c.plate, d.obstacles.size() / 2, cm(0).c_str(), cm(1).c_str(), cm(2).c_str(),
+            size_t trees = 0; for (auto& ob : d.obstacles) trees += ob.kind == SetObstacle::Boughs;
+            fprintf(f, "| %d | %d | %d | %zu | %s | %s | %s | %d | %s |\n", card, c.story, c.plate, trees, cm(0).c_str(), cm(1).c_str(), cm(2).c_str(),
                     over, worstAll > 0 ? where : "-");
-            printf("obstacles card %2d done\n", card); fflush(stdout);
+            for (auto& [o, h] : hits) {
+                if (h.depth <= .05f) continue;
+                const auto& ob = d.obstacles[size_t(o)]; char line[320];
+                auto bandCm = [&](int b) { char s2[16]; if (h.band[b] < -1e8f) snprintf(s2, sizeof s2, "-"); else snprintf(s2, sizeof s2, "%.0f", std::max(0.f, h.band[b]) * 100); return std::string(s2); };
+                snprintf(line, sizeof line, "- Card %d (story %d, plate %d): the %.1f m tree at (%.2f, %.2f): %.0f cm into its %s, %.2f m up; actor %d, t %.1f, seed %u%s. "
+                         "Deepest by height: %s / %s / %s cm (below 0.3 m / 0.3-0.8 m / above)\n",
+                         card, c.story, c.plate, ob.sy * 10 * 1.08f /* the Storybook spruce's top */, ob.c.x, ob.c.z, h.depth * 100, kindName[h.kind], h.height, h.actor, h.t, h.seed, h.call == 1 ? ", bear call" : h.call == 2 ? ", Yeti call" : "",
+                         bandCm(0).c_str(), bandCm(1).c_str(), bandCm(2).c_str());
+                reached += line;
+            }
+            printf("obstacles card %2d done %.1fs\n", card, now() - t0); fflush(stdout);
             card++;
         }
+        fprintf(f, "\nTrees reached deeper than 5 cm:\n\n%s", reached.empty() ? "- none\n" : reached.c_str());
     }
+    }  // obstacles
     fclose(f);
     return 0;
 }
 
-// actors <story> <plate> <seed> <time>: every actor the choreography emits (and the elf trees), for diagnosis.
+// actors <story> <plate> <seed> <time> [bears|yeti]: every actor the choreography emits (and the elf trees), for
+// diagnosis; the optional call starts at time 0, as in the study.
 static int actors(int argc, wchar_t** argv) {
-    ChoreoIn ci; ci.story = _wtoi(argv[2]); ci.plate = _wtoi(argv[3]); ci.seed = uint32_t(_wtoi(argv[4])); ci.time = _wtof(argv[5]);
+    ChoreoIn ci; ci.story = _wtoi(argv[2]); ci.plate = _wtoi(argv[3]); ci.seed = uint32_t(wcstoul(argv[4], nullptr, 10)); ci.time = _wtof(argv[5]);
+    if (argc >= 7) { std::wstring call = argv[6]; if (call == L"bears") ci.bearStart = 0; else if (call == L"yeti") ci.yetiStart = 0; }
     ChoreoOut co; choreograph(ci, co);
     const char* gn[] = {"Wildlife", "Village", "Cast", "Workshop", "Rink", "Ladder", "Tree"};
     printf("story %d plate %d seed %u t %.2f: %zu actors, guest %d\n", ci.story, ci.plate, ci.seed, ci.time, co.actors.size(), co.guest);
@@ -527,6 +692,12 @@ static int actors(int argc, wchar_t** argv) {
         V3 p = co.lens.project(a.world);
         printf("  %-8s %3u #%u  world (%7.2f, %5.2f, %7.2f)  px (%6.0f, %5.0f)  scale %.2f  yaw %5.2f  opacity %.2f\n", gn[int(a.group)], a.model, a.member,
                a.world.x, a.world.y, a.world.z, p.x, p.y, a.scale, a.yaw, a.opacity);
+        if (isBody(a.group, a.model) && a.group != ActorGroup::Wildlife) {  // people: hip, knee and sole heights
+            const auto& b = bindOf(a.group, a.model);
+            if (std::fabs(b[17].y) < .05f)
+                printf("           hips %.2f / %.2f  knees %.2f / %.2f  soles %.3f / %.3f m\n", a.point(b[3], 3).y, a.point(b[9], 9).y,
+                       a.point(b[4], 4).y, a.point(b[10], 10).y, a.point(b[17], 5).y, a.point(b[18], 11).y);
+        }
     }
     for (auto& t : co.elfTrees) printf("  elf tree (%.2f, %.2f, %.2f) scale %.2f clock %.2f lamps %d moving %zu\n", t.pos.x, t.pos.y, t.pos.z, t.scale, t.clock, elfLampsLit(t.clock), t.moving.size());
     return 0;

@@ -1,9 +1,12 @@
 # Architecture
 
 Winter Postcards 2 is a C++17 / Direct3D 11 program with no third-party code. The motion of every character comes
-from the original show's choreography, kept verbatim. Everything that is drawn (sets, characters, materials, skies)
-is generated in code, and the photographs of the original are not used. This page explains how one postcard frame
-is made and where each piece lives.
+from the original show's choreography, kept verbatim except for a few staging changes the solid 3D sets need. Those
+are marked `Winter Postcards 2 (3D)` in `motion/upstream` and `motion/choreo.cpp`: the bears bend around the photo
+firs on plates 2 and 4, and the plate-4 Nativity stands 0.8 m nearer the lens (so, like the deer and bears, the Yeti
+does not visit it there). Everything that is drawn (sets,
+characters, materials, skies) is generated in code, and the photographs of the original are not used. This page
+explains how one postcard frame is made and where each piece lives.
 
 ## Layers
 
@@ -128,12 +131,14 @@ arrays.
 
 `wp-tool study studies/r1/motion-study.md` measures, rather than eyeballs, these things:
 - Ground contact under every walker.
-- Footprint clearance.
-- Planted-foot slip.
+- Footprint clearance between bodies (people and walking animals, `isBody`), naming the closest pair.
+- Planted-foot slip (bodies moved as one, such as riders, are counted apart as *carried*).
 - The lowest soles.
 - The glacier decorations' swaps and the lamp count.
 - The skate blades on the ice (skinned from each skater's own mesh).
-- Actors against the set's trees and solid pieces.
+- Actors against the set's trees and solid pieces. For trees, every vertex of the actor's own skinned mesh is tested
+  against the spruce's real outline (`SpruceShell`: the largest radius of its needles and bark per 10 cm slice and
+  10° sector). The tree's placement matrix is kept on its `SetObstacle`, so flattened photo firs are measured exactly.
 
 Set pieces record their footprints only while `gSetStudy` is on, so the player pays nothing for this.
 

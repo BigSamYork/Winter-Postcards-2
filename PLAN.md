@@ -13,6 +13,9 @@ restarts the code with these constraints:
 
 * Has to compile with the tools that are actually present: MSVC 14.51 and Windows SDK 10.0.26100.
 * No third-party dependencies, assets, or downloads.
+* Our own textures made in GIMP are allowed (user approval, session 6). They must never be derived from the
+  original's park photographs. For each surface, use whichever looks better, texture or procedural, judged on
+  rendered comparisons.
 * Every visual claim is backed by a rendered PNG that has been inspected.
 * Every motion claim is backed by a numeric study report produced by the program itself.
 
@@ -23,7 +26,7 @@ restarts the code with these constraints:
 | **C++17** | Same language as upstream, so motion formulas port directly. Deterministic, fast. |
 | **Direct3D 11 + HLSL (runtime `D3DCompile`)** | Same API family as upstream. It ships with Windows, so there's nothing to install. The **WARP** software device allows headless rendering for studies and CI. |
 | **Win32 + WIC** | Window, keyboard, and PNG/JPEG writing with no dependencies. |
-| Procedural everything | All meshes, materials, skies, snow, and motion are generated in code. No photos or models. |
+| Procedural or textured, whichever looks better | Meshes, skies, snow, and motion are generated in code. No photos or third-party models. Materials are shader code, or our own GIMP-made textures where those look better (allowed from session 6). |
 
 The engine layers above `render/` (motion, show, world, art) are API-agnostic, so a
 later revision can add a Metal or Vulkan backend without touching choreography.
@@ -97,7 +100,7 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 - [x] Snowball game (5 courts) + snowman build
 - [x] Wildlife: bear play, reindeer crossing, yeti + stars, owl, sleigh flight
 - [x] Elves tree decorating + light show; sled hill; cutter; express (session 5: the decorations and the light show are drawn)
-- [ ] Verified by: `--study` numeric report (done) + motion contact sheets (still to make)
+- [x] Verified by: `--study` numeric report + motion contact sheets (session 6: `studies/r1/s6/contact_*.jpg`, walking, snowball, deer, bears and skating, both styles)
 
 ### Phase E — Sets and stories (all 41 postcards)
 - [x] All plates modelled as 3D sets (session 3: reworked to match the original photographs)
@@ -111,15 +114,21 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 - [x] Verified by: interactive run (windowed, full screen, keys, labels, F12 file) — route study still to add
 
 ### Phase G — Motion studies and iteration
-- [ ] Spacing: no two characters' bodies overlap (pairwise capsule clearance > 0) in any story (measured: footprints still overlap by up to 0.42 m on 9 stories; see `studies/r1/motion-study.md`)
+- [ ] Spacing: no two characters' bodies overlap (pairwise capsule clearance > 0) in any story. Session 6: bodies only
+      (no props); two left. The Glacier elves stand side by side, elbows touching (−0.14 m, intended). Two Lantern-walk
+      walkers meet head-on at the picture's left edge (−0.40 m; `AvenueTurn` uses one row for entry and exit).
+      No actor reaches into a tree (> 5 cm: none).
 - [x] Skating: blade on ice (gap ≤ 1.3 mm when grounded), min centre separation ≥ upstream values (session 5: median 0.0 mm, p99 0.0–0.1 mm; separations 2.42 / 1.94 / 5.19 m against 2.31 / 1.85 / 5.10)
-- [ ] Walking: planted-foot slip ≤ 2 mm, never both feet airborne, head bounce < 14 mm (adults) (measured p99 slip 0–11 mm on walking cards)
-- [ ] Contact sheets for skating, walking, snowball, and wildlife in both styles
+- [ ] Walking: planted-foot slip ≤ 2 mm, never both feet airborne, head bounce < 14 mm (adults). Session 6: p99
+      0–18 mm, with the worst being the original's own motion (the Wreath visitor and the Market driver). The old
+      52–189 mm "rider" figures were non-person rigs.
+- [x] Contact sheets for skating, walking, snowball, and wildlife in both styles (session 6)
 - [x] At least three review → fix → re-render iterations on visuals
 
 ### Phase H — Delivery
 - [x] README (build, controls, styles), CHANGELOG, docs updated (`README.md`, `docs/ARCHITECTURE.md`, `docs/STYLES.md`)
-- [ ] Clean build from scratch, run every check, git-ready (no push) (clean build and study done in session 5; `git init` not done yet)
+- [x] Clean build from scratch, run every check, on git (session 6: clean rebuild 0 warnings, full study, player
+      run, bench; published to GitHub `BigSamYork/Winter-Postcards-2` at the user's request)
 
 ## 5. Work log
 - **Session 1:**
@@ -165,3 +174,15 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
   - README, ARCHITECTURE and STYLES written. Clean rebuild: 0 warnings.
   - Evidence: `studies/r1/s5`, `studies/r1/sheet5-s0|s1`.
   - **See `docs/HANDOFF.md` §000 for the exact state and next steps.**
+- **Session 6:**
+  - Published to GitHub: `BigSamYork/Winter-Postcards-2` (public). Images showing the original's photographs are
+    never committed.
+  - Photo firs sized to the original's tree cards. Staging changes (marked in the code) so that bears and the Nativity
+    clear the firs. The study tests skinned meshes against the real spruce outline: no tree is reached deeper than
+    5 cm.
+  - Avenue cross street opened. Santa's coat shortened.
+  - The study now counts only bodies, names pairs, and skips both-off-screen pairs. The big "rider slips" were
+    non-person rigs.
+  - Motion contact sheets in both styles. GIMP textures allowed.
+  - Evidence: `studies/r1/s6`, `studies/r1/sheet6-s0|s1`.
+  - **See `docs/HANDOFF.md` §0000 for the exact state and next steps.**

@@ -2,6 +2,39 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 6
+- **On GitHub:** <https://github.com/BigSamYork/Winter-Postcards-2> (public). `.gitignore` keeps out the build output,
+  earlier sessions' study images, and every study image that shows the original's park photographs. Those photos
+  are licensed only inside the finished show.
+- **Nobody walks through a tree any more.** The study measures every nearby actor's own skinned mesh against each
+  spruce's real trunk and needles; no tree is reached deeper than 5 cm (it was 67 cm). Evidence: `studies/r1/s6`.
+  - The young firs on plates 2, 4 and 29 now spread as wide as the original's tree cards (0.33-0.71 of their
+    height) and are 75 % as deep toward the lens. The cards were flat, so the picture's silhouette is unchanged.
+  - Their tips sit exactly where the Yeti seats his stars: the random height jitter of set spruces no longer applies to
+    them.
+  - Staging, marked `Winter Postcards 2 (3D)` in the code:
+    - The bears' crossing on plate 4 bends in front of the east fir and turns wide of the west fir.
+    - The bear crossing on plate 2 bends in front of the cabin fir, next to the original's own stump detour.
+    - On plate 4 the Nativity stands 0.8 m nearer the lens. That puts it on the Yeti's star-placing route, so, like the
+      deer and bears already in the original, the Yeti no longer visits the plate-4 Nativity: no random visit, and
+      Y is held for a later card.
+- The avenue (11, 25) leaves its cross street open, so walkers no longer leave the picture through a shop wall. The
+  carved shop is beyond the frame edge, so the facades you can see are unchanged.
+- Santa's coat ends at mid-thigh, like the classic coat, so his knees show when he walks in profile.
+- **`wp-tool study`:**
+  - Spacing and slip now count only people and walking animals. The large "rider slips" were the horse's legs and
+    locomotive parts read as feet: the Express now slips 0.6 mm (p99), the Cutter 4.7 mm.
+  - The closest pair, the worst slip and the lowest sole each name the actors and the moment.
+  - Pairs that are both beyond the picture's edges are skipped.
+  - `study <out> spacing|obstacles` runs one section (with ground contact) for quick work.
+- **Motion contact sheets** in both styles: walking, snowball, deer, bears and skating
+  (`studies/r1/s6/contact_*.jpg`).
+- Tools:
+  - `shots` takes `bears` / `yeti` tokens to call a guest, and seeds above 2³¹.
+  - `montage --crop x y w h`.
+  - `actors` takes an optional call and prints people's hip, knee and sole heights.
+- Our own GIMP-made textures are now allowed where they look better than the procedural materials (`PLAN.md` §0).
+
 ### Session 5
 - **The Glacier elves now decorate their fir** (evidence: `studies/r1/s5`, sheets `studies/r1/sheet5-s0|s1`):
   - A new fir shaped to the original's needle cone: whorls of drooping, snow-laden fishbone boughs.

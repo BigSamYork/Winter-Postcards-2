@@ -1,8 +1,129 @@
-# HANDOFF: Winter Postcards 2 (session 5 → next session)
+# HANDOFF: Winter Postcards 2 (session 6 → next session)
 
 Read this first, then `PLAN.md`. Everything listed as done below was compiled, run and inspected.
 `README.md` (build, keys, tools) and `docs/ARCHITECTURE.md` (how a frame is made) are now the stable overview.
 This file holds the working state.
+
+## 0000. Session 6 summary (GitHub, firs and staging, study cleanup, contact sheets)
+- **Git and GitHub** (the user asked to use their account):
+  - <https://github.com/BigSamYork/Winter-Postcards-2>, public, branch `main`. Commits are by
+    `BigSamYork <rtdoud@gmail.com>` (the global git identity) with the Copilot co-author trailer.
+  - Pushing works through `gh` 2.105, signed in as BigSamYork. It sits in an earlier session's folder
+    (`C:\Users\lakdu\.copilot\session-state\b818c7d1-85c2-4bc8-ad74-ad64bd8cdd80\files\gh\bin\gh.exe`) and is the
+    global git credential helper for github.com. If that folder goes, reinstall `gh` and run `gh auth login`.
+  - **`.gitignore` policy:**
+    - `out/` is not tracked.
+    - Earlier sessions' study folders (`dev`, `perf`, `whale`, `s3`, `s4`, `sheet1/3/4`) stay local.
+    - Every image showing the original's park photographs is listed and never committed: `s4/_c*.jpg` and
+      `s4/_final_weak4.jpg`. The original's `ASSET-NOTICES.md` licenses those photos only inside the finished
+      show. **Never commit a photo comparison**; keep them in the session folder.
+    - `sheet6-*/[0-9]*.jpg` (single cards) and `s6/motion/` (raw frames) stay local. Their pages and contact
+      sheets are committed.
+  - The `archive/` source snapshots stay. From now on, git history replaces new snapshots.
+- **Reference clone of the original** (not in the project): `<session folder>\files\upstream`, shallow, with blobs
+  under 512 KB. Useful files are `Code/WinterJourney/Wildlife/forest_check.cpp` (the original's tree-card checks)
+  and `journey.hpp` (where the photo trees are dressed in).
+- **Trees** (old priority 1), done. The study shows no tree reached deeper than 5 cm on any card (worst was 67 cm):
+  - **Finding:**
+    - In the original the photo trees are flat cards, present on plates 2, 4 and 29 for the whole card.
+    - Its `forest_check.cpp` requires only the deer and the Yeti to stay wholly in front of or behind each card.
+    - The bears and the Nativity were never checked. In 3D they walked through the round firs: the plate-4 bear
+      cub passed 6 cm from the east fir's trunk.
+    - Lifting or slimming the boughs could not fix that.
+  - **Set** (`sets.cpp`, `Kit::photoTree`):
+    - Each photo fir spreads as wide as its card, using the `left/right` spans in `forest_check.cpp`:
+
+      | Fir | Width ÷ height |
+      |---|---|
+      | Plate 4 east (model 2) | 94/289 |
+      | Plate 4 west (model 3) | 66/106 |
+      | Plate 29 974/1114 px and plate 2 cabin (model 1) | 23/56 |
+      | Plate 29 584/202 px (model 0) | 91/128 |
+
+    - Each is 75 % as deep toward the lens (`Kit::tree(..., squash)`), so the silhouette is unchanged.
+    - The random height jitter is cancelled, so the tips are exactly where the Yeti seats the stars (checked in
+      renders `s6/yeti4_*`, `s6/yeti29_*`).
+  - **Staging**, approved by the user. Each change is marked `Winter Postcards 2 (3D)`:
+    - `photo_trees.hpp`: `firReach`, `firNeed`, `firSpan` and `firBend`, plus the bears' body sizes.
+    - `wildlife.hpp` `crossingRoute`:
+      - On plate 4, each bear's U-turn pivot keeps clear of the west fir, and the way out bends in front of the
+        east fir.
+      - On plate 2 the lane bends in front of the cabin fir, as the original already bent it round the stump.
+      - Feet stay planted, because the gait samples `route()`.
+    - `choreo.cpp` `collection()`: the plate-4 Nativity (home staging only, not the guest) is moved rigidly 0.8 m
+      toward the lens (`kNativityForward`).
+    - That put the Nativity on the Yeti's star-placing route (through the stable at 26 s, among the kings at the
+      west fir). The user chose: **no Yeti on the plate-4 Nativity**. The original already kept deer and bears
+      away. The rule is in three places: `visits.hpp`, `show.cpp` (`visits` and `dispatchCalls`, where Y stays
+      pending) and `choreo.cpp` (`yeti = -1`).
+    - The deer and the Yeti are untouched.
+- **Avenue (11, 25):** the shop spanning the cross street (row 591, `crossZ ± 2 m`) keeps only its parts outside the
+  gap. Everything carved is beyond the frame edge (`s6/_avenue.jpg`). The Lantern walk went from 22 cm into a wall to
+  63 cm clear.
+- **Santa's coat** (`characters.cpp`, `coatLong`): the hem is at 45 % from knee to hip, where it was 25 %.
+  - **Note:** in profile at the cross street Santa still reads slightly crouched. The original's walk lowers the
+    pelvis by `squat` (.034 + .025 × hip height), which bends his short legs about 40° in stance. That is verbatim
+    motion. Slimmer trousers might read better.
+- **Study** (`tool_main.cpp`):
+  - **Trees:** `SpruceShell` (the template's real needle and bark outline). Every vertex of each nearby actor's
+    Storybook mesh is skinned and tested. `SetObstacle` now carries `variant`, `sx/sy` and `toWorld/toTree`.
+  - **People:** `isBody()` (Cast 0–8, 13 lamb, 22–24; Village 26–29, 34, 35; Workshop 0–1; Wildlife 0–4; Rink) is
+    used for spacing, slip and lowest sole.
+    - The old 52–189 mm "rider slips" and the Sled card's −23.7 cm sole were the horse's legs (Village 30) and
+      locomotive parts.
+    - The old Snowballs, Village and Nativity overlaps were props (snowballs, the manger).
+  - **Carried:** samples where both soles moved with the root or with each other are counted apart (almost none
+    remain).
+  - The closest pair, the worst slip and the lowest sole name the actors and the time. Pairs both beyond the
+    picture's edges are skipped.
+  - `study <out> spacing|obstacles` runs one section. The full study takes about 3 minutes.
+  - **Current results:**
+    - Clearance: elves on Glacier −0.14 m (side by side, intended); Lantern walk −0.40 m (see next steps); every other
+      card ≥ 0.02 m.
+    - Slip p99: 0–18 mm. The worst is the Wreath visitor (38 mm) and the Market driver (28 mm), both the original's
+      motion.
+- **Contact sheets** (Phase D/G, done): `studies/r1/s6/contact_{walking,snowball,deer,bears,skating}.jpg`. Each
+  has 8 frames, Storybook above Miniature, with a fixed crop. The raw frames are in `s6/motion/` (local).
+- **Tools:**
+  - `shots ... bears|yeti t...` calls a guest.
+  - `montage --crop x y w h`.
+  - `actors ... [bears|yeti]` prints people's hip, knee and sole heights.
+  - Seeds are parsed unsigned (the study's seeds exceed 2³¹).
+- **Checks at the end of the session:**
+  - Clean rebuild from scratch: 0 warnings (416 s, against 85 s in session 5; the machine was busy).
+  - Full study: 133 s (`studies/r1/motion-study.md`).
+  - Both 41-card sheets: `studies/r1/sheet6-s0|s1/_page0..4.jpg`.
+  - Bench, Deer on plate 4: 37.3 fps (session 4: 38).
+  - Player `/w /card 12 4` and `/card 16 22`: responsive.
+  - **To verify on the desktop:** closing the player 10 s after start took 18.5 s to exit (code 0). Closing after 60 s
+    took 0.3 s. This shell has no visible desktop (the window reports `visible=False`), so the delay may come from
+    presenting to a hidden window rather than from the player. `main` already calls `ExitProcess(0)` after the
+    loop. If it lingers on a real desktop, look for a render-thread wait on a build in progress.
+- **Textures:** the user now allows our own GIMP-made textures, used wherever they look better than procedural
+  (`PLAN.md` §0, §1). Never derive them from the original's photographs.
+  - GIMP 3.2.8 is at `C:\Users\lakdu\AppData\Local\Programs\GIMP 3\bin`. `gimp-console-3.2.exe` runs batch
+    scripts, for example
+    `-i --batch-interpreter python-fu-eval -b "..."`.
+  - Nothing is textured yet. The renderer has no texture path: vertices carry no UVs.
+
+### Next session: start here
+1. **Textures** (the user's suggestion, likely the biggest visual gain):
+   - **Groundwork:** a texture path in `scene.hlsl`, sampled triplanar in world or object space and keyed by
+     material id. Embed the textures as resources like the shaders and load them with WIC (`readImage` exists).
+     Give them their own `M_*` ids or a per-material texture slot.
+   - **First candidates:** the canyon walls 5–9 and 15 (smooth sheets), plate 1's rock, bark, felt and cloth for
+     Miniature, and the snow-crust detail.
+   - Author tileable textures in GIMP (batch or by hand). Render A/B against the procedural version and keep
+     whichever looks better. Record the comparison in `studies/r1/s7`.
+2. **Lantern-walk edge pass:** `AvenueTurn` (`Street/avenue.hpp`) sends entering and leaving walkers along the same
+   row 591, so two can meet head-on at the left edge (−0.40 m, less than half of each in view). A staging fix would put
+   entry and exit about 0.3 m apart (mark it `Winter Postcards 2 (3D)`).
+3. Still open from session 1: depot decorations (Village 36–38), snow tracks, faces and hands polish.
+4. Weak plates (from §00):
+   - 1: more broken rock; the rim trees read as cut-outs.
+   - 12: the elm crown.
+   - 11/25: dark forest on the mountain's lower slopes.
+   - 5–9/15: the canyon walls are smooth sheets. Textures may solve this.
 
 ## 000. Session 5 summary (Glacier decorations, studies, docs)
 - **Backup:** the session-4 source is in `archive/r1-s4-end-src/`.

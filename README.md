@@ -3,9 +3,12 @@
 A 3D re-creation of [Winter Postcards 1.4.5](https://github.com/BigSamYork/Winter-Postcards) (MIT) for Windows. The original
 show of 41 animated winter postcards plays over 30 photographic plates. This version rebuilds every plate as a
 procedural 3D set and every character as a procedural model, in two art styles you can switch live. The original
-choreography is ported verbatim, so every skater, elf, bear and courier moves exactly as in the original show.
+choreography is ported verbatim, so every skater, elf, bear and courier moves as in the original show. The only
+departures are a few staging changes the solid 3D sets need, such as the bears bending around a fir the original drew as a
+flat card. They are marked `Winter Postcards 2 (3D)` in the code and listed in the changelog.
 
-Version: see [VERSION](VERSION). Changes: [CHANGELOG.md](CHANGELOG.md).
+Version: see [VERSION](VERSION). Changes: [CHANGELOG.md](CHANGELOG.md). Repository:
+<https://github.com/BigSamYork/Winter-Postcards-2>.
 
 ## Build
 
@@ -76,12 +79,12 @@ The motion, timing and routes are identical in both, and only the rendering diff
 | Command | What it does |
 |---|---|
 | `shot <out.png> <story> <plate> <time> [seed] [style]` | One postcard |
-| `shots <prefix> <story> <plate> <seed> <style> <t1> <t2> …` | Many moments of one card (fast) |
+| `shots <prefix> <story> <plate> <seed> <style> <t1> <t2> …` | Many moments of one card (fast). A `bears` or `yeti` token among the times calls that guest at time 0 for the shots after it |
 | `sheet <dir> <style> [time]` | All 41 postcards |
-| `montage <out.jpg> <cols> <thumbW> <dir or files…>` | Labelled contact sheet |
-| `study <out.md>` | The measured motion study (about 25 s): ground contact, spacing, planted feet, the glacier decorations, skate blades on the ice, set obstacles |
+| `montage <out.jpg> <cols> <thumbW> [--crop x y w h] <dir or files…>` | Labelled contact sheet, optionally of the same crop of every image |
+| `study <out.md> [spacing or obstacles]` | The measured motion study (about 3 minutes): ground contact, spacing, planted feet, the glacier decorations, skate blades on the ice, and actors' own meshes against the set's trees and solid pieces. A section name runs only that section, plus ground contact |
 | `bench <story> <plate> [style w h msaa frames start]` | Preparation time, per-pass GPU time, frame rate |
-| `actors <story> <plate> <seed> <time>` | Every actor the choreography places at that moment |
+| `actors <story> <plate> <seed> <time> [bears or yeti]` | Every actor the choreography places at that moment (people with hip, knee and sole heights) |
 | `lineup`, `portrait`, `inventory` | Character sheets and the mesh inventory |
 
 `tools\devshot.ps1 -Plates a,b -Story n -Style s` builds and renders one shot per plate for set work.

@@ -109,12 +109,21 @@ struct Kit {
     }
     // Mesh detail for a tree of height h at p: full when it stands tall in the picture, coarser far away.
     int lod(V3 p, float h) const { float px = lodScale * h * lens.focal / std::max(length(p + V3{0, h * .5f, 0} - eye), 1.f); return px > 160 ? 2 : px > 50 ? 1 : 0; }
-    void tree(V3 p, float h, uint32_t seed, float snow = .75f, int lit = 0, V3 tint = {1, 1, 1}, float wide = 1) {
+    // squash < 1 flattens the tree along the line to the lens (photo trees: the original's tree cards had no depth);
+    // the picture's silhouette is unchanged.
+    void tree(V3 p, float h, uint32_t seed, float snow = .75f, int lit = 0, V3 tint = {1, 1, 1}, float wide = 1, float squash = 1) {
         SetInst i; i.mesh = spruceMesh(int(seed % 6), lit, snow, lod(p, h)); float k = h / 10.f;
-        i.m = M4::trs(p, Q::ry(hash01(seed) * TAU), {k * wide, k * hashRange(seed + 1, .92f, 1.08f), k * wide}); i.tint = tint; i.var = hash01(seed + 7);
+        float yaw = hash01(seed) * TAU, vert = hashRange(seed + 1, .92f, 1.08f);
+        i.m = M4::trs(p, Q::ry(yaw), {k * wide, k * vert, k * wide});
+        if (squash != 1) {
+            float facing = std::atan2(eye.x - p.x, eye.z - p.z);
+            i.m = M4::translate(p) * M4::rotate(Q::ry(facing)) * M4::scale({1, 1, squash}) * M4::rotate(Q::ry(-facing)) * M4::translate(p * -1) * i.m;
+        }
+        i.tint = tint; i.var = hash01(seed + 7);
         inst.push_back(i);
-        obstacles.push_back({SetObstacle::Trunk, p, .035f * h * wide});
-        obstacles.push_back({SetObstacle::Boughs, p, .3f * h * wide});
+        SetObstacle ob{SetObstacle::Trunk, p, .035f * h * wide, int(seed % 6), k * wide, k * vert, i.m, inverseAffine(i.m)};
+        obstacles.push_back(ob);
+        ob.kind = SetObstacle::Boughs; ob.r = .3f * h * wide; obstacles.push_back(ob);
         if (lit) for (int n = 0; n < 4; n++) {
             float a = n * 1.57f + hash01(seed) * 3; float y = h * (.25f + n * .17f);
             V3 lc = lit == 2 ? V3{1.f, .7f, .8f} : V3{1.3f, .7f, .3f};
@@ -127,9 +136,13 @@ struct Kit {
         float height = lens.eye + (lens.horizon - topPy) * depth / lens.focal;
         tree(p, height / spruceTop(s), seed, snow, mode, {1, 1, 1}, wide);
     }
-    // Photo tree: a young fir whose leader tip is at .99 * height (the Yeti seats stars there).
-    void photoTree(float px, float py, float h, uint32_t seed, int lit = 0) {
-        tree(G(px, py), .99f * h / spruceTop(s), seed, .8f, lit);
+    // Photo tree: a young fir standing in for one of the original's tree cards. Its leader tip is at .99 * height
+    // (the Yeti seats stars there), so the random height jitter of tree() is cancelled; aspect is the card's
+    // width / height (the original's forest_check extents), which sets the bough spread. It is 75 % as deep as wide
+    // toward the lens: the cards were flat, and the routes pass them at 0.6-1 m.
+    void photoTree(float px, float py, float h, float aspect, uint32_t seed, int lit = 0) {
+        float vert = hashRange(seed + 1, .92f, 1.08f), natural = 2 * (s == Style::Miniature ? .30f : .33f) * .99f / spruceTop(s);
+        tree(G(px, py), .99f * h / spruceTop(s) / vert, seed, .8f, lit, {1, 1, 1}, aspect / natural * vert, .75f);
     }
     void forest(float x0, float x1, float z0, float z1, int n, float h0, float h1, uint32_t seed, std::function<bool(V3)> keep = nullptr, std::function<float(float, float)> ground = nullptr) {
         Rng r(seed);
@@ -549,7 +562,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         k.lights.push_back({home + V3{-4, 2.5f, 6}, V3{1.6f, .95f, .45f} * 40, 22, .05f});
         k.forestSnow = 1.25f; k.forestTint = night ? V3{.55f, .65f, .9f} : V3{.78f, .88f, 1.05f};
         if (night) {
-            k.photoTree(731, 556, 1.28f, 291);
+            k.photoTree(731, 556, 1.28f, 23 / 56.f, 291);
             // The snag's foot in the photograph (449, 589): the nearest spot along that row clear of every walker (the
             // bear calls sweep across the foreground; if they cover the whole row, the snag is left out).
             for (float off : {0.f, 20.f, -20.f, 40.f, -40.f, 60.f, -60.f, 80.f, 100.f, 120.f, 140.f, 160.f, 180.f, 200.f}) {
@@ -561,8 +574,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             k.forest(-90, 90, -150, -14, 260, 9, 19, 296, [&](V3 p) {
                 return dist2D(p, home) > 14 && k.clearView(p, 75, 200, 1100); }, H);
         } else {
-            k.photoTree(court ? 1114.f : 974.f, 488, 1.38f, 295);
-            k.photoTree(court ? 202.f : 584.f, 545, 1.56f, 296);
+            k.photoTree(court ? 1114.f : 974.f, 488, 1.38f, 23 / 56.f, 295);
+            k.photoTree(court ? 202.f : 584.f, 545, 1.56f, 91 / 128.f, 296);
             k.tree(lens.at(20, 0, 16) * V3{1, 0, 1}, 14, 297, 1.15f, 0, k.forestTint, .9f);
             k.tree(lens.at(1220, 0, 18) * V3{1, 0, 1}, 16, 298, 1.15f, 0, k.forestTint, 1.f);
             k.forest(-90, 90, -150, -22, 220, 8, 19, 299, [&](V3 p) { return k.clearView(p, 60, 150, 1130) && dist2D(p, home) > 13; }, H);
@@ -594,9 +607,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         k.litSpruce(760, 450, 210, 404);
         k.litSpruce(970, 460, 170, 405);
         k.litSpruce(1185, 460, 160, 406);
-        // The Yeti's young firs (unlit: he brings the stars).
-        k.photoTree(1137, 568, 1.78f, 41);
-        k.photoTree(518, 545, 1.50f, 42);
+        // The Yeti's young firs (unlit: he brings the stars), as slender / full as the original's tree cards.
+        k.photoTree(1137, 568, 1.78f, 94 / 289.f, 41);
+        k.photoTree(518, 545, 1.50f, 66 / 106.f, 42);
         // Dark forest up the slope and along the edges of the clearing.
         k.forestSnow = .35f; k.forestTint = {.5f, .55f, .5f};
         k.forest(-90, 90, -120, -18, 560, 9, 18, 44, nullptr, H4);
@@ -626,9 +639,12 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                       if (dx < 6.5f) return Paint{rgb(0xc8ccd6), M_SNOW};
                       return Paint{dx < 9.5f ? rgb(0x9a9aa2) : SNOW, dx < 9.5f ? M_STONE : M_SNOW};  // cleared sidewalk
                   });
-        // Shops lining both sides of the avenue.
+        // Shops lining both sides of the avenue. The cross street (row 591) stays open where the walkers leave the
+        // picture: a shop spanning it keeps only its parts outside a 4 m gap (all of this is beyond the frame edges,
+        // so the visible facades are unchanged).
         Rng r(11);
         const uint32_t walls[] = {0xe8dcc4, 0xb85a3a, 0x6a8a9a, 0xd8c070, 0x8a5a7a, 0xc8b8a0, 0x7a4a3a};
+        const float crossZ = k.G(640, 591).z, crossHalf = 2;
         for (int side = -1; side <= 1; side += 2) {
             float z = -2;
             for (int n = 0; n < 12; n++) {
@@ -636,8 +652,17 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 o.wallMat = M_PAINT; o.brick = r.uni() < .3f; o.roof = rgb(0x3a3436); o.seed = 1100u + uint32_t(n * 2 + side); o.awning = (n & 1) ? rgb(0xb3262c) : rgb(0x2f6a3c);
                 o.outline = true; o.garland = r.uni() < .45f; o.flatRoof = r.uni() < .4f;
                 float x = side * (8.5f + o.d * .5f) + vanish.x * (z / streetZ);
-                M4 t = M4::trs({x, 0, z - o.w * .5f}, Q::ry(-side * PI / 2));
-                k.add(building(s, o, &k.lights, &t), t);
+                auto place = [&](float front, float w) {
+                    BuildingOpts p = o; p.w = w;
+                    M4 t = M4::trs({x, 0, front - w * .5f}, Q::ry(-side * PI / 2));
+                    k.add(building(s, p, &k.lights, &t), t);
+                };
+                float nearEnd = crossZ + crossHalf, farEnd = crossZ - crossHalf;
+                if (z - o.w >= nearEnd || z <= farEnd) place(z, o.w);
+                else {
+                    if (z - nearEnd >= 3) place(z, z - nearEnd);
+                    if (farEnd - (z - o.w) >= 3) place(farEnd, farEnd - (z - o.w));
+                }
                 z -= o.w + r.range(.2f, 1.2f);
                 float cx = vanish.x * (z / streetZ);
                 if (n % 2 == 0) { M4 lp = M4::translate({side * 7.2f + cx, 0, z}); k.add(lamppost(s, 3.6f, &k.lights, &lp), lp); }
