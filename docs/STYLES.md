@@ -12,6 +12,8 @@ A feature-animation holiday special.
   - Heads ×1.26, hands ×1.28, feet ×1.12.
   - Softer blends between body parts (×1.35), so silhouettes are chunky and rounded.
 - **Surfaces:** smooth cloth (`M_CLOTH`), soft skin, saturated colours, snow with glints.
+  - Textures at about 70 % strength: woven wool cloth, furrowed broadleaf bark, fine snow grain with wind ripples,
+    skate-scratched rinks, scanned rock on every cliff.
 - **Light:** a warm key, a cool fill and a strong rim, with soft shadows and bloom.
 - **Grade** (`World::compose`):
   - Saturation 1.14, contrast 1.06.
@@ -30,6 +32,8 @@ A hand-made model set in the spirit of Rankin/Bass and Laika.
   - Felt cloth (`M_FELT`) and cotton-wool trims and snow (`M_COTTON`).
   - A slight clay lumpiness on every body part (the SDF noise, `clay`).
   - Glass-bead eyes, glitter, painted wood.
+  - Textures at full strength: every cloth is felt, skin is modelling clay with fingerprints, the snow is cotton
+    wool, and bark is the scaly, carved-looking one. Water ripples are larger, as on a resin-and-gel model river.
 - **Props are built differently:**
   - Spruces have more, lumpier tiers.
   - The elves' fir has brighter needles and whiter snow loads.
@@ -54,6 +58,7 @@ A hand-made model set in the spirit of Rankin/Bass and Laika.
 | Sets (exposure, fog) | `world/sets.cpp` (end of `buildSet`) |
 | Clock on twos, grade, depth of field, grain | `world/world.cpp` (`World::compose`) |
 | Boil, felt/cotton/clay shading, glitter | `shaders/scene.hlsl` (`STYLE`) |
+| Texture choice and strength per style | `shaders/scene.hlsl` (`material()`, `mini`, `kS`); the layers in `textures/` |
 | Tilt-shift, grain, weave | `shaders/post.hlsl` |
 
 Meshes are cached per style (`Library` keys include the style), so switching is instant once both styles of a card

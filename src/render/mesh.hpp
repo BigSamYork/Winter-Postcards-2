@@ -23,7 +23,11 @@ enum Mat : uint8_t {
     M_SALT = 33,        // salt-flat crust: polygonal plates with raised rims
     M_TUFF = 34,        // Yellowstone canyon rock: vertical weathering streaks, snow held on ledges (shader)
     M_FALLS = 35,       // falling water: white streaks running down (animated)
-    M_FORESTFAR = 36    // distant conifer canopy: dark green speckled with snow (any distance)
+    M_FORESTFAR = 36,   // distant conifer canopy: dark green speckled with snow (any distance)
+    M_SAND = 37,        // sand and desert soil (textured)
+    M_PAVING = 38,      // asphalt, sidewalks and paved squares (textured)
+    M_CLIFF = 39,       // large rock faces: terrain slopes, sea cliffs (textured, layered ledges)
+    M_RIVERBED = 40     // stones under shallow running water: rippled (procedural), a hint of gravel
 };
 
 struct Vertex {
@@ -36,6 +40,14 @@ struct Vertex {
 static_assert(sizeof(Vertex) == 36, "vertex layout");
 
 struct Paint { V3 color{1, 1, 1}; uint8_t mat = M_INSTANCE; }; // color in linear RGB
+
+// Water data, kept in the bone bytes of static water vertices (water is never skinned; the shader reads it only
+// for instances without a bone palette). b[1] is the kind:
+//   1 flowing surface: w = velocity x, z (m/s, 128 + 16 v), foam 0..1, depth 0..4 m
+//   2 falling curtain: w = across -1..1, drop 0..1 (lip to foot), aeration bias 0..1; b[2] = height (m)
+// Kind 0 (every other vertex) is still water. Keep in sync with shaders/scene.hlsl (waterData).
+void setWaterFlow(Vertex& v, V2 velocity, float foam, float depth);
+void setFallsCurtain(Vertex& v, float across, float drop, float aeration, float height);
 
 struct MeshData {
     std::vector<Vertex> v;

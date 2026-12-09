@@ -12,10 +12,10 @@ build machine. Its "50 % complete" status reports were wrong. Revision r1
 restarts the code with these constraints:
 
 * Has to compile with the tools that are actually present: MSVC 14.51 and Windows SDK 10.0.26100.
-* No third-party dependencies, assets, or downloads.
-* Our own textures made in GIMP are allowed (user approval, session 6). They must never be derived from the
-  original's park photographs. For each surface, use whichever looks better, texture or procedural, judged on
-  rendered comparisons.
+* No third-party code or runtime dependencies. Assets: only the GIMP-made textures below (committed, embedded).
+* Our own textures made in GIMP are allowed (user approval, session 6), including ones made from public-domain (CC0)
+  scans (session 7, at the user's request; `textures/SOURCES.md`).  For each surface, use whichever looks better, texture or procedural, judged on rendered
+  comparisons.
 * Every visual claim is backed by a rendered PNG that has been inspected.
 * Every motion claim is backed by a numeric study report produced by the program itself.
 
@@ -26,7 +26,7 @@ restarts the code with these constraints:
 | **C++17** | Same language as upstream, so motion formulas port directly. Deterministic, fast. |
 | **Direct3D 11 + HLSL (runtime `D3DCompile`)** | Same API family as upstream. It ships with Windows, so there's nothing to install. The **WARP** software device allows headless rendering for studies and CI. |
 | **Win32 + WIC** | Window, keyboard, and PNG/JPEG writing with no dependencies. |
-| Procedural or textured, whichever looks better | Meshes, skies, snow, and motion are generated in code. No photos or third-party models. Materials are shader code, or our own GIMP-made textures where those look better (allowed from session 6). |
+| Procedural or textured, whichever looks better | Meshes, skies, snow, and motion are generated in code. Materials are shader code plus our own GIMP-made textures (session 7: 26 layers, from CC0 scans and GIMP's own noise), triplanar-mapped. |
 
 The engine layers above `render/` (motion, show, world, art) are API-agnostic, so a
 later revision can add a Metal or Vulkan backend without touching choreography.
@@ -186,3 +186,12 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
   - Motion contact sheets in both styles. GIMP textures allowed.
   - Evidence: `studies/r1/s6`, `studies/r1/sheet6-s0|s1`.
   - **See `docs/HANDOFF.md` §0000 for the exact state and next steps.**
+- **Session 7 (graphics):**
+  - Material textures: 26 GIMP-made layers (19 from CC0 ambientCG scans, 7 from GIMP's own noise and strokes),
+    triplanar in world or object space, per style, embedded in the executables. A/B against the procedural look in
+    `studies/r1/s7/ab`.
+  - Running water with a flow field (rivers 1, 6–9, 15), the Lower Falls animated, the Yellowstone river channel
+    and shoreline rebuilt from photographs of the falls.
+  - Six water sheets fixed (their paint read y as z: plate 30's pond was snow).
+  - Evidence: `studies/r1/s7`, `studies/r1/sheet7-s0|s1`.
+  - **See `docs/HANDOFF.md` §00000 for the exact state and next steps.**

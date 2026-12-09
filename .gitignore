@@ -1,6 +1,10 @@
 # Build output
 /out/
 
+# Texture sources (downloaded CC0 scans, GIMP intermediates and previews): rebuilt by tools\fetch-textures.ps1
+# and tools\make-textures.ps1. Only the shipped textures\*.jpg are tracked.
+/textures/source/
+
 # Study images that show the original park photographs next to renders.
 # Those photographs are distributed with permission only inside the finished
 # Winter Postcards show (see the original's ASSET-NOTICES.md). Never commit them.
@@ -23,3 +27,5 @@
 # Session 6 on: the sheet pages and contact sheets are committed, their single cards and raw frames stay local.
 /studies/r1/sheet6-s*/[0-9]*.jpg
 /studies/r1/s6/motion/
+/studies/r1/sheet7-s*/[0-9]*.jpg
+/studies/r1/s7/ab/p*.jpg

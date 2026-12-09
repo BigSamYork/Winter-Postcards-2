@@ -15,6 +15,19 @@ static V3 normalXform(const M4& m, V3 n) {
     return normalize(a * n.x + b * n.y + c * n.z);
 }
 
+static uint8_t unorm8(float x) { return uint8_t(std::lround(sat(x) * 255.f)); }
+
+void setWaterFlow(Vertex& v, V2 vel, float foam, float depth) {
+    v.b[1] = 1;
+    v.w[0] = unorm8((128 + 16 * vel.x) / 255); v.w[1] = unorm8((128 + 16 * vel.y) / 255);
+    v.w[2] = unorm8(foam); v.w[3] = unorm8(depth / 4);
+}
+
+void setFallsCurtain(Vertex& v, float across, float drop, float aeration, float height) {
+    v.b[1] = 2; v.b[2] = uint8_t(std::lround(std::fmin(std::fmax(height, 0.f), 255.f)));
+    v.w[0] = unorm8(across * .5f + .5f); v.w[1] = unorm8(drop); v.w[2] = unorm8(aeration); v.w[3] = 0;
+}
+
 uint32_t MeshData::add(V3 p, V3 n, Paint paint, int bone) {
     Vertex x{};
     x.p[0] = p.x; x.p[1] = p.y; x.p[2] = p.z; x.n[0] = n.x; x.n[1] = n.y; x.n[2] = n.z;

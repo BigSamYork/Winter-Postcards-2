@@ -3,6 +3,7 @@
 // meshes, snowfall, particles, then post-processing into an LDR postcard.
 #include "gpu.hpp"
 #include "frame.hpp"
+#include "textures.hpp"
 
 namespace wp {
 
@@ -22,6 +23,8 @@ public:
     // GPU pass timings (ms) of the last render() when profiling is on (synchronous; for tools).
     bool profiling = false;
     std::vector<std::pair<const char*, double>> timings;
+    // Material textures (on unless WP_NO_TEXTURES is set: the procedural-only look, for A/B comparisons).
+    bool textures = true;
 
 private:
     int W = 0, H = 0, samples = 4;
@@ -34,7 +37,8 @@ private:
     ComPtr<ID3D11InputLayout> meshLayout, partLayout;
     ComPtr<ID3D11Buffer> sceneCB, postCB, instanceVB, partVB, boneBuf;
     ComPtr<ID3D11ShaderResourceView> boneSRV;
-    ComPtr<ID3D11SamplerState> cmpSampler, linSampler;
+    ComPtr<ID3D11SamplerState> cmpSampler, linSampler, wrapSampler;
+    MaterialTextures matTex;
     ComPtr<ID3D11RasterizerState> rsSolid, rsShadow;
     ComPtr<ID3D11DepthStencilState> dsWrite, dsRead, dsOff, dsShadow;
     ComPtr<ID3D11BlendState> bsOpaque, bsPremul, bsAdd;

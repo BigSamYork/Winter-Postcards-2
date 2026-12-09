@@ -13,7 +13,10 @@ Version: see [VERSION](VERSION). Changes: [CHANGELOG.md](CHANGELOG.md). Reposito
 ## Build
 
 Requirements: Windows 10 or 11, the Visual Studio C++ build tools (MSVC x64) and a Windows 10/11 SDK. There are no
-other dependencies, assets or downloads. All geometry, materials, skies and motion are generated in code.
+other dependencies or downloads. Geometry, skies and motion are generated in code. The materials are shader code
+plus 26 tileable textures (`textures/*.jpg`, 5 MB) made in GIMP from public-domain (CC0) scans and GIMP's own noise
+and brushes. They are committed and embedded at build time, so GIMP is only needed to remake them
+(see [textures/SOURCES.md](textures/SOURCES.md)).
 
 ```
 build.cmd            (Release; or: build.cmd Debug)
@@ -27,8 +30,9 @@ Delete `out\obj` to force a full rebuild (about 2.5 minutes). It produces:
 | `out\WinterPostcards.exe` | The player (copy or rename it to `.scr` to use it as a screen saver) |
 | `out\wp-tool.exe` | Offline renders, benchmarks and the measured motion study |
 
-The shaders are embedded at build time. To edit them without rebuilding, set
-`WP_SHADER_DIR=C:\path\to\WinterPostcards\shaders` and the player loads them from disk.
+The shaders and textures are embedded at build time. To edit them without rebuilding, set
+`WP_SHADER_DIR=C:\path\to\WinterPostcards\shaders` (and `WP_TEXTURE_DIR=C:\path\to\WinterPostcards\textures`) and the
+player loads them from disk. `WP_NO_TEXTURES=1` renders the procedural-only materials, for comparisons.
 
 ## Running
 
@@ -88,6 +92,14 @@ The motion, timing and routes are identical in both, and only the rendering diff
 | `lineup`, `portrait`, `inventory` | Character sheets and the mesh inventory |
 
 `tools\devshot.ps1 -Plates a,b -Story n -Style s` builds and renders one shot per plate for set work.
+`tools\texture-ab.ps1` renders 14 cards in both styles with and without textures (`studies\r1\s7\ab`).
+
+### Textures
+
+| Script | What it does |
+|---|---|
+| `tools\fetch-textures.ps1` | Downloads the CC0 scans from ambientCG into `textures\source` (not tracked) |
+| `tools\make-textures.ps1 [-Only a,b] [-Jobs n] [-PackOnly]` | Runs `tools\gimp\make_textures.py` in GIMP 3's batch mode and writes `textures\*.jpg` |
 
 ## Source layout
 
@@ -100,6 +112,7 @@ src/world    the 30 sets (sets.cpp), props, the glacier fir and its decorations,
 src/show     the deck, route shuffle, journey clock, visits and calls
 src/app      the player and wp-tool
 shaders      HLSL (embedded into the executables)
+textures     material textures (embedded), SOURCES.md; tools\gimp holds the GIMP script that makes them
 docs         ARCHITECTURE.md, STYLES.md, HANDOFF.md (working notes), spec/ (the upstream motion, read from source)
 studies      rendered evidence and the motion study, per revision
 archive      earlier revisions' sources
@@ -111,4 +124,7 @@ How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 The choreography in `src/motion/upstream` is from Winter Postcards 1.4.5 by BigSamYork, MIT licence
 (`src/motion/upstream/LICENSE-upstream.txt`). The original's photographs, shaders and assets are not used. The
-sets were modelled by eye against the photographs, and every mesh, material and sky is generated in code.
+sets were modelled by eye against the photographs, and every mesh, material and sky is generated in code. The
+material textures were made in GIMP from scans released into the public domain (CC0 1.0) by
+[ambientCG](https://ambientcg.com) and from GIMP's own noise and brushes; see
+[textures/SOURCES.md](textures/SOURCES.md).

@@ -266,7 +266,7 @@ float rolling(float x, float z, uint32_t seed, float amp = .25f) {
     float nearK = smoothstep(4, 30, -z);
     return amp * fbm2(x * .06f, z * .06f, 4, seed) * nearK + std::max(0.f, -z - 120) * .02f * (1 + fbm2(x * .004f, z * .004f, 3, seed + 9));
 }
-Paint snowPaint(float, float, float, V3 n) { return n.y < .55f ? Paint{rgb(0x6a6662), M_ROCK} : Paint{SNOW, M_SNOW}; }
+Paint snowPaint(float, float, float, V3 n) { return n.y < .55f ? Paint{rgb(0x6a6662), M_CLIFF} : Paint{SNOW, M_SNOW}; }
 
 // Distance in xz to a polyline; side > 0 when the point lies to the left of the travel direction.
 float polyDist(const std::vector<V2>& pl, float x, float z, float* side = nullptr) {
@@ -364,9 +364,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             return std::sqrt(ox * ox + oz * oz) < corner && std::fabs(x) < halfW + 2;
         };
         k.terrain([](float x, float z) { return .02f * fbm2(x * .2f, z * .2f, 2, 13) * smoothstep(17, 20, -z); },
-                  [](float x, float, float z, V3) { return noise2(x * .3f, z * .3f, 14) > .2f ? Paint{SNOW * .85f, M_SNOW} : Paint{rgb(0x4a4448), M_STONE}; });
-        water.grid(-halfW - 2, back - .5f, halfW + 2, 4, 120, 70, [](float, float) { return .01f; }, [=](float x, float z, float, V3) {
-            return inRink(x, z) ? Paint{rgb(0xc4bcec), M_ICE} : Paint{rgb(0x4a4448), M_STONE};
+                  [](float x, float, float z, V3) { return noise2(x * .3f, z * .3f, 14) > .2f ? Paint{SNOW * .85f, M_SNOW} : Paint{rgb(0x4a4448), M_PAVING}; });
+        water.grid(-halfW - 2, back - .5f, halfW + 2, 4, 120, 70, [](float, float) { return .01f; }, [=](float x, float, float z, V3) {
+            return inRink(x, z) ? Paint{rgb(0xc4bcec), M_ICE} : Paint{rgb(0x4a4448), M_PAVING};
         });
         // Boards: white panels on blue posts with a top rail, along the back and round the corners.
         {
@@ -442,7 +442,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             return h + (hy - .3f) * smoothstep(30, -hz - 8, -z);
         });
         k.terrain(H);
-        water.grid(-6, -11, 6, -4.4f, 60, 34, [](float, float) { return 0.f; }, [](float x, float z, float, V3) {
+        water.grid(-6, -11, 6, -4.4f, 60, 34, [](float, float) { return 0.f; }, [](float x, float, float z, V3) {
             float dx = (x + .1f) / 5.2f, dz = (z + 7.6f) / 2.6f;
             return dx * dx + dz * dz < 1 ? Paint{rgb(0xa8c0d0), M_ICE} : Paint{SNOW, M_SNOW};
         });
@@ -488,7 +488,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 float x = r.range(-40, 40), z = shore(x) + r.range(-.5f, 6.f);
                 k.add(rock(s, 2000u + uint32_t(n), V3{r.range(.5f, 1.6f), r.range(.35f, 1.f), r.range(.5f, 1.4f)}, .5f), M4::trs({x, .1f, z}, Q::ry(r.range(0, 6))));
             }
-            water.grid(-120, -400, 120, -6, 60, 80, [](float, float) { return 0.f; }, [](float x, float z, float, V3) {
+            water.grid(-120, -400, 120, -6, 60, 80, [](float, float) { return 0.f; }, [](float x, float, float z, V3) {
                 float n = fbm2(x * .05f, z * .05f, 3, 4);
                 return n > .25f ? Paint{SNOW * .97f, M_SNOW} : Paint{rgb(0x8eaec4), M_ICE};
             });
@@ -634,10 +634,10 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                       float cx = vanish.x * (z / streetZ), dx = std::fabs(x - cx);
                       if (asphalt && dx < 5.2f) {
                           float slush = smoothstep(4.2f, 5.2f, dx) + .35f * smoothstep(.2f, .6f, noise2(x * .8f, z * .3f, 12));
-                          return Paint{mix(rgb(0x2c2c32), rgb(0xb8bcc8), clamp(slush, 0, 1)), slush > .5f ? M_SNOW : M_STONE};
+                          return Paint{mix(rgb(0x2c2c32), rgb(0xb8bcc8), clamp(slush, 0, 1)), slush > .5f ? M_SNOW : M_PAVING};
                       }
                       if (dx < 6.5f) return Paint{rgb(0xc8ccd6), M_SNOW};
-                      return Paint{dx < 9.5f ? rgb(0x9a9aa2) : SNOW, dx < 9.5f ? M_STONE : M_SNOW};  // cleared sidewalk
+                      return Paint{dx < 9.5f ? rgb(0x9a9aa2) : SNOW, dx < 9.5f ? M_PAVING : M_SNOW};  // cleared sidewalk
                   });
         // Shops lining both sides of the avenue. The cross street (row 591) stays open where the walkers leave the
         // picture: a shop spanning it keeps only its parts outside a 4 m gap (all of this is beyond the frame edges,
@@ -690,7 +690,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 k.add(stringLights(s, {{cx - 8, 4.8f, z}, {cx + 8, 4.8f, z - 1}}, 46, 110u + uint32_t(n), &k.lights, .6f, true), M4{});
             }
             e.reflections = true; e.waterLevel = .0f;  // wet asphalt mirrors the lights (see the water sheet below)
-            water.grid(-13, -160, 9, 3, 44, 160, [](float, float) { return .005f; }, [vanish, streetZ](float x, float z, float, V3) {
+            water.grid(-13, -160, 9, 3, 44, 160, [](float, float) { return .005f; }, [vanish, streetZ](float x, float, float z, V3) {
                 float dx = std::fabs(x - vanish.x * (z / streetZ));
                 return dx < 4.3f ? Paint{rgb(0x1e1e24), M_ICE} : Paint{rgb(0xb8bcc8), M_SNOW};
             });
@@ -743,7 +743,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         }, [](float, float, float, V3) { return Paint{SNOW, M_SNOW}; });
         // Open water to the far shore (row ~318, 18.8 m), lighter toward the far side, then a hidden drop. It is
         // shaded as glossy ice: the drop hides the range from the mirror, so a true water mirror would go black.
-        water.grid(-60, -18.8f, 60, -7, 60, 36, [](float, float) { return -.4f; }, [](float x, float z, float, V3) {
+        water.grid(-60, -18.8f, 60, -7, 60, 36, [](float, float) { return -.4f; }, [](float x, float, float z, V3) {
             return Paint{mix(rgb(0x4a5a7c), rgb(0x7484a6), smoothstep(10, 18.8f, -z) * (.8f + .2f * noise2(x * .4f, z * 1.5f, 228))), M_ICE}; });
         e.reflections = true; e.waterLevel = -.4f;
         k.stat.grid(-60, -40, 60, -6, 60, 34, [](float, float z) { float d = -z; return -.6f - std::max(0.f, d - 18.9f) * 15; },
@@ -778,8 +778,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             float D = -z, m1 = mainAt(x, D), m2 = shoulderAt(x, D), D0 = 3100 + 260 * fbm2(x * .0009f, 3, 2, 223);
             float rel = (y - drop) / std::max(1.f, (m2 > m1 ? shoulderAt(x, 2450) : mainAt(x, D0)) - drop);
             float wob = .06f * noise2(x * .01f, D * .01f, 227);
-            if (m2 > m1) return rel > .72f + wob && n.y > .4f ? Paint{SNOW * .62f, M_SNOW} : Paint{rgb(0x222a36), M_ROCK};
-            if (rel > .3f + wob) return n.y < .32f ? Paint{rgb(0x5a6070), M_ROCK} : Paint{SNOW * .95f, M_SNOW};
+            if (m2 > m1) return rel > .72f + wob && n.y > .4f ? Paint{SNOW * .62f, M_SNOW} : Paint{rgb(0x222a36), M_CLIFF};
+            if (rel > .3f + wob) return n.y < .32f ? Paint{rgb(0x5a6070), M_CLIFF} : Paint{SNOW * .95f, M_SNOW};
             return Paint{rgb(0x222a36), M_ROCK};
         });        {   // A few village lights along the far shore on the left.
             MeshData town; Rng r(225);
@@ -910,7 +910,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         e.sky.zenith = {.004f, .012f, .06f}; e.sky.horizon = {.02f, .05f, .16f}; e.sky.groundHaze = {.02f, .04f, .12f}; e.sky.stars = .15f;
         const float street = -4.5f;
         k.terrain([street](float x, float z) { return street + .03f * fbm2(x * .3f, z * .3f, 3, 21); },
-                  [](float x, float, float z, V3) { return noise2(x * .4f, z * .4f, 22) > .45f ? Paint{SNOW * .75f, M_SNOW} : Paint{rgb(0x2a2a30), M_STONE}; });
+                  [](float x, float, float z, V3) { return noise2(x * .4f, z * .4f, 22) > .45f ? Paint{SNOW * .75f, M_SNOW} : Paint{rgb(0x2a2a30), M_PAVING}; });
         const V3 C{-.08f, 0, -8}, u{.6f, 0, -.8f}, nrm{.8f, 0, .6f};
         const float yaw = std::atan2(nrm.x, nrm.z);
         auto place = [&](BuildingOpts& o, V3 frontLeft) {
@@ -985,6 +985,36 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             float rim = side > 0 ? 44.f : mix(18.f, 34.f, smoothstep(120, 420, d));
             return rim + 12 * fbm2(x * .006f, d * .006f, 3, 111) + std::max(0.f, d - 1100) * .14f * (.75f + .5f * fbm2(x * .0012f, d * .0012f, 2, 112));
         };
+        // The river channel, rebuilt from photographs of the Lower Falls (Artist, Lookout and Red Rock Points, the
+        // brink, winter mist). The water surface is drawn on its own, stepping down the river, so the shoreline is
+        // where it cuts the banks. Each bank wanders, is pinched by talus fans at the gully mouths (where the
+        // rapids are) and opened by gravel bars; the bed shelves away under the water; scree aprons rise from the
+        // waterline to the feet of the cliffs.
+        const float lipD = 761.5f;   // the brink of the falls
+        auto waterAt = [lipD](float d) {
+            return d < lipD ? -126.5f + 9 * smoothstep(250, 740, d) : -21.5f + 12 * smoothstep(770, 1800, d);
+        };
+        struct Fan { float d, side, reach, len; };
+        std::vector<Fan> fans;
+        { Rng fr(131); for (int q = 0; q < 18; q++) fans.push_back({fr.range(255, 705), (q & 1) ? 1.f : -1.f, fr.range(.2f, .55f), fr.range(14, 36)}); }
+        auto shore = [=](float d, float side) {   // the water's half-width on one side of the centreline
+            float hw = halfW(d), w = hw * (1 + .2f * noise1(d * .021f + side * 13, 131) + .08f * noise1(d * .09f + side * 5, 132));
+            for (auto& f : fans) if (f.side == side) { float t = (d - f.d) / f.len; w -= hw * f.reach * std::exp(-t * t * 2.5f); }
+            return std::max(w, hw * .35f);
+        };
+        // Steep scree, or a low gravel bar.
+        auto bankSlope = [](float d, float side) { return mix(.24f, .85f, smoothstep(-.3f, .35f, noise1(d * .018f + side * 7, 133))); };
+        auto channel = [=](float x, float d) {   // the bed under the water, the scree above it
+            float c = cx(d), side = x < c ? -1.f : 1.f, u = std::fabs(x - c), sw = shore(d, side), wl = waterAt(d);
+            if (u < sw) {
+                float t = u / sw, D = 2.f + 1.4f * (.5f + .5f * noise1(d * .03f, 134));
+                return wl - .15f - D * (1 - t * t) + .35f * noise2(x * .4f, d * .4f, 135) * t;   // rocks break the surface at the edge
+            }
+            float e = u - sw;
+            return wl - .15f + bankSlope(d, side) * e + .3f * noise2(x * .6f, d * .6f, 136) * smoothstep(0, 2, e)
+                   + 1.4f * fbm2(x * .07f, d * .07f, 3, 137) * smoothstep(0, 12, e);
+        };
+        auto smaxf = [](float a, float b, float k) { float h = clamp(.5f + .5f * (a - b) / k, 0.f, 1.f); return mix(b, a, h) + k * h * (1 - h); };
         auto H = [=](float x, float z) {
             float d = std::max(-z, 0.f), c = cx(d), side = x < c ? -1.f : 1.f, u = std::fabs(x - c);
             float w0 = halfW(d), top = plateau(x, d, side);
@@ -1000,8 +1030,10 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             // As the photograph the left wall is steep and spired; the right one is gentler (snowy slopes above
             // the cliffs) until it closes in round the falls.
             float steep = (side > 0 ? mix(.95f, 1.6f, smoothstep(450, 680, d)) : 1.45f) + .35f * fbm2(d * .008f, u * .012f + side * 5, 2, 115);
-            float y = fl + steep * std::max(0.f, u + ribs - w0 - 4);
-            y = fl + mix(y - fl, terrace(y - fl, 9 + d * .012f), .3f);   // ledges that hold snow
+            // The cliff line meets the channel's scree apron in a rounded foot (smooth maximum).
+            float wall = fl + steep * (u + ribs - w0 - 4);
+            float y = d < 1900 ? smaxf(wall, mix(channel(x, d), fl, smoothstep(1700, 1900, d)), 3) : std::max(wall, fl);
+            y = fl + mix(y - fl, terrace(y - fl, 9 + d * .012f), .3f * smoothstep(4, 14, y - fl));   // ledges that hold snow
             float k2 = 10, hm = clamp(.5f + .5f * (top - y) / k2, 0.f, 1.f); y = mix(top, y, hm) - k2 * hm * (1 - hm);  // soft rim
             // The spur under the lens: level snow out to an edge 5-8 m ahead, then a sheer drop into the gorge.
             float de = x < -2 ? 5.3f + (-2 - x) * 1.22f : 5.3f - (x + 2) * 2.f;
@@ -1009,32 +1041,123 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             return std::max(y, spur);
         };
         auto paint = [=](float x, float y, float z, V3 n) {
-            float d = std::max(-z, 0.f), c = cx(d), u = std::fabs(x - c), fl = floorAt(d);
+            float d = std::max(-z, 0.f), c = cx(d), u = std::fabs(x - c), fl = floorAt(d), side = x < c ? -1.f : 1.f;
             if (d < 30 && y > -3) return Paint{SNOW, M_SNOW};
-            if (u < halfW(d) + 1.5f && y < fl + .8f && d < 1900) {
-                bool foam = d > 715 && d < 762;   // the plunge pool
-                return foam ? Paint{rgb(0xcfe2dc), M_FALLS} : Paint{rgb(0x2f7864), M_WATER};
+            float wl = waterAt(d);
+            if (d > 200 && d < 1900 && u < 90 && y < wl + 3) {   // the river's edge
+                float g = .5f + .5f * noise2(x * .8f, d * .8f, 144);
+                if (y < wl - .1f) return Paint{mix(rgb(0x3c3e36), rgb(0x5c5c50), g), M_RIVERBED};               // the bed
+                float wet = smoothstep(wl + .7f + .6f * g, wl, y);                                               // spray-wet stones
+                if (wet > .35f) return Paint{mix(rgb(0x5a564c), rgb(0x2e2c27), wet), M_RIVERBED};
+                return Paint{mix(rgb(0x9a9284), rgb(0xc2b8a4), g), M_TUFF};                                     // gravel and scree
             }
-            float top = plateau(x, d, x < c ? -1.f : 1.f);
+            float top = plateau(x, d, side);
             if (d > 1300 || y > top - 5 || (n.y > .8f && y > fl + 50)) return d > 120 ? Paint{rgb(0x16301f), M_FORESTFAR} : Paint{SNOW * .97f, M_SNOW};
             float a = .5f + .5f * noise2(x * .012f + d * .004f, y * .025f, 141), b = .5f + .5f * noise2(x * .03f, y * .06f + d * .01f, 142);
             V3 col = mix(mix(rgb(0xb89a68), rgb(0xd6ccb4), a * a), rgb(0x8e6a4a), b * b * .85f);
             col = mix(col, rgb(0x8a8478), smoothstep(.55f, .85f, noise2(x * .02f + 7, y * .04f, 143)) * .5f);  // grey patches
-            col = mix(col, rgb(0x6e6658), smoothstep(fl + 35, fl + 4, y) * .6f);     // darker, wetter rock low down
-            if (d > 720) col = mix(col, rgb(0x4e554a), .7f * smoothstep(720, 750, d));   // the shaded headwall round the falls
+            // Low down: pale scree aprons, darker wet rock on the steep faces.
+            col = mix(col, n.y > .6f ? rgb(0xbcae96) : rgb(0x6e6658), smoothstep(fl + 35, fl + 4, y) * .6f);
+            // Round the falls (as the photographs) the west wall is dark grey-brown rhyolite, the east wall pale yellow.
+            float nearFalls = smoothstep(560, 700, d) * (1 - smoothstep(820, 900, d));
+            col = mix(col, side < 0 ? rgb(0x5a4e44) : rgb(0xd6c08a), nearFalls * (side < 0 ? .55f : .4f));
+            if (d > 720 && u < 30) col = mix(col, rgb(0x4e554a), .7f * smoothstep(720, 750, d));   // the wet, shaded headwall behind the falls
             return Paint{col, M_TUFF};
         };
+        // The coarse grids sink under the channel corridor, which is built again below at fine resolution.
+        auto sink = [=](float x, float z) {
+            float d = -z, u = std::fabs(x - cx(d));
+            return 60 * smoothstep(240, 252, d) * (1 - smoothstep(1088, 1100, d)) * smoothstep(58, 52, u);
+        };
+        auto Hc = [=](float x, float z) { return H(x, z) - sink(x, z); };
         k.stat.grid(-40, -16, 12, 1, 130, 43, H, paint);
-        k.stat.grid(-220, -320, 220, -14, 352, 204, H, paint);
-        k.stat.grid(-620, -900, 620, -318, 496, 291, H, paint);
-        k.stat.grid(-1400, -2000, 1400, -898, 350, 220, H, paint);
+        k.stat.grid(-220, -320, 220, -14, 352, 204, Hc, paint);
+        k.stat.grid(-620, -900, 620, -318, 496, 291, Hc, paint);
+        k.stat.grid(-1400, -2000, 1400, -898, 350, 220, Hc, paint);
         k.stat.grid(-9000, -9000, 9000, -1996, 300, 140, H, paint);
+        {   // The channel corridor: 0.75 m across, 1 m along, following the river from 238 m to 1102 m.
+            MeshData ch; const float d0 = 238, du = .75f; const int nu = 160, nd = 864;
+            for (int j = 0; j <= nd; j++) {
+                float d = d0 + j, c = cx(d);
+                for (int q = 0; q <= nu; q++) { float x = c - 60 + q * du; ch.add({x, H(x, -d), -d}, {0, 1, 0}, Paint{}); }
+            }
+            auto P3 = [&](int j, int q) { j = std::clamp(j, 0, nd); q = std::clamp(q, 0, nu); auto& v = ch.v[size_t(j * (nu + 1) + q)]; return V3{v.p[0], v.p[1], v.p[2]}; };
+            for (int j = 0; j <= nd; j++) for (int q = 0; q <= nu; q++) {
+                V3 n = normalize(cross(P3(j - 1, q) - P3(j + 1, q), P3(j, q + 1) - P3(j, q - 1)));
+                if (n.y < 0) n = -n;
+                auto& v = ch.v[size_t(j * (nu + 1) + q)];
+                Paint p = paint(v.p[0], v.p[1], v.p[2], n);
+                v.n[0] = n.x; v.n[1] = n.y; v.n[2] = n.z;
+                v.c[0] = toSrgb8(p.color.x); v.c[1] = toSrgb8(p.color.y); v.c[2] = toSrgb8(p.color.z); v.c[3] = p.mat;
+            }
+            for (int j = 0; j < nd; j++) for (int q = 0; q < nu; q++) { uint32_t a = uint32_t(j * (nu + 1) + q), b = a + nu + 1; ch.quad(a, b, b + 1, a + 1); }
+            k.stat.append(ch, M4{});
+        }
+        {   // The river's surface in two reaches, below the falls and above the brink, reaching 7 m under each bank.
+            // Its flow (setWaterFlow): downstream along the traced centreline, fastest mid-channel and where the fans
+            // pinch it (the rapids, with their whitewater); white below the falls and pushed out from the foot of the
+            // curtain across the plunge pool; a white line along the shore; above the brink the river quickens
+            // into the smooth green tongue that pours over the lip.
+            const V2 foot{cx(756), -756.f};
+            for (int reach = 0; reach < 2; reach++) {
+                const float a = reach ? lipD : 240.f, b = reach ? 1100.f : lipD;
+                const int nd = int(b - a), nu = 28;
+                const uint32_t base = uint32_t(water.v.size());
+                for (int j = 0; j <= nd; j++) {
+                    float d = mix(a, b, j / float(nd)), c = cx(d), wl = waterAt(reach ? std::max(d, lipD + .01f) : std::min(d, lipD - .01f));
+                    float swL = shore(d, -1), swR = shore(d, 1);
+                    float tx = (cx(d - 2) - cx(d + 2)) / 4, tl = std::sqrt(tx * tx + 1);
+                    V2 dir{tx / tl, 1 / tl};
+                    float pinch = clamp(2 * halfW(d) / std::max(swL + swR, 1.f), .8f, 1.9f);
+                    for (int q = 0; q <= nu; q++) {
+                        float s2 = q / float(nu) * 2 - 1, sw = s2 < 0 ? swL : swR, x = c + s2 * (sw + 7), z = -d;
+                        float af = std::min(std::fabs(x - c) / std::max(sw, 1.f), 1.f);
+                        float speed = (reach ? mix(2.2f, 5.5f, smoothstep(lipD + 70, lipD, d)) : 2.6f * pinch) * (1 - .75f * af * af)
+                                      * (.85f + .3f * (.5f + .5f * noise2(x * .05f, d * .05f, 256)));
+                        V2 vel{dir.x * speed, dir.y * speed};
+                        // Rapids: large reaches of rough water, inside them streaks along the current and standing
+                        // waves across it.
+                        float riffle = smoothstep(.35f, .8f, .5f + .5f * noise2(x * .09f, d * .035f, 257));
+                        float streak = .5f + .5f * noise2((x - c) * .3f, d * .03f, 258), waves = .5f + .5f * noise2((x - c) * .07f, d * .25f, 259);
+                        float rough = smoothstep(.35f, .75f, .6f * streak + .4f * waves);
+                        float foam = .1f + .7f * riffle * rough * (.5f + .5f * smoothstep(1.05f, 1.45f, pinch)) + .6f * rough * smoothstep(1.1f, 1.55f, pinch)
+                                     + .55f * smoothstep(.78f, 1.f, af);
+                        if (!reach) {
+                            foam += .95f * std::exp(-(lipD - d) / 90.f);
+                            V2 r{x - foot.x, z - foot.y}; float rl = std::max(std::sqrt(r.x * r.x + r.y * r.y), 1.f), pool = smoothstep(60, 15, rl);
+                            vel = V2{mix(vel.x, r.x / rl * 4.5f, pool), mix(vel.y, r.y / rl * 4.5f, pool)};
+                            foam = std::max(foam, pool);
+                        } else foam *= .1f + .6f * smoothstep(lipD + 4, lipD + 30, d);   // the tongue above the brink runs glassy
+                        uint32_t vi = water.add({x, wl, z}, {0, 1, 0}, Paint{rgb(0x34544a), M_WATER});
+                        setWaterFlow(water.v[vi], vel, std::min(foam, 1.f), std::max(0.f, wl - H(x, z)));
+                    }
+                }
+                for (int j = 0; j < nd; j++) for (int q = 0; q < nu; q++) {
+                    uint32_t i0 = base + uint32_t(j * (nu + 1) + q), i1 = i0 + nu + 1; water.quad(i0, i1, i1 + 1, i0 + 1);
+                }
+            }
+        }
         // The Lower Falls: a curtain from the lip to the plunge pool, with spray rising out of the gorge.
         {
             V3 base{cx(764), floorAt(700) - .5f, -764};
-            k.add(plungeFalls(s, 101, 30, 44, floorAt(800) + .5f - base.y), M4::translate(base));
+            k.add(plungeFalls(s, 101, 30, 44, floorAt(800) + .5f - base.y, rgb(0x2e302a)), M4::translate(base));
             out->mist.push_back({cx(752), floorAt(740) + 4, -752});
             out->mistScale = 9;
+        }
+        {   // Spruce on the talus down to the water, mostly on the east bank (as the photographs).
+            Rng r(7);
+            const GpuMesh* sp[3][3]; for (int v = 0; v < 3; v++) for (int dl = 0; dl < 3; dl++) sp[v][dl] = k.spruceMesh(v, 0, .3f, dl);
+            for (int n = 0, tries = 0; n < 500 && tries < 20000; tries++) {
+                float d = r.range(250, 715), side = r.uni() < .75f ? 1.f : -1.f, x = cx(d) + side * (shore(d, side) + r.range(3, 45));
+                float y = H(x, -d), wl = waterAt(d);
+                float gx = H(x + 1.5f, -d) - H(x - 1.5f, -d), gz = H(x, -d - 1.5f) - H(x, -d + 1.5f);
+                if (std::sqrt(gx * gx + gz * gz) / 3 > .95f || y < wl + 1.5f || y > wl + 70) continue;
+                float sc = r.range(.7f, 1.4f);
+                SetInst i; i.mesh = sp[r.below(3)][k.lod({x, y, -d}, sc * 10)];
+                i.m = M4::trs({x, y - .3f, -d}, Q::ry(r.range(0, TAU)), {sc, sc * r.range(.9f, 1.2f), sc});
+                i.var = r.uni(); i.tint = V3{.58f, .68f, .62f} * r.range(.8f, 1.05f); k.inst.push_back(i);
+                n++;
+            }
         }
         // Dark spruce forest on both rims, thinning down the upper slopes.
         {
@@ -1125,10 +1248,10 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             float rel = y - floorY;
             if (!overlook && d < 120 && rel < 2.5f) {
                 float dr = polyDist(c.river, x, z);
-                if (dr < c.half + .2f && y < -.25f) return Paint{rgb(0x3a3a36), M_ROCK};                   // river bed
+                if (dr < c.half + .2f && y < -.25f) return Paint{rgb(0x3a3a36), M_RIVERBED};               // river bed
                 float g = noise2(x * 1.7f, z * 1.7f, 66);
                 if (rel > .45f && g > .35f && n.y > .8f) return Paint{SNOW * .92f, M_SNOW};                // snow patches on the far bank
-                return Paint{mix(rgb(0x7a5a46), rgb(0x9a7458), .5f + .5f * g), M_STONE};                  // red-tan sand
+                return Paint{mix(rgb(0x7a5a46), rgb(0x9a7458), .5f + .5f * g), M_SAND};                   // red-tan sand
             }
             if (n.y < .6f) {  // sandstone face: grey-brown and rust strata as the photographs, the high walls capped with pale Navajo sandstone
                 V3 red = mix(rgb(0x6a4638), rgb(0x8e6450), .5f + .5f * noise2(x * .01f, z * .01f, 69));
@@ -1148,9 +1271,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             e.sunDir = normalize({.35f, .6f, .72f});
         }
         if (!overlook) {
-            water.grid(-46, -72, 46, 4, 92, 76, [](float, float) { return -.32f; }, [c](float x, float z, float, V3) {
-                return polyDist(c.river, x, z) < c.half + .9f ? Paint{rgb(0x6a8a92), M_WATER} : Paint{rgb(0x3a3a36), M_ROCK}; });
-            e.reflections = true; e.waterLevel = -.32f; e.waterGlow = .5f;
+            water.grid(-46, -72, 46, 4, 92, 76, [](float, float) { return -.32f; }, [](float, float, float, V3) {
+                return Paint{rgb(0x6a8a92), M_WATER}; });   // the sloping banks cut the shoreline
+            e.reflections = true; e.waterLevel = -.32f; e.waterGlow = .25f;
         }
         // The grand tree (and presents) on the sand.
         V3 tb = k.G(c.tx, c.ty); if (overlook) tb.y = -.6f;
@@ -1181,6 +1304,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 n++;
             }
             // Boulders in the river and on the banks (snow capped on the far side).
+            struct Stone { float x, z, r; }; std::vector<Stone> stones;
             for (int n = 0; n < 26; n++) {
                 float u = r.uni(); size_t seg = size_t(r.below(int(c.river.size()) - 1));
                 V2 a = c.river[seg], b = c.river[seg + 1];
@@ -1193,6 +1317,41 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 p.y = std::max(H(p.x, p.z), -.4f);
                 float sz = r.range(.25f, .7f);
                 k.add(rock(s, 5200u + uint32_t(n), {sz * 1.3f, sz * .7f, sz}, farBank ? .85f : 0, M_ROCK, rgb(0x4a4440)), M4::trs(p, Q::ry(r.range(0, 6))));
+                if (dr < c.half + .3f) stones.push_back({p.x, p.z, sz * 1.15f});
+            }
+            // The river's flow, written into the water sheet (setWaterFlow): it runs toward the lens down the
+            // polyline, fastest mid-channel, with slow eddies, parting round each stone (potential flow round a
+            // cylinder) and trailing a foam wake behind it; the depth is the water over the bed.
+            for (auto& v : water.v) {
+                if (v.c[3] != M_WATER) continue;
+                float x = v.p[0], z = v.p[2];
+                float best = 1e9f; V2 tan{0, 1};
+                for (size_t q = 0; q + 1 < c.river.size(); q++) {
+                    V2 a = c.river[q], b = c.river[q + 1];
+                    float dx = b.x - a.x, dz = b.y - a.y, L2 = dx * dx + dz * dz;
+                    float t = clamp(((x - a.x) * dx + (z - a.y) * dz) / std::max(L2, 1e-4f), 0.f, 1.f);
+                    float ex = a.x + dx * t - x, ez = a.y + dz * t - z, d2 = ex * ex + ez * ez;
+                    if (d2 < best) { best = d2; float L = std::sqrt(L2); tan = {-dx / L, -dz / L}; }
+                }
+                float dr = std::sqrt(best), across = clamp(1 - (dr / c.half) * (dr / c.half), .12f, 1.f);
+                float swirl = .45f * noise2(x * .25f, z * .25f, 251);
+                V2 dir{tan.x * std::cos(swirl) - tan.y * std::sin(swirl), tan.x * std::sin(swirl) + tan.y * std::cos(swirl)};
+                float speed = 1.35f * across * (.8f + .4f * (.5f + .5f * noise2(x * .1f, z * .1f, 252)));
+                V2 U{dir.x * speed, dir.y * speed}, vel = U;
+                float foam = .12f * (.5f + .5f * noise2(x * .6f, z * .6f, 253));
+                for (auto& st : stones) {
+                    float rx = x - st.x, rz = z - st.z, r2 = std::max(rx * rx + rz * rz, st.r * st.r), rl = std::sqrt(r2);
+                    if (rl > st.r * 6) continue;
+                    float hx = rx / rl, hz = rz / rl, ud = U.x * hx + U.y * hz, k2 = st.r * st.r / r2;
+                    vel.x -= k2 * (2 * ud * hx - U.x); vel.y -= k2 * (2 * ud * hz - U.y);
+                    float along = (rx * U.x + rz * U.y) / std::max(speed, .05f), lat = std::fabs(rx * U.y - rz * U.x) / std::max(speed, .05f);
+                    // The pillow piles up on the upstream face; the wake trails downstream.
+                    foam += .9f * smoothstep(st.r * 1.6f, st.r, rl) * clamp(.35f - along / st.r, .15f, 1.f);
+                    if (along > 0) foam += .8f * std::exp(-along / 2.2f) * std::exp(-lat * lat / (st.r * st.r * 1.4f));
+                }
+                float depth = std::max(0.f, -.32f - H(x, z));
+                setWaterFlow(v, vel, std::min(foam, 1.f), depth);
+                Paint deep{rgb(0x284842), M_WATER}; v.c[0] = toSrgb8(deep.color.x); v.c[1] = toSrgb8(deep.color.y); v.c[2] = toSrgb8(deep.color.z);
             }
             // Sandstone boulders at the near water's edge.
             for (int n = 0; n < 3; n++) {
@@ -1350,7 +1509,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                     d += 2.5f * smoothstep(sea + 9, sea, y) - .5f * smoothstep(top - 1.2f, top + .3f, y);
                     V3 p{Pt[i].x + Ns[i].x * d, y, Pt[i].y + Ns[i].y * d};
                     V3 col = mix(rgb(0x372a22), rgb(0x5a4838), .5f + .5f * noise2(s2 * .2f, y * .1f, 144));
-                    cliff.add(p, {Ns[i].x, 0, Ns[i].y}, P(col, M_ROCK));
+                    cliff.add(p, {Ns[i].x, 0, Ns[i].y}, P(col, M_CLIFF));
                 }
             }
             for (int j = 0; j < rows; j++) for (uint32_t i = 0; i + 1 < cols; i++) {
@@ -1377,7 +1536,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         }, [top](float x, float y, float z, V3) {
             // A rock rim along the edge: the triangles dropping behind the cliff face take their first vertex's paint.
             bool snow = y > top - .6f && polyDist(edge, x, z) > .8f;
-            return snow ? Paint{SNOW * .9f, M_SNOW} : Paint{mix(rgb(0x372a22), rgb(0x5a4838), .5f + .5f * noise2(x * .2f, z * .2f, 146)), M_ROCK};
+            return snow ? Paint{SNOW * .9f, M_SNOW} : Paint{mix(rgb(0x372a22), rgb(0x5a4838), .5f + .5f * noise2(x * .2f, z * .2f, 146)), M_CLIFF};
         });
         water.grid(-600, -152, 600, -5, 60, 40, [sea](float, float) { return sea; }, [](float, float, float, V3) { return Paint{rgb(0x0a1430), M_WATER}; });
         e.reflections = true; e.waterLevel = sea;
@@ -1524,7 +1683,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             if (-z < 40 && y > -2) return Paint{SNOW, M_SNOW};
             if (n.y < .62f) return Paint{mix(rgb(0x9a4a34), rgb(0xd09060), .5f + .5f * noise2(y * .02f, x * .001f, 165)), M_SANDSTONE};
             if (y > -1) return Paint{SNOW, M_SNOW};
-            return Paint{mix(rgb(0xa86a50), rgb(0xd8b8a8), .5f + .5f * noise2(x * .01f, z * .01f, 166)), M_ROCK};
+            return Paint{mix(rgb(0xa86a50), rgb(0xd8b8a8), .5f + .5f * noise2(x * .01f, z * .01f, 166)), M_CLIFF};
         };
         k.stat.grid(-70, -60, 70, 4, 140, 64, H, paint);
         k.stat.grid(-1600, -1600, 1600, -59, 320, 160, H, paint);
@@ -1550,7 +1709,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         e.sky.moon = 1; e.sky.moonDir = normalize(lens.at(720, 180, 1) - V3{0, lens.eye, 0}); e.sky.stars = .15f;
         e.fog = {{.38f, .28f, .3f}, .0025f, 0, 40}; e.climate = 0; e.exposure = 1.35f;
         k.terrain([](float x, float z) { return .1f * fbm2(x * .2f, z * .2f, 3, 18) + 3 * smoothstep(150, 400, -z) * (.5f + .5f * fbm2(x * .01f, z * .01f, 3, 181)); },
-                  [](float x, float, float z, V3) { return Paint{mix(rgb(0x7a6050), rgb(0x9a8068), .5f + .5f * noise2(x * .7f, z * .7f, 182)), M_STONE}; });
+                  [](float x, float, float z, V3) { return Paint{mix(rgb(0x7a6050), rgb(0x9a8068), .5f + .5f * noise2(x * .7f, z * .7f, 182)), M_SAND}; });
         Rng r(18);
         // Granite boulder piles in the middle distance, single boulders in the foreground.
         for (int pile = 0; pile < 14; pile++) {

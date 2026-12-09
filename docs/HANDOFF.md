@@ -1,8 +1,60 @@
-# HANDOFF: Winter Postcards 2 (session 6 → next session)
+# HANDOFF: Winter Postcards 2 (session 7 → next session)
 
 Read this first, then `PLAN.md`. Everything listed as done below was compiled, run and inspected.
 `README.md` (build, keys, tools) and `docs/ARCHITECTURE.md` (how a frame is made) are now the stable overview.
 This file holds the working state.
+
+## 00000. Session 7 summary (graphics: textures, water, the Yellowstone river)
+The user asked for this session to improve all the graphics, using GIMP liberally and public-domain textures; then
+for flowing, photorealistic river water and an animated waterfall; then for a photo-realistic shoreline at the
+Lower Falls, researched from photographs of it.
+- **Textures** (`textures/SOURCES.md`, ARCHITECTURE "Material textures"):
+  - 26 layers, 512², JPEG (5 MB), embedded as RCDATA 300+/400+. 19 from ambientCG CC0 scans, 7 made purely in
+    GIMP (needles, clay, cotton, rink scratches drawn as GIMP bezier strokes, water, falls).
+  - Pipeline: `tools\fetch-textures.ps1` (scans into `textures\source`, untracked), then `tools\make-textures.ps1`
+    (GIMP 3.2.8 batch `python-fu-eval` running `tools\gimp\make_textures.py`, 4 instances, ~20 min; `-Only`,
+    `-PackOnly`). Seamless via a 3×3 tiling for every local GIMP filter (GIMP 3 has no wrap edge mode).
+  - GIMP gotchas: the first batch start scans plug-ins for minutes; `-b ... --quit` exits cleanly where
+    `-b "Gimp.quit()"` hung; PowerShell 5 treats GIMP's stderr greeting as an error under `Stop`; Wikimedia rate
+    limits fast API calls.
+  - Shader: `triTex` / `texWorld` / `texDist` / `texObject` / `applyTex`. Object-space tiles are in metres
+    (`gObjScale` from the instance's x axis); this mattered for scaled unit meshes (spruces).
+  - Judgements from the A/B (`studies/r1/s7/ab`, `_a` procedural, `_b` textured): rock, cliffs, boulders, logs,
+    wood, bark, brick, asphalt, rink and felt are clearly better textured. Kept procedural or limited: Storybook
+    skin, fur; needles keep the procedural bump (dense dark needles) with the texture's brightness only; sand keeps
+    little normal relief (a low back-light turned the desert muddy).
+- **Water** (ARCHITECTURE "Water"): per-vertex flow data in the bone bytes of static water; flow-mapped ripples and
+  foam; stones part the current; refraction and absorption over the bed; the falls curtain (gravity-stretched
+  strands); spray. `centroid` water data and an Inf/NaN guard in `PS_Mesh` (a far edge-on water sliver extrapolated
+  its data and bloomed into a red glow at the brink).
+- **Plate 1 rebuilt round the river** from Wikimedia Commons photographs of the Lower Falls (kept in the session
+  folder only; most are CC BY-SA and must never be committed): `waterAt`, `shore`, `bankSlope`, `channel`, the
+  smooth-max wall foot, the 0.75 m channel corridor mesh (238–1102 m), two water reaches with their flow, talus
+  spruce. Evidence: `studies/r1/s7/water` (two moments 0.5 s apart; `falls_*` four moments of the curtain).
+- **Six water sheets fixed:** their paint lambdas took `(x, z, _, n)`, but `MeshData::grid` paints `(x, y, z, n)`.
+  The pond on plate 30 was snow; plate 20's ice striped; 11's wet strip, 22's lake gradient and 13's rink corners
+  were wrong.
+- **Checks at the end of the session:**
+  - Clean rebuild from scratch: 0 warnings (129 s). Player `/w /card 0 1`: starts and stays responsive with the
+    embedded textures (158 MB working set). Motion study (`studies/r1/motion-study.md`): every measured result
+    unchanged (only set build times differ).
+  - Both 41-card sheets: `studies/r1/sheet7-s0|s1/_page0..4.jpg`, inspected. A/B montages:
+    `studies/r1/s7/ab/_ab_s0|s1_1|2.jpg`. Water: `studies/r1/s7/water/_rivers.jpg`, `_shore.jpg`, `_falls.jpg`.
+  - **Performance is unresolved on this laptop:** it ran 40–50 % slower than in session 6 all afternoon, and
+    identical runs swung ±25 %. Interleaved medians on Deer/plate 4 (1920×900, 4× MSAA): session-6 build 40–68 ms,
+    this build without textures 38–53 ms, with textures 44–54 ms. Plate 1: 60 ms before, 73 ms untextured (the
+    0.28 M-triangle channel and water), 80 ms textured. Snow fades its textures by 90 m and needles fetch albedo
+    only, to hold the cost down. Re-bench on the desktop (RTX 2080); dynamic resolution covers the player.
+
+### Next session: start here
+1. **Look at the sheets** `studies/r1/sheet7-s0|s1/_page*.jpg` for anything the new materials broke on cards not in
+   the A/B list (30's pond is newly visible; check the skaters there).
+2. **Textures, still to do:** `roof` and `plaster` are loaded but unused (`M_ROOF` and painted walls could take
+   them); bark on Joshua trees and the elm; leather is only on `M_LEATHER` parts.
+3. **Water:** the Lower Falls curtain's sides are straight; the photographs show the curtain hugging dark rock and a
+   wider base with a cloud of spray hiding the pool. The lake and sea (kind 0) could take the ripple layer too.
+4. Still open: the Lantern-walk staging (§0000), depot decorations (Village 36–38), snow tracks, faces and hands,
+   plate 12's elm, 11/25's mountain slopes.
 
 ## 0000. Session 6 summary (GitHub, firs and staging, study cleanup, contact sheets)
 - **Git and GitHub** (the user asked to use their account):

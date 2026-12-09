@@ -74,8 +74,9 @@ MeshData nativityShelter(Style s, std::vector<LightOut>* lights = nullptr, const
 MeshData manger(Style s);
 MeshData horse(Style s);          // rigid parts mesh (body) — legs posed separately
 MeshData waterfallSheet(float w, float h);
-// Plunging falls: a curtain of M_FALLS water bowed toward the viewer (+z), lip at y = h, base at y = 0.
-MeshData plungeFalls(Style s, uint32_t seed, float wTop, float wBottom, float h);
+// Plunging falls: a curtain of M_FALLS water bowed toward the viewer (+z), lip at y = h, base at y = 0. Every
+// vertex carries its place on the curtain (setFallsCurtain); behind is the rock seen through the thin veil.
+MeshData plungeFalls(Style s, uint32_t seed, float wTop, float wBottom, float h, V3 behind = {.08f, .09f, .07f});
 
 // Utility: paints snow on upward-facing vertices (by normal and height noise).
 void snowify(MeshData& m, float amount, uint32_t seed, float minUp = .55f);

@@ -170,10 +170,12 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
         s.size = .25f + u * 1.1f; s.kind = 3; s.color = mini ? V3{.82f, .82f, .86f} : V3{.62f, .62f, .66f}; s.alpha = .28f * (1 - u) * smooth(u * 6);
         f.particles.push_back(s);
     }
-    for (auto& m : S.mist) for (int n = 0; n < 24; n++) {
-        float u = fract(tf * .15f + n / 24.f), k = S.mistScale;
-        Particle s; s.pos = m + V3{std::sin(n * 7.1f) * (1 + 3 * u), u * 5.f, std::cos(n * 3.3f) * (1 + 2 * u)} * k;
-        s.size = (1.f + 2.5f * u) * k; s.kind = 3; s.color = V3{.85f, .88f, .92f}; s.alpha = .2f * (1 - u); f.particles.push_back(s);
+    for (auto& m : S.mist) for (int n = 0; n < 48; n++) {
+        // Waterfall spray: billows rolling up out of the plunge pool and drifting downstream (+z) and across.
+        float u = fract(tf * .12f + n / 48.f), k = S.mistScale, a = n * 2.39996f;
+        Particle s; s.pos = m + V3{std::sin(a) * (1 + 2.5f * u) + u * 1.2f, u * (3.f + 2.f * std::sin(n * 1.7f)), std::cos(a) * (1 + 2 * u) + u * 3.5f} * k;
+        s.size = (1.f + 2.8f * u) * k; s.kind = 3; s.color = mini ? V3{.9f, .9f, .94f} : V3{.85f, .88f, .92f};
+        s.alpha = .2f * (1 - u) * smooth(u * 8); f.particles.push_back(s);
     }
 
     // Actors.

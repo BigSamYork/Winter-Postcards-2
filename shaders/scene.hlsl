@@ -17,7 +17,7 @@ cbuffer Scene : register(b0) {
     float4 lensP;       // focal, horizon, eye, reflectionsAvailable
     float4 lightPos[48];   // kMaxLights (src/render/frame.hpp)
     float4 lightCol[48];
-    float4 counts;      // numLights, numSnow, shadowsOn, _
+    float4 counts;      // numLights, numSnow, shadowsOn, material textures on
     float4 skyZenith;   // rgb, sunSize
     float4 skyHorizon;  // rgb, sunGlow
     float4 skyHaze;     // rgb, moon
@@ -31,8 +31,40 @@ cbuffer Scene : register(b0) {
 StructuredBuffer<float4> bones : register(t0);
 Texture2DArray<float> shadowMap : register(t1);
 Texture2D<float4> reflectionTex : register(t2);
+// Material textures (src/render/textures.hpp): albedo rgb; surface normal xy, roughness.
+Texture2DArray<float4> matAlb : register(t3);
+Texture2DArray<float4> matSurf : register(t4);
 SamplerComparisonState shadowCmp : register(s0);
 SamplerState linearClamp : register(s1);
+SamplerState wrapAniso : register(s2);
+
+// Texture layers: the order of kTextureLayers in src/render/textures.cpp.
+#define T_ROCK_STRATA 0
+#define T_ROCK_LEDGE 1
+#define T_ROCK_BOULDER 2
+#define T_BARK_SCALY 3
+#define T_BARK_FURROW 4
+#define T_WOOD 5
+#define T_WOOD_PAINT 6
+#define T_SNOW 7
+#define T_SNOW_DRIFT 8
+#define T_ICE 9
+#define T_ICE_RINK 10
+#define T_CLOTH 11
+#define T_FELT 12
+#define T_KNIT 13
+#define T_LEATHER 14
+#define T_BRICK 15
+#define T_ROOF 16
+#define T_PLASTER 17
+#define T_ASPHALT 18
+#define T_SAND 19
+#define T_DUNE 20
+#define T_NEEDLES 21
+#define T_CLAY 22
+#define T_COTTON 23
+#define T_WATER 24
+#define T_FALLS 25
 
 static const float PI = 3.14159265;
 #define STYLE (sunDir.w)
@@ -80,32 +112,40 @@ struct PSIn {
     float3 wpos : WPOS;
     float3 nrm : NORMAL;
     float3 opos : OPOS;       // object/bind-space position for procedural detail
+    float3 ax : AXX;          // world direction of the object's +x and +y axes (object-space textures)
+    float3 ay : AXY;
     float4 col : COLOR;       // linear albedo, alpha
+    // Water data (src/render/mesh.hpp setWaterFlow / setFallsCurtain); rigid meshes only. Centroid: far water is
+    // seen nearly edge-on, and a pixel centre outside such a sliver would extrapolate the data wildly.
+    centroid float4 flow : FLOW;
+    centroid float2 wkind : WKIND;  // water kind (0 still, 1 flowing, 2 falling curtain), curtain height (m)
     nointerpolation float4 mat : MAT; // material, emissive, variation, _
     float clip : SV_ClipDistance0;
 };
 
 float3x4 boneAt(uint i) { return float3x4(bones[i * 3], bones[i * 3 + 1], bones[i * 3 + 2]); }
 
-void transformVertex(VSIn v, out float3 wp, out float3 wn) {
-    float3 p = v.pos, n = v.nrm;
+void transformVertex(VSIn v, out float3 wp, out float3 wn, out float3 ax, out float3 ay) {
+    float3 p = v.pos, n = v.nrm, tx = float3(1, 0, 0), ty = float3(0, 1, 0);
     if (v.mat.y >= 0) {
-        uint o = (uint)v.mat.y; float3 sp = 0, sn = 0;
+        uint o = (uint)v.mat.y; float3 sp = 0, sn = 0, sx = 0, sy = 0;
         [unroll] for (int k = 0; k < 4; k++) {
             float w = v.bw[k]; if (w <= 0) continue;
             float3x4 m = boneAt(o + v.bi[k]);
             sp += w * mul(m, float4(p, 1)); sn += w * mul((float3x3)m, n);
+            sx += w * mul((float3x3)m, tx); sy += w * mul((float3x3)m, ty);
         }
-        p = sp; n = sn;
+        p = sp; n = sn; tx = sx; ty = sy;
     }
     float3x4 w = float3x4(v.r0, v.r1, v.r2);
     wp = mul(w, float4(p, 1));
     float3 c0 = float3(w._11, w._21, w._31), c1 = float3(w._12, w._22, w._32), c2 = float3(w._13, w._23, w._33);
     wn = normalize(cross(c1, c2) * n.x + cross(c2, c0) * n.y + cross(c0, c1) * n.z);
+    ax = mul((float3x3)w, tx); ay = mul((float3x3)w, ty);
 }
 
 PSIn VS_Mesh(VSIn v) {
-    PSIn o; float3 wp, wn; transformVertex(v, wp, wn);
+    PSIn o; float3 wp, wn; transformVertex(v, wp, wn, o.ax, o.ay);
     // Stop-motion "boil": tiny per-step jitter of whole objects (miniature style only).
     if (STYLE > .5 && v.mat.w > 0) {
         float s = floor(skyAmb.w * 12 + .5);
@@ -117,12 +157,15 @@ PSIn VS_Mesh(VSIn v) {
     float m = round(v.col.a * 255); if (m == 0) m = v.mat.x;
     o.col = float4(srgbToLinear(v.col.rgb) * v.tint.rgb, v.tint.a);
     o.mat = float4(m, v.mat.z, v.mat.w, 0);
+    bool rigid = v.mat.y < 0;
+    o.flow = rigid ? v.bw : 0;
+    o.wkind = rigid ? float2(v.bi.y, v.bi.z) : 0;
     o.clip = fogParams.w > .5 ? wp.y - fogParams.z + 0.01 : 1;
     return o;
 }
 
 float4 VS_Shadow(VSIn v, uint inst : SV_InstanceID) : SV_Position {
-    float3 wp, wn; transformVertex(v, wp, wn);
+    float3 wp, wn, ax, ay; transformVertex(v, wp, wn, ax, ay);
     return mul(viewProj, float4(wp, 1)); // viewProj holds the light matrix during the shadow pass
 }
 
@@ -153,7 +196,7 @@ float shadowAt(float3 wp, float3 n) {
 
 float D_GGX(float nh, float a) { float a2 = a * a; float d = nh * nh * (a2 - 1) + 1; return a2 / (PI * d * d); }
 
-struct Surf { float3 albedo; float3 n; float rough; float spec; float wrap; float sheen; float sss; float3 sssColor; float3 emit; float rim; float glint; float ao; };
+struct Surf { float3 albedo; float3 n; float rough; float spec; float wrap; float sheen; float sss; float3 sssColor; float3 emit; float rim; float glint; float ao; float foam; float specMax; };
 
 float3 fogApply(float3 col, float3 wp) {
     float3 d = wp - camPos.xyz; float dist = length(d);
@@ -170,7 +213,7 @@ float3 lightSurface(Surf s, float3 wp, float3 V, float sh) {
     float3 H = normalize(L + V); float nh = saturate(dot(N, H));
     float a = max(s.rough * s.rough, 0.002);
     float F = s.spec + (1 - s.spec) * pow(1 - saturate(dot(H, V)), 5);
-    float specTerm = D_GGX(nh, a) * F * 0.25 / max(nv * saturate(nl) + 0.15, 0.15) * saturate(nl);
+    float specTerm = min(D_GGX(nh, a) * F * 0.25 / max(nv * saturate(nl) + 0.15, 0.15) * saturate(nl), s.specMax);
     float3 sun = sunColor.rgb * (1 - sunColor.w * 0.08 * sin(TIME * 23.0));
     col += s.albedo * sun * diff * sh / PI * PI * 0.32;
     col += sun * specTerm * sh * 0.32;
@@ -223,6 +266,126 @@ float3 bumpNormal(float3 n, float3 p, float freq, float amp) {
 
 float3 triPattern(float3 p, float3 n) { return abs(n); }
 
+// ------------------------------------------------------------------ material textures
+// Triplanar mapping of the texture arrays. Each projection's tangent frame is a pair of fixed axes (u along T,
+// the image's up along B), so the normal map's xy map straight onto them; the geometric normal is blended in
+// with the whiteout blend. Gradients are taken once, outside all flow control (static globals), and every
+// fetch is a SampleGrad, so projections and materials can be skipped by branches.
+#define TEX_ON (counts.w > .5 && !REFLECT_PASS)
+struct Tex { float3 alb; float3 n; float rough; };
+static float3 gWdx, gWdy, gOdx, gOdy;   // screen gradients of world and object position (object: in metres)
+static float3x3 gObj;                  // rows: the object's x, y, z axes in world space
+static float gObjScale;                // metres per object unit (instances are often scaled unit meshes)
+
+float3 unpackN(float2 xy) { float2 t = xy * 2 - 1; return float3(t, sqrt(saturate(1 - dot(t, t)))); }
+// The layer's average colour (its last mip): textures modulate the set's paint around it.
+float3 texMean(float layer) { return matAlb.SampleLevel(wrapAniso, float3(.5, .5, layer), 12).rgb; }
+
+// p: position in tiles; N: unit normal in the same space; dx, dy: gradients of p. nrm: also fetch the surface
+// layer (normal, roughness); without it t.n = N and t.rough = .8.
+Tex triTexN(float layer, float3 p, float3 N, float3 dx, float3 dy, float sharp, bool nrm) {
+    float3 w = pow(abs(N), sharp); w /= dot(w, 1);
+    float4 A = 0, S = 0; float3 nn = 0;
+    [branch] if (w.x > .02) {
+        float3 uv = float3(p.z, -p.y, layer);
+        float4 a = matAlb.SampleGrad(wrapAniso, uv, float2(dx.z, -dx.y), float2(dy.z, -dy.y));
+        float4 s = nrm ? matSurf.SampleGrad(wrapAniso, uv, float2(dx.z, -dx.y), float2(dy.z, -dy.y)) : float4(.5, .5, .8, 1);
+        float3 t = unpackN(s.xy); nn += w.x * float3(abs(t.z) * N.x, t.y + N.y, t.x + N.z); A += w.x * a; S += w.x * s;
+    }
+    [branch] if (w.y > .02) {
+        float3 uv = float3(p.x, -p.z, layer);
+        float4 a = matAlb.SampleGrad(wrapAniso, uv, float2(dx.x, -dx.z), float2(dy.x, -dy.z));
+        float4 s = nrm ? matSurf.SampleGrad(wrapAniso, uv, float2(dx.x, -dx.z), float2(dy.x, -dy.z)) : float4(.5, .5, .8, 1);
+        float3 t = unpackN(s.xy); nn += w.y * float3(t.x + N.x, abs(t.z) * N.y, t.y + N.z); A += w.y * a; S += w.y * s;
+    }
+    [branch] if (w.z > .02) {
+        float3 uv = float3(p.x, -p.y, layer);
+        float4 a = matAlb.SampleGrad(wrapAniso, uv, float2(dx.x, -dx.y), float2(dy.x, -dy.y));
+        float4 s = nrm ? matSurf.SampleGrad(wrapAniso, uv, float2(dx.x, -dx.y), float2(dy.x, -dy.y)) : float4(.5, .5, .8, 1);
+        float3 t = unpackN(s.xy); nn += w.z * float3(t.x + N.x, t.y + N.y, abs(t.z) * N.z); A += w.z * a; S += w.z * s;
+    }
+    float tw = max(dot(w, float3(w.x > .02, w.y > .02, w.z > .02)), 1e-4);
+    Tex t; t.alb = A.rgb / tw; t.n = nrm ? normalize(nn + N * 1e-4) : N; t.rough = S.b / tw;
+    return t;
+}
+Tex triTex(float layer, float3 p, float3 N, float3 dx, float3 dy, float sharp) { return triTexN(layer, p, N, dx, dy, sharp, true); }
+// World-space projection (static sets): tile = metres per repeat.
+Tex texWorld(float layer, float3 wp, float3 N, float tile) {
+    return triTex(layer, wp / tile, N, gWdx / tile, gWdy / tile, 4);
+}
+// Object-space projection (actors and props that move): the texture is carried by the object; the normal is
+// mapped into object space and back. tile is in metres, whatever the instance's scale.
+Tex texObject(float layer, float3 op, float3 N, float tile) {
+    float3 No = normalize(mul(gObj, N));
+    float t2 = tile / gObjScale;
+    Tex t = triTex(layer, op / t2, No, gOdx / tile, gOdy / tile, 4);
+    t.n = normalize(mul(t.n, gObj));
+    return t;
+}
+// Applies a texture around the surface's own paint: ka albedo detail, kn relief, kr roughness.
+void applyTex(inout Surf s, Tex t, float layer, float3 N, float ka, float kn, float kr) {
+    s.albedo *= lerp(1, t.alb / max(texMean(layer), .02), ka);
+    s.n = normalize(s.n + (t.n - N) * kn);
+    s.rough = lerp(s.rough, t.rough, kr);
+}
+// Landscape-scale surfaces: a near tiling and a far tiling (8x larger, offset) blended by distance, so the
+// repeat never shows as a regular grid on far walls; the far tiling also breaks up the near one.
+Tex texDist(float layer, float3 wp, float3 N, float tile, float d0, float d1) {
+    float f = saturate((length(wp - camPos.xyz) - d0) / (d1 - d0));
+    Tex a, b;
+    a.alb = 0; a.n = N; a.rough = .8;
+    [branch] if (f < .999) a = texWorld(layer, wp, N, tile);
+    b = a;
+    {   // rotated a quarter turn about y (keeps strata level) so the two tilings do not line up
+        float3 q = float3(1, 1, -1), ts = tile * 8;
+        b = triTex(layer, (wp.zyx * q + 91.7) / ts, N.zyx * q, gWdx.zyx * q / ts, gWdy.zyx * q / ts, 4);
+        b.n = b.n.zyx * float3(-1, 1, 1);
+    }
+    if (f >= .999) return b;
+    float3 mean = max(texMean(layer), .02);
+    Tex r;
+    r.alb = lerp(a.alb * lerp(1, b.alb / mean, .6), b.alb, f);
+    r.n = normalize(lerp(normalize(a.n + (b.n - N) * .6), b.n, f));
+    r.rough = lerp(a.rough, b.rough, f);
+    return r;
+}
+
+// ------------------------------------------------------------------ water
+// Flow mapping: the water layer (ripple normals; foam in its third channel) is carried along the flow by two
+// copies half a cycle apart, each reset while its weight is zero, so the pattern runs with the water without
+// ever stretching far. Each cycle jumps to a fresh offset so the resets never repeat.
+void flowLayer(float3 wp, float2 vel, float tile, float period, float phase, bool tex, out float2 nxy, out float foam) {
+    float c = TIME / period + phase;
+    float p0 = frac(c), p1 = frac(c + .5), w0 = 1 - abs(2 * p0 - 1);
+    float2 base = float2(wp.x, -wp.z) / tile, v = float2(vel.x, -vel.y) * period / tile;
+    float2 uv0 = base - v * p0 + float2(.31, .17) * floor(c), uv1 = base - v * p1 + float2(.73, .41) * floor(c + .5);
+    float4 s0, s1;
+    if (tex) {
+        float2 dx = float2(gWdx.x, -gWdx.z) / tile, dy = float2(gWdy.x, -gWdy.z) / tile;
+        s0 = matSurf.SampleGrad(wrapAniso, float3(uv0, T_WATER), dx, dy);
+        s1 = matSurf.SampleGrad(wrapAniso, float3(uv1, T_WATER), dx, dy);
+    } else {   // procedural: value-noise slopes and blobs
+        float4 a = vnoiseD(float3(uv0 * 5, 0)), b = vnoiseD(float3(uv1 * 5, 3.7));
+        s0 = float4(.5 - a.xy * .06, smoothstep(.55, .85, a.w), 0); s1 = float4(.5 - b.xy * .06, smoothstep(.55, .85, b.w), 0);
+    }
+    float4 s = lerp(s1, s0, w0);
+    nxy = s.xy * 2 - 1; foam = s.z;
+}
+
+// One layer of falling strands. Texture rows are flight time from the brink, so a packet of water keeps its
+// row as it falls and stretches as it speeds up; the rows scroll with the clock. Returns normal xy and density.
+float3 fallsLayer(float ox, float tf, float spd, float k, float wx, float off, bool tex) {
+    float2 uv = float2(ox / wx + off, (tf - TIME) * k + off * 2.3);
+    float dyr = -k / spd;   // d(row) / d(object y)
+    float2 gx = float2(gOdx.x / wx, gOdx.y * dyr), gy = float2(gOdy.x / wx, gOdy.y * dyr);
+    if (tex) {
+        float4 s = matSurf.SampleGrad(wrapAniso, float3(uv, T_FALLS), gx, gy);
+        return float3(s.xy * 2 - 1, saturate((s.z - .2) / .6));
+    }
+    float a = vnoise(float3(uv.x * 14, uv.y * 3, off * 9)) * .6 + vnoise(float3(uv.x * 31, uv.y * 7, off * 5)) * .4;
+    return float3(0, 0, smoothstep(.25, .75, a));
+}
+
 float brickPattern(float3 wp, float3 n) {
     float2 uv = abs(n.x) > abs(n.z) ? wp.zy : wp.xy;
     if (abs(n.y) > .7) return 1;
@@ -240,22 +403,37 @@ Surf material(PSIn i, float3 V) {
     float3 wp = i.wpos, op = i.opos;
     float var = i.mat.z;
     bool mini = STYLE > .5;
+    gObjScale = max(length(i.ax), 1e-4);
+    gWdx = ddx(wp); gWdy = ddy(wp); gOdx = ddx(op) * gObjScale; gOdy = ddy(op) * gObjScale;
+    { float3 ax = normalize(i.ax + 1e-7), ay = normalize(i.ay - ax * dot(i.ay, ax) + 1e-7); gObj = float3x3(ax, ay, cross(ax, ay)); }
+    bool tex = TEX_ON;
     s.albedo = i.col.rgb; s.n = N; s.rough = .7; s.spec = .03; s.wrap = .15; s.sheen = 0; s.sss = 0; s.sssColor = 0;
-    s.emit = 0; s.rim = .35; s.glint = 0; s.ao = 1;
+    s.emit = 0; s.rim = .35; s.glint = 0; s.ao = 1; s.foam = 0; s.specMax = 1e9;
+    // Texture strengths: the storybook surfaces are smoother, the miniature's are hand-made objects.
+    float kS = mini ? 1 : .7;
     if (m == 1 || m == 30) { // cloth / felt
         s.rough = .85; s.sheen = mini ? .9 : .5; s.wrap = .3;
-        if (mini) { s.n = bumpNormal(N, op + var, 160, .35); s.albedo *= .9 + .2 * vnoise(op * 400); }
+        if (tex) {
+            bool felt = mini || m == 30; float L = felt ? T_FELT : T_CLOTH;
+            applyTex(s, texObject(L, op + var * 3.1, N, felt ? .16 : .09), L, N, felt ? .85 : .5, felt ? .8 : .45, 0);
+        } else if (mini) { s.n = bumpNormal(N, op + var, 160, .35); s.albedo *= .9 + .2 * vnoise(op * 400); }
         else s.n = bumpNormal(N, op + var, 60, .08);
     } else if (m == 2) { // knit
         s.rough = .9; s.sheen = .8; s.wrap = .35;
-        float rows = frac(op.y * 70 + 0.25 * sin(op.x * 220 + op.z * 220));
-        s.albedo *= .8 + .25 * smoothstep(.2, .5, rows) * smoothstep(.95, .6, rows);
-        s.n = bumpNormal(N, op, mini ? 240 : 140, mini ? .3 : .15);
+        if (tex) applyTex(s, texObject(T_KNIT, op, N, mini ? .075 : .1), T_KNIT, N, .9, .9 * kS + .1, 0);
+        else {
+            float rows = frac(op.y * 70 + 0.25 * sin(op.x * 220 + op.z * 220));
+            s.albedo *= .8 + .25 * smoothstep(.2, .5, rows) * smoothstep(.95, .6, rows);
+            s.n = bumpNormal(N, op, mini ? 240 : 140, mini ? .3 : .15);
+        }
     } else if (m == 3) { // skin
         s.rough = mini ? .55 : .45; s.spec = .028; s.wrap = .5; s.sss = 1; s.sssColor = float3(1, .35, .25) * s.albedo; s.rim = .5;
         if (mini) { // fingerprinted modelling clay
-            float fp = sin(dot(op, float3(310, 170, 260)) + 4 * vnoise(op * 60));
-            s.n = bumpNormal(N, op * 1.0 + var, 90, .25); s.n = normalize(s.n + N * 0 + (fp * .04) * normalize(cross(N, float3(.3, 1, .2))));
+            if (tex) applyTex(s, texObject(T_CLAY, op + var * 2.3, N, .1), T_CLAY, N, .35, .7, .3);
+            else {
+                float fp = sin(dot(op, float3(310, 170, 260)) + 4 * vnoise(op * 60));
+                s.n = bumpNormal(N, op * 1.0 + var, 90, .25); s.n = normalize(s.n + (fp * .04) * normalize(cross(N, float3(.3, 1, .2))));
+            }
         }
     } else if (m == 4) { // fur
         s.rough = .8; s.sheen = 1.1; s.wrap = .45; s.sss = .4; s.sssColor = float3(1, .9, .8) * s.albedo; s.rim = .8;
@@ -266,37 +444,120 @@ Surf material(PSIn i, float3 V) {
         float n1 = vnoise(wp * 1.3) * .75 + vnoise(wp * 2.9) * .25;
         s.albedo = i.col.rgb * (0.94 + 0.1 * n1);
         s.rough = .75; s.spec = .02; s.wrap = .35; s.sss = .9; s.sssColor = float3(.45, .7, 1.0); s.rim = .15;
-        s.n = bumpNormal(N, wp, mini ? 9 : 3.5, mini ? .55 : .35);
         s.glint = mini ? 1.4 : 1.0;
-        if (mini) s.albedo *= .96 + .06 * vnoise(wp * 40); // cotton wadding
+        s.n = bumpNormal(N, wp, mini ? 9 : 3.5, mini ? .55 : .35);   // ploughed and drifted relief
+        float snowNear = smoothstep(90, 60, length(wp - camPos.xyz));
+        if (tex && snowNear > 0) {
+            // Fresh-snow grain (cotton wool on the miniature set) and wind ripples over the relief. Faded out by 90 m:
+            // there the micro-normal is gone anyway (shadeSurface) and the grain is below a pixel.
+            float L = mini ? T_COTTON : T_SNOW;
+            Tex g = texWorld(L, wp, N, mini ? .5 : 1.3), d = texWorld(T_SNOW_DRIFT, wp, N, 4.5);
+            s.albedo *= lerp(1, g.alb / max(texMean(L), .02), (mini ? .45 : .3) * snowNear) * lerp(1, d.alb / max(texMean(T_SNOW_DRIFT), .02), .35 * snowNear);
+            s.n = normalize(s.n + ((g.n - N) * (mini ? .8 : .45) + (d.n - N) * .5) * snowNear);
+        } else if (!tex && mini) s.albedo *= .96 + .06 * vnoise(wp * 40); // cotton wadding
     } else if (m == 6) { // ice
         s.rough = .08; s.spec = .03; s.wrap = 0; s.rim = .1;
-        float scratch = vnoise(float3(wp.x * 3, 0, wp.z * 40)) * vnoise(float3(wp.x * 40, 0, wp.z * 3));
-        s.rough += scratch * .25;
         float dust = smoothstep(.55, .8, fbm3(wp * float3(.6, .6, .6)));
         s.albedo = lerp(i.col.rgb, float3(.85, .9, .95), dust * .6);
+        if (tex) {
+            // Skaters' scratches whitening and roughening the surface, faint frozen cracks below. Only light ice
+            // (rinks, ponds, lakes) is scratched: the dark M_ICE sheets stand in for open water and wet asphalt.
+            float lum = dot(i.col.rgb, float3(.2126, .7152, .0722)), k = smoothstep(.12, .3, lum);
+            Tex c = texDist(T_ICE, wp, N, 3.2, 20, 70), r = texWorld(T_ICE_RINK, wp, N, 1.7);
+            s.albedo *= lerp(1, c.alb / max(texMean(T_ICE), .02), .12 * k);
+            float sc = saturate((r.alb.g - texMean(T_ICE_RINK).g) * 3) * k;
+            s.albedo = lerp(s.albedo, float3(.82, .87, .93), sc * .45);
+            s.rough = lerp(s.rough, r.rough, .55 * k);
+            s.n = normalize(N + ((c.n - N) * .08 + (r.n - N) * .35) * k);
+        } else {
+            float scratch = vnoise(float3(wp.x * 3, 0, wp.z * 40)) * vnoise(float3(wp.x * 40, 0, wp.z * 3));
+            s.rough += scratch * .25;
+        }
     } else if (m == 7) { // water
         s.rough = .05; s.spec = .02; s.wrap = 0; s.rim = 0;
         float t = TIME;
-        float3 g = vnoiseD(float3(wp.x * 1.5 + t * .3, t * .4, wp.z * 1.5 - t * .9)).xyz + .5 * vnoiseD(float3(wp.x * 4 - t, t, wp.z * 5 + t * 2)).xyz;
-        s.n = normalize(N + float3(g.x, 0, g.z) * .06);
+        if (i.wkind.x > .5 && i.wkind.x < 1.5) {
+            // Running water (rivers). Ripples, chop and swells (three octaves) carried by the current; foam
+            // gathered where the vertex data says (rapids, pillows and wakes at stones, the shore line, below the
+            // falls) and drawn from the advected foam pattern; through the shallows the bed shows, shifted by
+            // refraction and dimmed by the water's absorption over the light's path.
+            float2 vel = clamp((i.flow.xy * 255 - 128) / 16, -8, 8);
+            float foamAmt = saturate(i.flow.z), depth = saturate(i.flow.w) * 4;
+            float sc = mini ? 1.6 : 1, ph = vnoise(wp * .13);
+            float2 nxy = 0; float fT = 0;
+            [unroll] for (int o = 0; o < 3; o++) {
+                float tile = sc * (o == 0 ? 1.1 : o == 1 ? 4 : 15), period = o == 0 ? .45 : o == 1 ? 1.3 : 4;
+                float2 n2; float f2;
+                flowLayer(wp, vel, tile, period, ph + o * .37, tex, n2, f2);
+                nxy += n2 * (o == 0 ? 1 : o == 1 ? .7 : .55);
+                if (o < 2) fT += f2 * (o == 0 ? .6 : .4);
+            }
+            float rough = saturate(length(vel) / 3);           // faster water is choppier
+            s.n = normalize(N + float3(nxy.x, 0, nxy.y) * (.18 + .22 * rough) * (mini ? 1.3 : 1));
+            float3 Vv = normalize(camPos.xyz - wp);
+            float cosv = max(Vv.y, .12);
+            float2 bedXZ = wp.xz - Vv.xz / cosv * depth * .75 + nxy * depth * .12;
+            float3 bed = float3(.13, .12, .095);
+            if (tex) { Tex b = texWorld(T_ROCK_BOULDER, float3(bedXZ.x, wp.y - depth, bedXZ.y), float3(0, 1, 0), .8); bed *= b.alb / max(texMean(T_ROCK_BOULDER), .02); }
+            float3 Tr = exp(-(float3(.55, .16, .12) + .3) * depth * (1 + 1 / cosv));   // absorption + silt, down and back up
+            s.albedo = bed * Tr + i.col.rgb * (1 - Tr);
+            float cover = saturate((fT - (1 - foamAmt)) * 3.2 + foamAmt * foamAmt * .55);
+            // Where the foam pattern is finer than a pixel its mip average no longer crosses the threshold, so the
+            // expected coverage takes over (rapids still read white from the canyon rim).
+            float px = max(length(gWdx), length(gWdy)) / (1.1 * sc);
+            cover = lerp(cover, smoothstep(.3, .95, foamAmt), saturate((px - .15) / .5));
+            s.foam = cover;
+            s.albedo = lerp(s.albedo, float3(.88, .91, .93), cover);
+            s.n = normalize(lerp(s.n, N, cover * .5));
+            s.specMax = 25;   // sun glitter: bright, but within the half-float target
+            s.rough = lerp(.07, .7, cover); s.wrap = .4 * cover; s.sss = .5 * cover; s.sssColor = float3(.6, .8, .85); s.glint = .3 * cover;
+            if (i.mat.y > 0) s.emit += s.albedo * i.mat.y * .6;   // the canyon's night glow (instead of the generic one)
+        } else {
+            float3 g = vnoiseD(float3(wp.x * 1.5 + t * .3, t * .4, wp.z * 1.5 - t * .9)).xyz + .5 * vnoiseD(float3(wp.x * 4 - t, t, wp.z * 5 + t * 2)).xyz;
+            s.n = normalize(N + float3(g.x, 0, g.z) * .06);
+        }
     } else if (m == 8 || m == 9) { // wood / bark
-        float3 ap = abs(N);
-        float g = m == 8 ? sin(dot(wp, float3(3, 30, 3)) * (ap.y > .7 ? 0 : 1) + 6 * vnoise(wp * float3(2, 18, 2)))
-                         : vnoise(wp * float3(8, 1.5, 8)) * 2 - 1;
-        s.albedo *= .78 + .22 * (g * .5 + .5);
-        s.rough = .8; s.n = bumpNormal(N, wp * float3(1, .2, 1), m == 9 ? 30 : 12, m == 9 ? .6 : .15);
+        s.rough = .8;
+        if (tex) {
+            // Object space, so the grain and the bark travel with sleds, posts and trees. Bark furrows run up the
+            // trunk (the object's y); the miniature's bark is the scaly, carved-looking one.
+            float L = m == 8 ? T_WOOD : (mini ? T_BARK_SCALY : T_BARK_FURROW);
+            applyTex(s, texObject(L, op + var * 5.7, N, m == 8 ? .9 : .45), L, N, m == 8 ? .8 : .9, m == 8 ? .6 : 1, .4);
+        } else {
+            float3 ap = abs(N);
+            float g = m == 8 ? sin(dot(wp, float3(3, 30, 3)) * (ap.y > .7 ? 0 : 1) + 6 * vnoise(wp * float3(2, 18, 2)))
+                             : vnoise(wp * float3(8, 1.5, 8)) * 2 - 1;
+            s.albedo *= .78 + .22 * (g * .5 + .5);
+            s.n = bumpNormal(N, wp * float3(1, .2, 1), m == 9 ? 30 : 12, m == 9 ? .6 : .15);
+        }
     } else if (m == 10) { // needles
         s.albedo *= .75 + .5 * vnoise(wp * 9);
-        s.rough = .7; s.wrap = .5; s.sss = .5; s.sssColor = float3(.3, .6, .2) * s.albedo * 3; s.sheen = .3;
-        s.n = bumpNormal(N, wp, 14, .7); s.rim = .1;
-    } else if (m == 11 || m == 23) { // stone / rock
-        s.albedo *= .7 + .45 * fbm3(wp * (m == 23 ? 1.2 : 4));
-        s.rough = .85; s.n = bumpNormal(N, wp, m == 23 ? 2.5 : 8, m == 23 ? .6 : .3); s.rim = .1;
-    } else if (m == 12) { // brick (the mortar pattern fades to its average where it would alias)
-        float fade = saturate((length(wp - camPos.xyz) - 12) / 22);
-        s.albedo *= lerp(brickPattern(wp, N), .9, fade) * (.85 + .3 * vnoise(wp * 13));
+        s.rough = .7; s.wrap = .5; s.sss = .5; s.sssColor = float3(.3, .6, .2) * s.albedo * 3; s.sheen = .3; s.rim = .1;
+        s.n = bumpNormal(N, wp, 14, .7);   // dense needles: most micro-facets turn from the light
+        if (tex) {   // brightness only, so every set's own needle tint (night blue, frosted, Miniature) is kept
+            float3 No = normalize(mul(gObj, N));
+            Tex t = triTexN(T_NEEDLES, (op + var * 4.3) * gObjScale / .4, No, gOdx / .4, gOdy / .4, 4, false);
+            float3 lw = float3(.2126, .7152, .0722);
+            s.albedo *= lerp(1, dot(t.alb, lw) / max(dot(texMean(T_NEEDLES), lw), .02), .9);
+        }
+    } else if (m == 11 || m == 23 || m == 39 || m == 40) { // stone / rock / cliff / riverbed
         s.rough = .85; s.rim = .1;
+        if (tex && m == 39) applyTex(s, texDist(T_ROCK_LEDGE, wp, N, 4, 30, 160), T_ROCK_LEDGE, N, 1, 1, 0);
+        else if (tex && m == 40) applyTex(s, texWorld(T_ROCK_BOULDER, wp, N, .9), T_ROCK_BOULDER, N, .3, 0, 0);
+        else if (tex) applyTex(s, texObject(m == 11 ? T_ROCK_BOULDER : T_ROCK_LEDGE, op + var * 6.1, N, m == 11 ? 1.2 : 1.6),
+                               m == 11 ? T_ROCK_BOULDER : T_ROCK_LEDGE, N, .9, 1, 0);
+        if (!tex || m >= 39) {
+            s.albedo *= .7 + .45 * fbm3(wp * (m == 11 ? 4 : 1.2));
+            if (!tex || m == 40) s.n = bumpNormal(N, wp, m == 11 ? 8 : 2.5, m == 11 ? .3 : .6);
+        }
+        if (m == 40) { s.rough = .45; s.spec = .04; }   // wet stones
+    } else if (m == 12) { // brick (the procedural mortar pattern fades to its average where it would alias)
+        s.rough = .85; s.rim = .1;
+        if (tex) applyTex(s, texObject(T_BRICK, op, N, 1.1), T_BRICK, N, 1, .8 * kS + .2, .3);
+        else {
+            float fade = saturate((length(wp - camPos.xyz) - 12) / 22);
+            s.albedo *= lerp(brickPattern(wp, N), .9, fade) * (.85 + .3 * vnoise(wp * 13));
+        }
     } else if (m == 13 || m == 27) { s.rough = m == 27 ? .25 : .45; s.spec = .6; s.wrap = 0; s.rim = .2; }
     else if (m == 26) { s.rough = .3; s.spec = .9; s.wrap = 0; s.rim = .3; }
     else if (m == 14 || m == 28) { s.rough = m == 28 ? .08 : .25; s.spec = m == 28 ? .5 : .06; s.wrap = .1; s.rim = .4; s.glint = mini && m == 28 ? .5 : 0; }
@@ -306,9 +567,29 @@ Surf material(PSIn i, float3 V) {
         float f = vnoise(float3(op.x * 6, op.y * 6 - TIME * 4, op.z * 6 + TIME));
         s.emit = s.albedo * (3 + 3 * f) * (1 + i.mat.y); s.albedo = 0;
     } else if (m == 18) { s.rough = .5; s.spec = .05; s.sheen = .6; s.n = bumpNormal(N, op * float3(1, .2, 1), 200, .25); }
-    else if (m == 19) { s.rough = .55; s.spec = .05; s.rim = .2; }
-    else if (m == 20) { s.rough = .5; s.spec = .05; if (mini) s.n = bumpNormal(N, wp, 60, .15); }
-    else if (m == 21) { s.rough = .95; s.sheen = 1.0; s.wrap = .5; s.sss = .5; s.sssColor = float3(1, 1, 1) * .5; s.n = bumpNormal(N, op, 90, .4); }
+    else if (m == 19) { // leather
+        s.rough = .55; s.spec = .05; s.rim = .2;
+        if (tex) applyTex(s, texObject(T_LEATHER, op + var * 1.7, N, .22), T_LEATHER, N, .5, .6, .5);
+    } else if (m == 20) { // paint (painted boards: doors, signs, facades)
+        s.rough = .5; s.spec = .05;
+        if (tex) applyTex(s, texObject(T_WOOD_PAINT, op + var * 2.9, N, 1.4), T_WOOD_PAINT, N, .6 * kS, .5 * kS, .3);
+        else if (mini) s.n = bumpNormal(N, wp, 60, .15);
+    } else if (m == 21) { // cotton wool
+        s.rough = .95; s.sheen = 1.0; s.wrap = .5; s.sss = .5; s.sssColor = float3(1, 1, 1) * .5;
+        if (tex) applyTex(s, texObject(T_COTTON, op + var * 3.3, N, .14), T_COTTON, N, .6, .9, 0);
+        else s.n = bumpNormal(N, op, 90, .4);
+    }
+    else if (m == 37) { // sand: river sand with wind ripples
+        s.rough = .9; s.spec = .02; s.wrap = .2; s.rim = .1;
+        if (tex) {
+            applyTex(s, texDist(T_SAND, wp, N, 1.6, 15, 80), T_SAND, N, .8, .25, 0);
+            applyTex(s, texWorld(T_DUNE, wp, N, 3.2), T_DUNE, N, .35, .15 * kS, 0);
+        } else { s.albedo *= .7 + .45 * fbm3(wp * 4); s.n = bumpNormal(N, wp, 8, .3); }
+    } else if (m == 38) { // paving: asphalt, sidewalks, squares
+        s.rough = .8; s.spec = .03; s.wrap = .15; s.rim = .1;
+        if (tex) applyTex(s, texDist(T_ASPHALT, wp, N, 2.2, 15, 70), T_ASPHALT, N, .9, .6, .6);
+        else { s.albedo *= .75 + .4 * fbm3(wp * 4); s.n = bumpNormal(N, wp, 8, .25); }
+    }
     else if (m == 22) { // lit window
         float2 uv = abs(N.x) > abs(N.z) ? wp.zy : wp.xy;
         float glow = .75 + .25 * vnoise(float3(uv * 3, var * 7));
@@ -327,6 +608,8 @@ Surf material(PSIn i, float3 V) {
         s.albedo *= (.62 + .55 * band) * (.8 + .35 * streak) * (.85 + .3 * vnoise(wp * 1.7));
         s.rough = .92; s.spec = .02; s.wrap = .2; s.rim = .1;
         s.n = bumpNormal(N, wp * float3(.6, 2.2, .6), .9, .55);
+        // Bedding planes, cracks and weathered ledges (CC0 layered-rock scan): 6 m near, 48 m far.
+        if (tex) applyTex(s, texDist(T_ROCK_STRATA, wp, N, 6, 60, 260), T_ROCK_STRATA, N, .85, .9, 0);
     } else if (m == 32) { // snow dusting with dark scrub showing through
         float d = length(wp - camPos.xyz);
         float f = mini ? 1.1 : .55;
@@ -356,6 +639,11 @@ Surf material(PSIn i, float3 V) {
         s.albedo *= (.62 + .62 * streak) * (.78 + .44 * mottle);
         float3 nb = bumpNormal(N, wp * float3(.12, .02, .12), 1, .9);
         s.n = bumpNormal(nb, wp * float3(.6, .09, .6), 1, .45 * fine + .15);
+        if (tex) {   // fractured ledge rock (CC0 scan) at 9 m near, 72 m far
+            Tex t = texDist(T_ROCK_LEDGE, wp, N, 9, 120, 600);
+            s.albedo *= lerp(1, t.alb / max(texMean(T_ROCK_LEDGE), .02), .8);
+            s.n = normalize(s.n + (t.n - N) * .9);
+        }
         // Snow lies in thin streaks down the gullies and along the ledges.
         float lie = vnoise(float3(wp.x * 1.4, wp.y * .35, wp.z * 1.4)) * .55 + vnoise(wp * 3.7) * .45 * fine + .22 * (1 - fine);
         float up = nb.y * .65 + s.n.y * .35 + .42 * (lie - .5);
@@ -363,9 +651,31 @@ Surf material(PSIn i, float3 V) {
         s.albedo = lerp(s.albedo, float3(.86, .89, .95), snowy);
         s.rough = .9; s.spec = .02; s.wrap = .12; s.rim = .1; s.glint = snowy * .3;
     } else if (m == 35) { // falling water
-        float f = vnoise(float3(wp.x * .9, wp.y * .05 + TIME * 1.6, wp.z * .9)) * .6 + vnoise(float3(wp.x * 3.1, wp.y * .17 + TIME * 3.2, wp.z * 3.1)) * .4;
-        s.albedo = lerp(float3(.42, .6, .55), float3(.96, .98, 1), smoothstep(.28, .62, f)) * i.col.rgb;
-        s.emit = s.albedo * .12; s.rough = .5; s.spec = .03; s.wrap = .6; s.rim = .2; s.sss = .4; s.sssColor = float3(.6, .9, .85);
+        if (i.wkind.x > 1.5) {
+            // The curtain (plungeFalls). Water leaves the brink at ~1.8 m/s and accelerates (v^2 = v0^2 + 2 g s):
+            // a smooth green tongue over the lip breaks within a few metres into white strands and clumps that
+            // stretch as they speed up; the edges fray, and where the veil thins the rock behind shows through.
+            float u = clamp(i.flow.x * 2 - 1, -1, 1), v = saturate(i.flow.y), aer = saturate(i.flow.z), Hh = max(i.wkind.y, 1);
+            float fall = v * Hh, v0 = 1.8;   // metres below the brink (the curtain sits in merged world-space geometry)
+            float spd = sqrt(v0 * v0 + 2 * 9.81 * fall), tf = (spd - v0) / 9.81, k = mini ? .55 : .9;
+            float3 A = fallsLayer(op.x, tf, spd, k, 16, 0, tex), B = fallsLayer(op.x, tf, spd, k * 1.9, 6.5, .37, tex),
+                   C = fallsLayer(op.x, tf, spd, k * .35, 38, .71, tex);
+            float dens = saturate(A.z * .6 + B.z * .5 - .05) * (.55 + .7 * C.z);
+            float glassy = 1 - smoothstep(0, .07, v);
+            float white = smoothstep(.015, .22, v) * (.75 + .25 * aer);
+            float edge = smoothstep(1.02, .72, abs(u) + .18 * (C.z - .5));
+            float cover = saturate(lerp(dens * 1.5 + .1, 1, glassy) + white * .25) * edge;
+            float3 water = lerp(float3(.05, .15, .12), float3(.9, .93, .95) * (.75 + .25 * A.z), white * saturate(dens * 1.3 + .2));
+            s.albedo = lerp(i.col.rgb, water, cover);
+            float2 nxy = A.xy * .6 + B.xy * .4;
+            s.n = normalize(N + (gObj[0] * nxy.x + gObj[1] * nxy.y) * .55 * (1 - glassy));
+            s.rough = lerp(.06, .6, white); s.spec = .02; s.wrap = .5; s.sss = .7 * white * cover; s.sssColor = float3(.6, .8, .85);
+            s.rim = .3 * cover; s.glint = .3 * white * cover; s.foam = white * cover; s.specMax = 25;
+        } else {
+            float f = vnoise(float3(wp.x * .9, wp.y * .05 + TIME * 1.6, wp.z * .9)) * .6 + vnoise(float3(wp.x * 3.1, wp.y * .17 + TIME * 3.2, wp.z * 3.1)) * .4;
+            s.albedo = lerp(float3(.42, .6, .55), float3(.96, .98, 1), smoothstep(.28, .62, f)) * i.col.rgb;
+            s.emit = s.albedo * .12; s.rough = .5; s.spec = .03; s.wrap = .6; s.rim = .2; s.sss = .4; s.sssColor = float3(.6, .9, .85);
+        }
     } else if (m == 36) { // distant conifer canopy speckled with snow
         float dist = length(wp - camPos.xyz), fine = saturate(1.5 - dist / 2500);
         float sp = vnoise(wp * .09) * .55 + vnoise(wp * .37) * .45 * fine + .45 * (1 - fine) * .5;
@@ -375,13 +685,13 @@ Surf material(PSIn i, float3 V) {
         s.rough = .85; s.wrap = .35; s.rim = .05;
         s.n = bumpNormal(N, wp, .25, .45);
     }
-    if (i.mat.y > 0 && m != 16 && m != 17 && m != 22) s.emit += s.albedo * i.mat.y;
+    if (i.mat.y > 0 && m != 7 && m != 16 && m != 17 && m != 22) s.emit += s.albedo * i.mat.y;
     // Miniature: everything is a hand-made object - a touch more texture.
     if (mini && m != 6 && m != 7 && m != 15 && m != 16 && m != 17) s.albedo *= .97 + .06 * vnoise(op * 25 + var);
     return s;
 }
 
-bool keepsFarRelief(float m) { return m == 34 || m == 36; }  // canyon rock, distant forest
+bool keepsFarRelief(float m) { return m == 34 || m == 36 || m == 39 || (TEX_ON && m == 31); }  // landscape rock, distant forest
 
 float4 shadeSurface(PSIn i, bool front) {
     float3 V = normalize(camPos.xyz - i.wpos);
@@ -406,17 +716,21 @@ float4 shadeSurface(PSIn i, bool front) {
         float3 N = s.n; float nv = saturate(dot(N, V));
         float fres = 0.02 + 0.98 * pow(1 - nv, 5);
         if (m == 6) fres = max(fres, 0.22);
+        bool river = m == 7 && i.wkind.x > .5;
         float3 refl;
         if (lensP.w > .5 && fogParams.w < .5) {
-            float2 uv = i.pos.xy * screen.zw + N.xz * (m == 7 ? .02 : .006);
+            float2 uv = i.pos.xy * screen.zw + N.xz * (m == 7 ? (river ? .035 : .02) : .006);
             refl = reflectionTex.SampleLevel(linearClamp, uv, m == 6 ? 0.8 : 0).rgb;
         } else {
             float3 r = reflect(-V, N); refl = lerp(skyHorizon.rgb, skyZenith.rgb, saturate(r.y * 2)) * 1.2;
+            // A river down a gorge mirrors the walls above it, and the sky only in a narrow strip.
+            if (river) refl = lerp(groundAmb.rgb * 1.3 + skyAmb.rgb * .2, refl, saturate(r.y * 2.5 - .45));
         }
+        fres *= 1 - s.foam;   // foam does not mirror
         float3 body = lightSurface(s, i.wpos, V, sh);
         col = lerp(body, refl, fres * (m == 7 ? .95 : .65));
         float3 L = normalize(sunDir.xyz), H = normalize(L + V);
-        col += sunColor.rgb * pow(saturate(dot(N, H)), 400) * 2 * sh;
+        col += sunColor.rgb * pow(saturate(dot(N, H)), 400) * 2 * sh * (1 - s.foam);
     } else col = lightSurface(s, i.wpos, V, sh);
     col = fogApply(col, i.wpos);
     float depth = length(i.wpos - camPos.xyz);
@@ -429,7 +743,12 @@ float4 PS_Mesh(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
         float d = hash12(floor(i.pos.xy));
         clip(i.col.a - d);
     }
-    return shadeSurface(i, front);
+    float4 c = shadeSurface(i, front);
+    // Keep the half-float HDR target finite: a sharp glint can pass 65504, and an Inf turns into NaN in the
+    // bloom and spreads. (Bit test, because the compiler may fold x != x away.)
+    bool3 bad = (asuint(c.rgb) & 0x7f800000) == 0x7f800000;
+    c.rgb = bad ? 0 : clamp(c.rgb, 0, 30000);
+    return c;
 }
 
 // Depth pre-pass for dithered (fading) instances: same coverage as PS_Mesh.

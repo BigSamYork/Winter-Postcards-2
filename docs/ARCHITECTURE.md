@@ -4,9 +4,9 @@ Winter Postcards 2 is a C++17 / Direct3D 11 program with no third-party code. Th
 from the original show's choreography, kept verbatim except for a few staging changes the solid 3D sets need. Those
 are marked `Winter Postcards 2 (3D)` in `motion/upstream` and `motion/choreo.cpp`: the bears bend around the photo
 firs on plates 2 and 4, and the plate-4 Nativity stands 0.8 m nearer the lens (so, like the deer and bears, the Yeti
-does not visit it there). Everything that is drawn (sets,
-characters, materials, skies) is generated in code, and the photographs of the original are not used. This page
-explains how one postcard frame is made and where each piece lives.
+does not visit it there). Everything that is drawn (sets, characters, skies) is generated in code; the materials
+are shader code plus GIMP-made textures from public-domain scans (`textures/`), and the photographs of the
+original are not used. This page explains how one postcard frame is made and where each piece lives.
 
 ## Layers
 
@@ -126,6 +126,48 @@ brings its own fir, scaled to the stage mark.
 `post.hlsl` does bloom, depth of field and the composite. Material ids are shared between `render/mesh.hpp` (`Mat`)
 and `scene.hlsl` and must be kept in sync. So must `kMaxLights` (48), in `render/frame.hpp` and the shader's light
 arrays.
+
+## Material textures (`render/textures.*`, `textures/`)
+
+26 tileable 512 × 512 layers in two `Texture2DArray`s (t3 albedo, sRGB; t4 normal xy + roughness), with full mip
+chains and an 8× anisotropic wrap sampler (s2). `MaterialTextures::load` decodes the JPEGs with WIC from the
+executable's resources (ids 300 + layer and 400 + layer), or from `WP_TEXTURE_DIR`. The layer order must match in
+three places: `kTextureLayers` (`textures.cpp`), the `T_*` defines (`scene.hlsl`) and `src/player.rc`.
+
+Meshes have no UVs, so every texture is projected triplanar (`triTex`):
+- **World space** (`texWorld`, `texDist`) for static sets. `texDist` blends a near tiling into a second tiling 8×
+  larger, turned a quarter, so cliff faces never show a repeat.
+- **Object space** (`texObject`) for anything that moves or is instanced: actors (through their bones), trees,
+  props. The texture travels with the object.
+- `applyTex` multiplies the paint by the texture's detail around its own mean (`texMean`, its last mip), so sets
+  keep their colours. The normals blend with the whiteout method; gradients are taken once at the top of
+  `material()` and every fetch is a `SampleGrad`, so branches are safe.
+
+Each material decides how strong each layer is per style (Storybook is smoother; Miniature uses felt, clay and
+cotton). `WP_NO_TEXTURES=1` (or `Renderer::textures = false`) falls back to the procedural materials, which are kept
+for A/B comparisons. Where a procedural material reads better it stays: skin and fur in Storybook, metal, glass,
+lamps, the sky.
+
+## Water
+
+Static water meshes carry per-vertex data in their (otherwise unused) bone bytes, written by `setWaterFlow` and
+`setFallsCurtain` (`render/mesh.hpp`). The vertex shader passes it on for rigid meshes only.
+- **Rivers** (kind 1: velocity, foam, depth). The sets compute a flow field: downstream along the traced
+  centreline, fastest mid-channel and in the narrows, parting round each stone (potential flow round a cylinder)
+  with a foam pillow upstream and a wake downstream (canyon plates 6–9, 15), and on plate 1 pushed out across the
+  plunge pool from the foot of the falls. The shader carries the GIMP-made `water` layer (ripples, and foam in its
+  third channel) along the flow in three octaves (`flowLayer`: two phases half a cycle apart, each reset while
+  invisible). Through the shallows the bed shows, offset by refraction and dimmed by absorption over the light's
+  path; the foam does not mirror. Rivers without a planar reflection mirror the gorge walls rather than the sky.
+- **Waterfall curtain** (kind 2: across, drop, aeration; `plungeFalls`). `fallsLayer` maps texture rows to flight
+  time from the brink (v² = v₀² + 2gs), so strands stretch as they accelerate: a glassy green tongue over the lip
+  breaks into white, clumped strands, the edges fray and the rock behind shows where the veil thins. Spray billows
+  out of the plunge pool (`World::compose`, `SetData::mist`).
+- Kind 0 is still water (lakes, the sea), shaded as before.
+
+The water data is interpolated with `centroid`: far water is seen almost edge-on, and a sample outside a thin
+triangle would extrapolate it. `PS_Mesh` also clears Inf/NaN and clamps the HDR output, so one hot pixel can never
+spread through the bloom.
 
 ## Studies (`app/tool_main.cpp`)
 

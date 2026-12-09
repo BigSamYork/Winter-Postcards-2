@@ -93,6 +93,11 @@ void Renderer::init(Gpu& g, int width, int height, int msaa) {
     check(d.CreateSamplerState(&sd, &cmpSampler), "shadow sampler");
     D3D11_SAMPLER_DESC ls{}; ls.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; ls.AddressU = ls.AddressV = ls.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; ls.MaxLOD = D3D11_FLOAT32_MAX;
     check(d.CreateSamplerState(&ls, &linSampler), "linear sampler");
+    D3D11_SAMPLER_DESC ws{}; ws.Filter = D3D11_FILTER_ANISOTROPIC; ws.MaxAnisotropy = 8;
+    ws.AddressU = ws.AddressV = ws.AddressW = D3D11_TEXTURE_ADDRESS_WRAP; ws.MaxLOD = D3D11_FLOAT32_MAX;
+    check(d.CreateSamplerState(&ws, &wrapSampler), "material sampler");
+    matTex.load(g);
+    textures = GetEnvironmentVariableA("WP_NO_TEXTURES", nullptr, 0) == 0;
 
     D3D11_RASTERIZER_DESC rd{}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE; rd.MultisampleEnable = TRUE;
     check(d.CreateRasterizerState(&rd, &rsSolid), "raster");
@@ -279,7 +284,7 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
         cb.lensP[0] = f.lens.focal; cb.lensP[1] = f.lens.horizon; cb.lensP[2] = f.lens.eye; cb.lensP[3] = f.reflections ? 1.f : 0.f;
         size_t nl = std::min<size_t>(f.lights.size(), size_t(kMaxLights));
         for (size_t i = 0; i < nl; i++) { put4(cb.lightPos[i], f.lights[i].pos, f.lights[i].radius); put4(cb.lightCol[i], f.lights[i].color, f.lights[i].flicker); }
-        cb.counts[0] = float(nl); cb.counts[2] = 1;
+        cb.counts[0] = float(nl); cb.counts[2] = 1; cb.counts[3] = textures && matTex.loaded > 0 ? 1.f : 0.f;
         const auto& s = f.sky;
         put4(cb.skyZenith, s.zenith, s.sunSize); put4(cb.skyHorizon, s.horizon, s.sunGlow); put4(cb.skyHaze, s.groundHaze, s.moon);
         put4(cb.skySunDir, normalize(s.sunDir), s.stars); put4(cb.skySunCol, s.sunColor, s.aurora); put4(cb.skyMoonDir, normalize(s.moonDir), s.clouds);
@@ -290,9 +295,11 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
     ID3D11ShaderResourceView* nullSRV[3] = {};
     c->VSSetConstantBuffers(0, 1, sceneCB.GetAddressOf()); c->PSSetConstantBuffers(0, 1, sceneCB.GetAddressOf());
     c->VSSetShaderResources(0, 1, boneSRV.GetAddressOf());
-    ID3D11SamplerState* samps[2] = {cmpSampler.Get(), linSampler.Get()};
-    c->PSSetSamplers(0, 2, samps);
+    ID3D11SamplerState* samps[3] = {cmpSampler.Get(), linSampler.Get(), wrapSampler.Get()};
+    c->PSSetSamplers(0, 3, samps);
     c->PSSetShaderResources(0, 3, nullSRV);
+    ID3D11ShaderResourceView* texSRV[2] = {matTex.albedo.Get(), matTex.surface.Get()};
+    c->PSSetShaderResources(3, 2, texSRV);
 
     // ---- shadow cascades (casters only)
     std::vector<char> visMask;

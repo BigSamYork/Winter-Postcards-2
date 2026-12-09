@@ -2,6 +2,40 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 7 (graphics: textures, water, the Yellowstone river)
+- **Material textures.** 26 tileable layers made in GIMP 3 by a batch script (`tools/gimp/make_textures.py`):
+  19 from public-domain (CC0) ambientCG scans (rock, bark, wood, snow, ice, cloth, felt, knit, leather, brick,
+  asphalt, sand), and 7 made entirely from GIMP's noise, blur and path strokes (needles, modelling clay, cotton wool,
+  skate scratches, running water, falling water). Sources and processing: `textures/SOURCES.md`.
+  - Engine: two texture arrays with mips and an anisotropic sampler, loaded with WIC from the executables' resources
+    (`src/render/textures.*`). Triplanar mapping in world space for sets and object space for anything that moves
+    (`shaders/scene.hlsl`). The texture modulates each surface's own paint, so the sets keep their colours.
+  - Per style: Storybook at about 70 % (woven cloth, furrowed bark, snow grain); Miniature at full strength (felt
+    everywhere, clay skin with fingerprints, cotton-wool snow, scaly bark).
+  - New materials: `M_SAND`, `M_PAVING`, `M_CLIFF`, `M_RIVERBED`. Repainted: the canyon beaches (5–9, 15), the desert
+    (18), the avenue and its sidewalks (11, 25), the plaza (13), the brick street (21), the sea cliff (14), the Grand
+    Canyon rim rock (16), the mountain faces (22 and every `snowPaint` slope).
+  - `WP_NO_TEXTURES=1` renders the old procedural materials; `tools/texture-ab.ps1` makes A/B pairs
+    (`studies/r1/s7/ab`). The procedural path is kept where it reads better (Storybook skin, fur, metal, glass).
+- **Running water.** Rivers carry a per-vertex flow field (speed, direction, foam, depth) and the shader advects a
+  GIMP-made ripple and foam layer along it in three octaves. Water parts round every river stone with a foam pillow
+  upstream and a wake downstream; rapids form where the banks pinch; the bed shows through the shallows with
+  refraction and absorption; foam does not mirror. Canyon plates 6–9 and 15 and the Yellowstone river (1).
+- **The Lower Falls animate** (plate 1): water leaves the brink as a glassy green tongue, breaks into white strands
+  that stretch as they accelerate under gravity, frays at the edges and lets the dark rock show where the veil is
+  thin. Twice the spray, billowing out of the plunge pool and drifting downstream.
+- **Yellowstone river and shoreline rebuilt** from photographs of the Lower Falls (Artist, Lookout and Red Rock
+  Points, the brink). The blocky, grid-stepped edge is gone: the river has its own surface stepping down the canyon,
+  each bank wanders, talus fans pinch it into rapids, gravel bars open it, a band of wet dark stone lines the water,
+  and scree aprons rise to the cliffs. The channel is a 0.75 m mesh along the river. Spruce grow down the talus to
+  the water, mostly on the east bank; the west wall by the falls is darker rhyolite, the east wall pale yellow.
+- **Fixes:**
+  - Six water sheets took their paint callback's arguments in the wrong order (y was read as z). Plate 30's pond was
+    painted as snow, plate 20's lake ice ran in stripes, the avenue's wet strip ignored the street's angle, plate 22's
+    lake had no far-side gradient, and the rink's back corners were square.
+  - `PS_Mesh` clears Inf/NaN and clamps its HDR output, so a single over-bright pixel can no longer bloom into a
+    coloured glow.
+
 ### Session 6
 - **On GitHub:** <https://github.com/BigSamYork/Winter-Postcards-2> (public). `.gitignore` keeps out the build output,
   earlier sessions' study images, and every study image that shows the original's park photographs. Those photos

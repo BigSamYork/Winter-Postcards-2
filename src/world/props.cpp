@@ -931,10 +931,12 @@ MeshData waterfallSheet(float w, float h) {
     m.computeBounds(); return m;
 }
 
-MeshData plungeFalls(Style s, uint32_t seed, float wTop, float wBottom, float h) {
+MeshData plungeFalls(Style s, uint32_t seed, float wTop, float wBottom, float h, V3 behind) {
     MeshData m; const int nx = 28, ny = 48;
     // Rows from the lip (v = 0) down to the plunge pool (v = 1). The curtain leaves the lip with a little
-    // forward throw, bows outward and spreads; its edges fray into ragged tongues.
+    // forward throw, bows outward and spreads; its edges fray into ragged tongues. The water itself is drawn by
+    // the shader from each vertex's place on the curtain (setFallsCurtain); the vertex colour is the rock behind,
+    // which shows through where the veil thins.
     for (int j = 0; j <= ny; j++) for (int k = 0; k <= nx; k++) {
         float v = j / float(ny), u = k / float(nx) * 2 - 1;
         float w = mix(wTop, wBottom, std::pow(v, .8f)) * .5f;
@@ -942,7 +944,8 @@ MeshData plungeFalls(Style s, uint32_t seed, float wTop, float wBottom, float h)
         float x = u * w * fray, y = h * (1 - v);
         float z = h * .06f * std::sin(v * PI * .9f) + w * .18f * (1 - u * u) + (mini(s) ? .02f * h * noise2(u * 3, v * 5, seed) : 0);
         V3 n = normalize(V3{u * .5f, .15f, 1});
-        m.add({x, y, z}, n, P(V3{1, 1, 1}, M_FALLS));
+        uint32_t vi = m.add({x, y, z}, n, P(behind, M_FALLS));
+        setFallsCurtain(m.v[vi], u, v, .5f + .5f * noise2(u * 2.3f, 7, seed), h);
     }
     for (int j = 0; j < ny; j++) for (int k = 0; k < nx; k++) {
         uint32_t a = uint32_t(j * (nx + 1) + k), b = a + nx + 1; m.quad(a, b, b + 1, a + 1);
