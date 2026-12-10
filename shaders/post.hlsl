@@ -125,6 +125,532 @@ float4 PS_Composite(VO i) : SV_Target {
     return float4(c, 1);
 }
 
+// ---------------------------------------------------------------- transitions (PS_Blend)
+static const float PI = 3.14159265;
+
+float2 hash22(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.xx + p3.yz) * p3.zy);
+}
+
+float vnoise2(float2 p) {
+    float2 i = floor(p), f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(hash12(i), hash12(i + float2(1, 0)), f.x),
+                lerp(hash12(i + float2(0, 1)), hash12(i + float2(1, 1)), f.x), f.y);
+}
+
+float fbm2(float2 p) {
+    float s = 0.0, a = 0.5;
+    [unroll] for (int k = 0; k < 4; k++) {
+        s += a * vnoise2(p);
+        p = float2(p.x * 1.62 - p.y * 1.24, p.x * 1.24 + p.y * 1.62) + float2(13.7, 7.1);
+        a *= 0.5;
+    }
+    return s;
+}
+
+// Ridged Voronoi + FBM for branching frost crystals and ice ferns.
+float2 voronoiFrost(float2 p) {
+    float2 ip = floor(p), fp = frac(p);
+    float d1 = 8.0, d2 = 8.0;
+    [loop] for (int y = -1; y <= 1; y++) {
+        [loop] for (int x = -1; x <= 1; x++) {
+            float2 g = float2(x, y);
+            float2 o = hash22(ip + g);
+            float2 r = g + o - fp;
+            float dd = dot(r, r);
+            if (dd < d1) { d2 = d1; d1 = dd; }
+            else if (dd < d2) { d2 = dd; }
+        }
+    }
+    float edge = saturate(1.0 - smoothstep(0.0, 0.22, sqrt(d2) - sqrt(d1)));
+    float cell = sqrt(d1);
+    return float2(edge, cell);
+}
+
+float glitterMask(float2 p, float t, float seed) {
+    float2 ip = floor(p), fp = frac(p);
+    float2 h = hash22(ip + seed * 0.37);
+    float h1 = hash12(ip * 1.7 + seed * 0.91);
+    float d = length(fp - (0.2 + 0.6 * h));
+    float dotSpark = smoothstep(0.28, 0.0, d);
+    float tw = 0.5 + 0.5 * sin(t * 28.0 + h1 * 90.0);
+    return step(0.84, h1) * dotSpark * pow(max(tw, 0.0), 2.5);
+}
+
+// Tiled parallax snow layer in aspect-corrected UV space.
+float snowLayer(float2 p, float scale, float2 vel, float t, float density, float seed, bool mini, float stretchAmt) {
+    float2 q = p * scale - vel * t;
+    float2 ip = floor(q), fp = frac(q);
+    float acc = 0.0;
+    float2 vDir = normalize(vel + float2(1e-4, 1e-4));
+    [loop] for (int y = -1; y <= 1; y++) {
+        [loop] for (int x = -1; x <= 1; x++) {
+            float2 cell = ip + float2(x, y);
+            float2 h = hash22(cell + seed * 1.13);
+            float h2 = hash12(cell * 1.7 + seed * 3.1);
+            if (h2 > density) continue;
+            float2 sway = float2(sin(t * (2.5 + h.x * 3.0) + h.y * 20.0) * 0.14, 0.0);
+            float2 c = float2(x, y) + 0.15 + 0.7 * h + sway - fp;
+            if (!mini && stretchAmt > 0.01) {
+                float along = dot(c, vDir);
+                c -= vDir * along * (1.0 - 1.0 / (1.0 + stretchAmt));
+            }
+            float rad = (mini ? 0.16 : 0.13) * (0.55 + 0.85 * h.x);
+            float d = length(c) / rad;
+            float flake = mini ? smoothstep(1.05, 0.45, d) : exp(-d * d * 2.2) * smoothstep(1.25, 0.2, d);
+            acc += flake * (0.65 + 0.35 * h.y);
+        }
+    }
+    return saturate(acc);
+}
+
+// 1: Whiteout Snowfall Surge (§2.1)
+float3 trWhiteout(float2 uv, float t, float seed, float aspect, bool mini) {
+    float env = pow(saturate(sin(PI * t)), 1.35);
+    float peak = smoothstep(0.28, 0.50, t) * (1.0 - smoothstep(0.50, 0.72, t));
+    float swap = smoothstep(0.42, 0.58, t);
+
+    float windSign = hash12(float2(seed, 1.3)) > 0.5 ? 1.0 : -1.0;
+    float windStr = 0.55 + 0.40 * hash12(float2(seed, 2.7));
+    float2 wind = float2(windSign * windStr * (0.45 + 0.95 * env), -0.65 - 0.65 * env);
+
+    // Slight wind-shear blur on scene beneath peak blizzard.
+    float2 blurOff = float2(windSign * 0.008 * env, 0.0);
+    float3 a = src0.SampleLevel(linearClamp, uv, 0).rgb * 0.5
+             + src0.SampleLevel(linearClamp, uv + blurOff, 0).rgb * 0.25
+             + src0.SampleLevel(linearClamp, uv - blurOff, 0).rgb * 0.25;
+    float3 b = src1.SampleLevel(linearClamp, uv, 0).rgb * 0.5
+             + src1.SampleLevel(linearClamp, uv + blurOff, 0).rgb * 0.25
+             + src1.SampleLevel(linearClamp, uv - blurOff, 0).rgb * 0.25;
+    float3 scene = lerp(a, b, swap);
+
+    // Tint whiteout haze toward average sky luminance of src0 and src1 (smoothed gently across the fade).
+    float3 skyA = 0.5 * (src0.SampleLevel(linearClamp, float2(0.25, 0.12), 0).rgb + src0.SampleLevel(linearClamp, float2(0.75, 0.12), 0).rgb);
+    float3 skyB = 0.5 * (src1.SampleLevel(linearClamp, float2(0.25, 0.12), 0).rgb + src1.SampleLevel(linearClamp, float2(0.75, 0.12), 0).rgb);
+    float skyLum = dot(lerp(skyA, skyB, smoothstep(0.15, 0.85, t)), float3(0.2126, 0.7152, 0.0722));
+    float3 hazeCol = lerp(float3(0.76, 0.84, 0.94), float3(0.96, 0.95, 0.92), smoothstep(0.14, 0.58, skyLum));
+    float3 flakeCol = lerp(float3(0.90, 0.94, 1.00), float3(1.00, 0.99, 0.97), smoothstep(0.14, 0.58, skyLum));
+
+    float2 p = uv * float2(aspect, 1.0);
+    // Swirling snow cloud veil
+    float cloud = fbm2(p * 2.4 - wind * t * 1.15 + seed * 0.17);
+    float cloud2 = fbm2(p * 5.2 - wind * t * 1.9 + seed * 0.41);
+    float veil = saturate(env * (0.58 + 0.55 * cloud) + peak * (0.48 + 0.22 * cloud2));
+    if (mini) {
+        float grain = (hash12(floor(uv * texel.zw * 0.5) + floor(t * 38.4)) - 0.5) * 0.06;
+        hazeCol += grain;
+    }
+
+    // 3 parallax depth layers of procedural snow
+    float dens = saturate(0.18 + 0.82 * env);
+    float s0 = snowLayer(p, 26.0, wind * 1.0, t * 2.6, dens * 0.90, seed + 1.0, mini, 0.45 * env);
+    float s1 = snowLayer(p, 14.0, wind * 1.8, t * 2.6, dens * 0.85, seed + 5.3, mini, 0.75 * env);
+    float s2 = snowLayer(p, 6.8,  wind * 2.9, t * 2.6, dens * 0.70, seed + 11.7, mini, 1.10 * env);
+
+    float3 col = lerp(scene, hazeCol, saturate(veil * 0.96));
+    col = lerp(col, flakeCol, saturate(s0 * 0.45 * env));
+    col = lerp(col, flakeCol, saturate(s1 * 0.72 * env));
+    col = lerp(col, flakeCol * 1.03, saturate(s2 * 0.92 * pow(env, 0.75)));
+    return saturate(col);
+}
+
+// 2: Frost Wipe — Crystallize & Defrost (§2.2)
+float3 trFrostWipe(float2 uv, float t, float seed, float aspect, bool mini) {
+    float2 p = uv * float2(aspect, 1.0);
+    // Directional sweep angle (L->R, R->L, or gentle diagonal)
+    float hDir = hash12(float2(seed, 3.1));
+    float baseAng = (hDir > 0.5 ? 0.0 : PI) + (hash12(float2(seed, 5.7)) - 0.5) * 0.75;
+    float2 dir = float2(cos(baseAng), sin(baseAng));
+    float2 cUv = (uv - 0.5) * float2(1.0, 0.75);
+    float w = dot(cUv, dir) + 0.5;
+
+    // Multi-octave organic branching frost ferns (feathered ridged FBM + fine crystal facets)
+    float fb1 = fbm2(p * 6.5 + seed * 0.19);
+    float fb2 = fbm2(p * 16.0 + float2(fb1 * 1.4, -fb1 * 1.1) + seed * 0.47);
+    float2 vf2 = voronoiFrost(p * 22.0 + float2(fb1, fb2) * 0.8 + seed * 0.73);
+    float fern1 = 1.0 - abs(fb1 * 2.0 - 1.0);
+    float fern2 = 1.0 - abs(fb2 * 2.0 - 1.0);
+    float ridge = saturate(pow(max(fern1, 0.0), 2.0) * 0.45 + pow(max(fern2, 0.0), 2.2) * 0.40 + vf2.x * 0.28);
+    float noisePerturb = (fb1 - 0.5) * 0.30 + (fb2 - 0.5) * 0.12;
+
+    // Gradient for glass refraction
+    float eps = 0.012;
+    float nX = fbm2((p + float2(eps, 0)) * 6.5 + seed * 0.19) - fb1;
+    float nY = fbm2((p + float2(0, eps)) * 6.5 + seed * 0.19) - fb1;
+    float2 refractOff = float2(nX, nY) * (mini ? 0.10 : 0.14);
+
+    float sweep = lerp(-0.34, 1.34, smoothstep(0.0, 1.0, t));
+    float d = (w + noisePerturb) - sweep;
+
+    // Swap src0 -> src1 inside the opaque frosted core
+    float swap = smoothstep(0.03, -0.05, d);
+
+    // Frosted band strength (peaks around d = 0)
+    float advanceFern = smoothstep(0.24, 0.02, d) * smoothstep(-0.08, 0.04, d);
+    float frostBand = exp(-pow((d - 0.01) / 0.115, 2.0));
+    float meltRim = exp(-pow((d + 0.15) / 0.065, 2.0));
+
+    // Refracted & frosted glass blur inside the frost band
+    float2 ruv = saturate(uv + refractOff * (frostBand + advanceFern * 0.5));
+    float2 bStep = texel.xy * (5.5 * frostBand + 1.8 * advanceFern);
+    float3 sA = (src0.SampleLevel(linearClamp, ruv, 0).rgb * 2.0
+               + src0.SampleLevel(linearClamp, saturate(ruv + float2(bStep.x, 0)), 0).rgb
+               + src0.SampleLevel(linearClamp, saturate(ruv - float2(bStep.x, 0)), 0).rgb
+               + src0.SampleLevel(linearClamp, saturate(ruv + float2(0, bStep.y)), 0).rgb
+               + src0.SampleLevel(linearClamp, saturate(ruv - float2(0, bStep.y)), 0).rgb) / 6.0;
+    float3 sB = (src1.SampleLevel(linearClamp, ruv, 0).rgb * 2.0
+               + src1.SampleLevel(linearClamp, saturate(ruv + float2(bStep.x, 0)), 0).rgb
+               + src1.SampleLevel(linearClamp, saturate(ruv - float2(bStep.x, 0)), 0).rgb
+               + src1.SampleLevel(linearClamp, saturate(ruv + float2(0, bStep.y)), 0).rgb
+               + src1.SampleLevel(linearClamp, saturate(ruv - float2(0, bStep.y)), 0).rgb) / 6.0;
+    float3 base = lerp(sA, sB, swap);
+
+    // Desaturate ahead of frost into cool icy blue
+    float lum = dot(base, float3(0.2126, 0.7152, 0.0722));
+    float3 icy = lerp(base, lerp(lum.xxx, float3(0.76, 0.89, 0.99), 0.45), saturate(advanceFern * 0.65 + frostBand * 0.5));
+
+    // Branching frost crystal cover (silky frosted glass + delicate fern tips)
+    float fernCover = saturate(advanceFern * smoothstep(0.28, 0.72, ridge));
+    float glassOpacity = saturate(frostBand * (0.76 + 0.20 * ridge) + fernCover * 0.52);
+    float3 frostCol = lerp(float3(0.80, 0.90, 0.98), float3(0.95, 0.98, 1.00), saturate(ridge * 0.85 + 0.15 * fb2));
+    float3 col = lerp(icy, frostCol, glassOpacity);
+
+    // Specular ice ridge glints (and mica glitter in Miniature)
+    float spec = pow(saturate(ridge), 2.5) * (frostBand + fernCover * 0.6) * 0.36;
+    if (mini) {
+        float mica = glitterMask(p * 55.0, t, seed) * (frostBand + advanceFern * 0.5);
+        col += float3(0.95, 0.98, 1.0) * mica * 0.75;
+    }
+    col += float3(0.88, 0.96, 1.0) * spec;
+
+    // Warm condensation sheen along the defrost trailing line
+    col += float3(1.0, 0.90, 0.72) * meltRim * (0.14 + 0.16 * ridge);
+    return saturate(col);
+}
+
+// 3: Christmas Bokeh Defocus Bloom (§5)
+float3 sampleBokeh(Texture2D<float4> tex, float2 uv, float radiusPx) {
+    float3 res = tex.SampleLevel(linearClamp, uv, 0).rgb;
+    if (radiusPx >= 0.35) {
+        float3 acc = 0;
+        float wsum = 0;
+        const int N = 18;
+        [loop] for (int k = 0; k < N; k++) {
+            float r = sqrt((k + 0.5) / N);
+            float a = k * 2.399963;
+            float2 off = float2(cos(a), sin(a)) * r * radiusPx * texel.xy;
+            float3 s = tex.SampleLevel(linearClamp, saturate(uv + off), 0).rgb;
+            float lum = dot(s, float3(0.2126, 0.7152, 0.0722));
+            float w = 1.0 + 3.2 * lum * lum * lum;
+            acc += s * w;
+            wsum += w;
+        }
+        res = acc / max(wsum, 1e-4);
+    }
+    return res;
+}
+
+float3 trBokeh(float2 uv, float t, float seed, float aspect, bool mini) {
+    float env = sin(PI * t);
+    float blur = env * env;
+    float swap = smoothstep(0.32, 0.68, t);
+    float rad = blur * (mini ? 16.0 : 21.0) * (texel.z / 1280.0);
+
+    float3 a = sampleBokeh(src0, uv, rad * (1.0 - 0.25 * swap));
+    float3 b = sampleBokeh(src1, uv, rad * (0.75 + 0.25 * swap));
+    float3 col = lerp(a, b, swap);
+
+    // Layered festive fairy-light bokeh discs (warm gold, red, cream, pine green)
+    float2 p = uv * float2(aspect, 1.0);
+    float3 orbs = 0;
+    [loop] for (int layer = 0; layer < 2; layer++) {
+        float sc = layer == 0 ? 4.8 : 8.5;
+        float2 drift = float2(layer == 0 ? 0.18 : -0.24, -0.14) * t;
+        float2 q = p * sc + drift + float2(seed * (0.31 + layer * 0.43), seed * 0.19);
+        float2 ip = floor(q), fp = frac(q);
+        [loop] for (int y = -1; y <= 1; y++) {
+            [loop] for (int x = -1; x <= 1; x++) {
+                float2 cell = ip + float2(x, y);
+                float2 h = hash22(cell + seed * 0.71 + layer * 19.3);
+                float h3 = hash12(cell * 2.3 + layer * 7.1);
+                if (h3 > 0.52) continue;
+                float2 d = float2(x, y) + 0.15 + 0.7 * h - fp;
+                float radOrb = (0.20 + 0.30 * h.x) * (0.35 + 0.75 * env);
+                float dist = length(d) / max(radOrb, 1e-3);
+                float disc = mini ? smoothstep(1.03, 0.82, dist) * (0.70 + 0.30 * smoothstep(0.55, 0.92, dist))
+                                  : smoothstep(1.08, 0.55, dist) * (0.58 + 0.42 * smoothstep(0.45, 0.88, dist));
+                float3 palette = h.y < 0.40 ? float3(1.00, 0.78, 0.34)
+                               : h.y < 0.65 ? float3(0.95, 0.24, 0.20)
+                               : h.y < 0.85 ? float3(1.00, 0.94, 0.80)
+                                            : float3(0.24, 0.78, 0.42);
+                float twinkle = 0.75 + 0.25 * sin(t * 10.0 + h.x * 40.0);
+                orbs += palette * disc * twinkle * (layer == 0 ? 0.36 : 0.24);
+            }
+        }
+    }
+    col = 1.0 - (1.0 - col) * (1.0 - saturate(orbs * blur * 1.15));
+    if (mini) col += float3(1.0, 0.92, 0.72) * glitterMask(p * 46.0, t, seed) * blur * 0.45;
+    return saturate(col);
+}
+
+// 4: Candlelight Ember Dissolve (§5)
+float3 trEmber(float2 uv, float t, float seed, float aspect, bool mini) {
+    float3 a = src0.SampleLevel(linearClamp, uv, 0).rgb;
+    float3 b = src1.SampleLevel(linearClamp, uv, 0).rgb;
+    float lumA = dot(a, float3(0.2126, 0.7152, 0.0722));
+    float2 p = uv * float2(aspect, 1.0);
+    float n = fbm2(p * 6.0 + seed * 0.23);
+
+    // Dark areas fade first; bright practical lights linger like embers.
+    float key = saturate(lumA * 0.78 + n * 0.22);
+    float progress = t * 1.48 - 0.16;
+    float mixAB = smoothstep(key - 0.22, key + 0.22, progress);
+
+    // Warm candlelight glow on lingering highlights of src0
+    float linger = smoothstep(0.32, 0.82, lumA) * sin(PI * t) * (1.0 - mixAB * 0.65);
+    float edgeGlow = exp(-pow((progress - key) / 0.14, 2.0)) * sin(PI * t);
+    float3 col = lerp(a, b, mixAB);
+    col += float3(1.0, 0.56, 0.18) * (edgeGlow * (0.28 + 0.42 * lumA) + linger * 0.32);
+
+    // Rising floating ember sparks
+    float env = pow(saturate(sin(PI * t)), 1.1);
+    float3 sparks = 0;
+    [loop] for (int layer = 0; layer < 2; layer++) {
+        float sc = layer == 0 ? 11.0 : 21.0;
+        float2 q = p * sc + float2(sin(t * 2.2 + layer) * 0.3, t * (2.6 + layer * 1.5)) + seed * 0.41;
+        float2 ip = floor(q), fp = frac(q);
+        [loop] for (int y = -1; y <= 1; y++) {
+            [loop] for (int x = -1; x <= 1; x++) {
+                float2 cell = ip + float2(x, y);
+                float2 h = hash22(cell + seed * 1.7 + layer * 13.0);
+                if (hash12(cell * 3.1 + layer) > 0.34) continue;
+                float2 c = float2(x, y) + 0.2 + 0.6 * h - fp;
+                c.x += sin(t * 6.0 + h.y * 25.0) * 0.14;
+                float rad = (mini ? 0.13 : 0.10) * (0.5 + 0.7 * h.x);
+                float d = length(c) / rad;
+                float g = mini ? smoothstep(1.0, 0.3, d) : exp(-d * d * 2.6);
+                float flick = 0.6 + 0.4 * sin(t * 18.0 + h.x * 50.0);
+                sparks += lerp(float3(1.0, 0.42, 0.08), float3(1.0, 0.88, 0.45), h.y) * g * flick;
+            }
+        }
+    }
+    col += sparks * env * 0.85;
+    return saturate(col);
+}
+
+// 5: Postcard Slide-In / Deck Shuffle (§5)
+float3 trSlideIn(float2 uv, float t, float seed, float aspect, bool mini) {
+    float dir = hash12(float2(seed, 3.7)) > 0.5 ? 1.0 : -1.0;
+    float s = smoothstep(0.0, 1.0, t);
+    s = lerp(s, 1.0 - pow(saturate(1.0 - t), 3.0), 0.35);
+
+    // Outgoing postcard gently recedes a touch underneath
+    float rec = 1.0 - 0.025 * s;
+    float2 uv0 = (uv - 0.5) / rec + 0.5;
+    float3 col0 = src0.SampleLevel(linearClamp, saturate(uv0), 0).rgb * (1.0 - 0.14 * s);
+
+    // Incoming postcard slides in from side with 1.8 deg tilt that settles square
+    float offsetX = dir * (1.08 * (1.0 - s));
+    float ang = -dir * (1.9 * PI / 180.0) * sin(PI * t) * (1.0 - 0.45 * s);
+    float ca = cos(ang), sa = sin(ang);
+    float2 rel = (uv - float2(0.5 + offsetX, 0.5)) * float2(aspect, 1.0);
+    float2 rot = float2(rel.x * ca - rel.y * sa, rel.x * sa + rel.y * ca);
+    float2 p1 = rot / float2(aspect, 1.0) + 0.5;
+
+    // Soft drop shadow cast by incoming postcard onto src0
+    float2 sd = max(abs(p1 - 0.5) - 0.5, 0.0) * float2(aspect, 1.0);
+    float outsideDist = length(sd);
+    float shadow = exp(-outsideDist * 26.0) * 0.52 * (1.0 - smoothstep(0.92, 1.0, t));
+    float3 result = col0 * (1.0 - shadow);
+
+    if (p1.x >= 0.0 && p1.x <= 1.0 && p1.y >= 0.0 && p1.y <= 1.0) {
+        // Cream cardstock border (~3 px, thicker in Miniature), smoothly retracting to 0 at end
+        float borderFade = 1.0 - smoothstep(0.86, 1.0, t);
+        float pxW = (mini ? 5.0 : 3.5) * borderFade;
+        float2 bUV = pxW * texel.xy;
+        bool inBorder = p1.x < bUV.x || p1.x > 1.0 - bUV.x || p1.y < bUV.y || p1.y > 1.0 - bUV.y;
+        float3 cardCol = float3(0.95, 0.92, 0.85);
+        if (mini) cardCol *= 0.96 + 0.08 * vnoise2(p1 * float2(aspect, 1.0) * 90.0);
+        float2 inner = (p1 - bUV) / max(1.0 - 2.0 * bUV, float2(1e-3, 1e-3));
+        result = inBorder ? cardCol : src1.SampleLevel(linearClamp, saturate(inner), 0).rgb;
+    }
+    return result;
+}
+
+// 6: Golden Starburst / Bethlehem Iris (§5)
+float3 trStarburst(float2 uv, float t, float seed, float aspect, bool mini) {
+    float3 a = src0.SampleLevel(linearClamp, uv, 0).rgb;
+    float3 b = src1.SampleLevel(linearClamp, uv, 0).rgb;
+    float2 c = float2(0.5 + (hash12(float2(seed, 4.1)) - 0.5) * 0.14,
+                      0.44 + (hash12(float2(seed, 4.7)) - 0.5) * 0.10);
+    float2 d = (uv - c) * float2(aspect, 1.0);
+    float r = length(d);
+    float ang = atan2(d.y, d.x) + t * 0.22;
+
+    // Eight-pointed Bethlehem star metric (4 crisp cardinal rays + 4 diagonal secondary rays)
+    float s1 = pow(abs(cos(ang * 2.0)), 6.0);
+    float s2 = pow(abs(cos((ang + PI * 0.25) * 2.0)), 6.0);
+    float shape = 0.62 + 0.58 * s1 + 0.36 * s2;
+    float sr = r / shape;
+
+    float R = pow(smoothstep(0.0, 1.0, t), 1.35) * 1.95;
+    float feather = mini ? 0.035 : 0.085;
+    float mask = smoothstep(R + feather, R - feather, sr);
+    float3 col = lerp(a, b, mask);
+
+    // Warm golden rim + radiating diffraction rays (fading cleanly once the star opens wide)
+    float rim = exp(-pow((sr - R) / (mini ? 0.045 : 0.075), 2.0)) * sin(PI * t);
+    float rayFade = smoothstep(0.0, 0.22, t) * smoothstep(0.68, 0.36, t);
+    float rays = (0.25 + 0.75 * max(s1, s2 * 0.85)) * exp(-r * 2.4) * rayFade;
+    float3 gold = float3(1.00, 0.84, 0.40);
+    col += gold * (rim * 0.75 + rays * 0.50);
+    if (mini) {
+        float gl = glitterMask(uv * float2(aspect, 1.0) * 58.0, t, seed) * rim;
+        col += float3(1.0, 0.96, 0.78) * gl * 0.85;
+    }
+    return saturate(col);
+}
+
+// 7: Storybook Page Turn (§5)
+float3 trPageTurn(float2 uv, float t, float seed, float aspect, bool mini) {
+    float dir = hash12(float2(seed, 6.3)) > 0.5 ? 1.0 : -1.0;
+    float x = dir > 0.0 ? (1.0 - uv.x) : uv.x;
+    // Slight diagonal corner lift
+    float tilt = (uv.y - 0.5) * 0.075 * sin(PI * t);
+    float xt = x + tilt;
+
+    float R = 0.095 + 0.03 * sin(PI * t);
+    float cx = lerp(-R - 0.04, 1.0 + R + 0.06, smoothstep(0.0, 1.0, t));
+    float dx = xt - cx;
+
+    float3 b = src1.SampleLevel(linearClamp, uv, 0).rgb;
+    if (dx < -R) {
+        // Uncovered incoming page with soft cast shadow from the curled edge
+        float sh = exp((dx + R) * 11.0) * 0.42 * sin(PI * t);
+        return b * (1.0 - sh);
+    }
+    if (dx > R) {
+        // Flat outgoing page ahead of the curl, with subtle crease shade approaching the fold
+        float3 a = src0.SampleLevel(linearClamp, uv, 0).rgb;
+        float crease = exp(-(dx - R) * 18.0) * 0.14 * sin(PI * t);
+        return a * (1.0 - crease);
+    }
+
+    // On the cylindrical curl [-R, +R]
+    float uCyl = clamp(dx / R, -1.0, 1.0);
+    float phi = asin(uCyl);
+    float shade = 0.80 + 0.20 * cos(phi);
+    float spec = pow(saturate(cos(phi)), 6.0) * 0.14;
+
+    // Back-face of turning page curls back over onto the uncovered side (dx < 0)
+    float xBack = cx - R * (PI + phi);
+    float uBack = dir > 0.0 ? (1.0 - (xBack - tilt)) : (xBack - tilt);
+    if (dx < 0.0 && cx > 0.02 && cx < 1.02) {
+        float3 paper = float3(0.93, 0.89, 0.81);
+        if (mini) paper *= 0.94 + 0.12 * fbm2(uv * float2(aspect, 1.0) * 32.0);
+        float3 ghost = (uBack >= 0.0 && uBack <= 1.0) ? src0.SampleLevel(linearClamp, float2(saturate(uBack), uv.y), 0).rgb : paper;
+        float curlLight = 0.72 + 0.28 * cos(phi);
+        float3 backCol = lerp(paper, ghost, 0.14) * curlLight + spec * 0.75;
+        return saturate(backCol);
+    }
+
+    // Front curved surface of outgoing page
+    float xFront = cx + R * phi;
+    float uFront = dir > 0.0 ? (1.0 - (xFront - tilt)) : (xFront - tilt);
+    if (uFront >= 0.0 && uFront <= 1.0) {
+        float3 a = src0.SampleLevel(linearClamp, float2(saturate(uFront), uv.y), 0).rgb;
+        return saturate(a * shade + spec * 0.4);
+    }
+    return b;
+}
+
+// 8: Gift-Wrap Ribbon Unwrap (§5)
+float3 trRibbon(float2 uv, float t, float seed, float aspect, bool mini) {
+    bool vertical = hash12(float2(seed, 8.1)) > 0.35;
+    float coord = vertical ? abs(uv.x - 0.5) : abs(uv.y - 0.5);
+    float along = vertical ? uv.y : uv.x;
+
+    // Phase 1 (0..0.24): festive red & gold ribbon appears across the seam
+    // Phase 2 (0.20..0.95): halves part cleanly from the center to unwrap src1
+    float ribbonIn = smoothstep(0.0, 0.20, t);
+    float open = smoothstep(0.18, 0.96, t) * 0.56;
+    float wave = sin(along * PI * 3.0 + t * 5.0) * 0.008 * sin(PI * t);
+    float d = coord - open + wave;
+
+    float3 b = src1.SampleLevel(linearClamp, uv, 0).rgb;
+    float ribW = (vertical ? 0.042 : 0.068) * ribbonIn;
+
+    if (d < 0.0) {
+        // Revealed src1 with soft drop shadow near the parting ribbon edge
+        float sh = exp(d * 32.0) * 0.42 * (1.0 - smoothstep(0.88, 1.0, t));
+        return b * (1.0 - sh);
+    }
+
+    // Shift src0 slightly outward with the unwrapping paper
+    float2 uv0 = uv;
+    if (vertical) uv0.x = saturate(uv.x + (uv.x < 0.5 ? open : -open) * 0.55);
+    else          uv0.y = saturate(uv.y + (uv.y < 0.5 ? open : -open) * 0.55);
+    float3 a = src0.SampleLevel(linearClamp, uv0, 0).rgb;
+
+    if (d < ribW && ribW > 1e-4) {
+        float u = d / ribW;
+        float silk = 0.84 + 0.16 * sin(u * PI) + 0.08 * sin(along * 26.0 + t * 6.0);
+        float3 redSatin = float3(0.72, 0.10, 0.15) * silk;
+        float3 goldTrim = float3(0.95, 0.78, 0.32) * (0.88 + 0.12 * sin(along * 40.0));
+        // Twin stitched gold borders along the crimson ribbon
+        float goldEdge = smoothstep(0.16, 0.08, u) + smoothstep(0.84, 0.92, u)
+                       + smoothstep(0.24, 0.21, abs(u - 0.5)) * 0.0;
+        float3 rib = lerp(redSatin, goldTrim, saturate(goldEdge));
+        if (mini) {
+            float weave = 0.92 + 0.16 * sin(along * 180.0);
+            rib *= weave;
+            rib += float3(1.0, 0.92, 0.62) * glitterMask(uv * float2(aspect, 1.0) * 65.0, t, seed) * 0.60;
+        }
+        return saturate(rib);
+    }
+
+    // Subtle shadow right next to the ribbon band on src0
+    float ribSh = exp(-(d - ribW) * 45.0) * 0.28 * ribbonIn;
+    return a * (1.0 - ribSh);
+}
+
+// 9: Snow Globe Shake (§5)
+float3 trSnowGlobe(float2 uv, float t, float seed, float aspect, bool mini) {
+    float env = sin(PI * t);
+    float env2 = env * env;
+    float swap = smoothstep(0.38, 0.62, t);
+
+    // Brief shake jitter + glass-dome barrel refraction toward edges
+    float shake = sin(t * 26.0 + seed) * 0.005 * env2;
+    float2 q = (uv - 0.5) * float2(aspect, 1.0);
+    float r = length(q);
+    float2 refrUv = uv + (uv - 0.5) * (r * r * 0.075 * env) + float2(shake, shake * 0.35);
+
+    float3 a = src0.SampleLevel(linearClamp, saturate(refrUv), 0).rgb;
+    float3 b = src1.SampleLevel(linearClamp, saturate(refrUv), 0).rgb;
+    float3 col = lerp(a, b, swap);
+
+    // Swirling snow vortex inside the dome
+    float swirlAng = (1.6 * env + 0.55 * t) * (hash12(float2(seed, 9.1)) > 0.5 ? 1.0 : -1.0);
+    float cs = cos(swirlAng), sn = sin(swirlAng);
+    float2 sp = float2(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
+    float dens = saturate(0.25 + 0.75 * env);
+    float f0 = snowLayer(sp, 18.0, float2(0.5, -0.9), t * 2.2, dens, seed + 2.1, mini, 0.5 * env);
+    float f1 = snowLayer(q + float2(0, t * 0.25), 9.5, float2(-0.7, -1.3), t * 2.2, dens * 0.85, seed + 8.4, mini, 0.7 * env);
+
+    // Glass dome edge tint, specular highlight arc, and subtle curved vignette
+    float domeRim = smoothstep(0.68, 1.18, r) * env;
+    float specArc = smoothstep(0.55, 0.92, r) * smoothstep(1.18, 0.86, r)
+                  * smoothstep(0.2, 0.85, dot(normalize(q + 1e-4), normalize(float2(-0.65, -0.75)))) * env;
+    col = lerp(col, col * float3(0.82, 0.89, 0.98), domeRim * 0.55);
+    col = lerp(col, float3(0.95, 0.97, 1.0), saturate((f0 * 0.65 + f1 * 0.85) * env2 * 1.15));
+    col += float3(0.88, 0.95, 1.0) * specArc * (mini ? 0.32 : 0.42);
+    return saturate(col);
+}
+
 // ---------------------------------------------------------------- crossfade / present
 float4 PS_Blend(VO i) : SV_Target {
     float3 a = src0.SampleLevel(linearClamp, i.uv, 0).rgb;
@@ -136,6 +662,20 @@ float4 PS_Blend(VO i) : SV_Target {
     bool mini = grade1.z > 0.5;
     // S-key style switch (tid < 0): always crisp smooth dissolve, never stepped on twos.
     if (tid < 0) return float4(lerp(a, b, smoothstep(0, 1, tRaw)), 1);
+
     float t = mini ? saturate(floor(tRaw * 38.4 + 0.5) / 38.4) : tRaw;
+    float seed = frame.z;
+    float aspect = max(frame.w, 0.5);
+
+    if (tid == 1) return float4(trWhiteout(i.uv, t, seed, aspect, mini), 1);
+    if (tid == 2) return float4(trFrostWipe(i.uv, t, seed, aspect, mini), 1);
+    if (tid == 3) return float4(trBokeh(i.uv, t, seed, aspect, mini), 1);
+    if (tid == 4) return float4(trEmber(i.uv, t, seed, aspect, mini), 1);
+    if (tid == 5) return float4(trSlideIn(i.uv, t, seed, aspect, mini), 1);
+    if (tid == 6) return float4(trStarburst(i.uv, t, seed, aspect, mini), 1);
+    if (tid == 7) return float4(trPageTurn(i.uv, t, seed, aspect, mini), 1);
+    if (tid == 8) return float4(trRibbon(i.uv, t, seed, aspect, mini), 1);
+    if (tid == 9) return float4(trSnowGlobe(i.uv, t, seed, aspect, mini), 1);
+
     return float4(lerp(a, b, smoothstep(0, 1, t)), 1);
 }
