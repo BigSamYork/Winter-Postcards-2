@@ -57,18 +57,41 @@
 325 RCDATA "../textures/falls_a.jpg"
 425 RCDATA "../textures/falls_s.jpg"
 
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
+
+// tools/build.ps1 compiles this script twice: once for the player and once with WP_TOOL for wp-tool.
+#ifdef WP_TOOL
+#define WP_DESCRIPTION "Winter Postcards 2 tool (offline renders and studies)"
+#define WP_INTERNAL "wp-tool"
+#define WP_FILENAME "wp-tool.exe"
+#else
+#define WP_DESCRIPTION "Winter Postcards 2"
+#define WP_INTERNAL "WinterPostcards"
+#define WP_FILENAME "WinterPostcards.exe"
+#endif
+
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 2,0,0,1
 PRODUCTVERSION 2,0,0,1
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "FileDescription", "Winter Postcards 2"
-      VALUE "ProductName", "Winter Postcards 2"
+      VALUE "CompanyName", "BigSamYork"
+      VALUE "FileDescription", WP_DESCRIPTION
       VALUE "FileVersion", "2.0.0-r1"
+      VALUE "InternalName", WP_INTERNAL
+      VALUE "LegalCopyright", "Copyright (C) 2026 BigSamYork"
+      VALUE "OriginalFilename", WP_FILENAME
+      VALUE "ProductName", "Winter Postcards 2"
       VALUE "ProductVersion", "2.0.0-r1"
+      VALUE "Comments", "https://github.com/BigSamYork/Winter-Postcards-2"
     END
   END
   BLOCK "VarFileInfo"

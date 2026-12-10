@@ -4,6 +4,41 @@ Read this first, then `PLAN.md`. Everything listed as done below was compiled, r
 `README.md` (build, keys, tools) and `docs/ARCHITECTURE.md` (how a frame is made) are now the stable overview.
 This file holds the working state.
 
+## Session 9 (in progress, paused for the user's commute; nothing committed yet)
+The user's requests this session, in order:
+1. **First, before any other build:** Defender flagged the released `WinterPostcards.exe` (v2.0.0-r1-s8.1) on the
+   user's PC (no threat name given). Not reproducible here: `MpCmdRun -Scan -ScanType 3` with cloud protection on
+   finds nothing in the release .exes, the source ZIP or the unpacked source. Nothing in the code is malicious, and no
+   token or local path is in the .exe. The likely triggers are the ML signals of an unsigned file whose `.rsrc` is
+   6.4 MB at entropy 7.83 (the embedded JPEG textures look like a packed payload), the `bcrypt` import and the thin
+   metadata. **Done in the working tree (not committed):**
+   - `player_main.cpp`: `routeSeed()` (clocks and ids mixed with `hashCombine`) replaces `BCryptGenRandom`;
+     `bcrypt.lib` dropped; the `SetProcessDPIAware` call removed (the manifest now declares the same).
+   - `src/app.manifest` (asInvoker, Windows 10/11 `supportedOS`, `dpiAware` true), embedded by `player.rc`.
+   - `player.rc`: full VERSIONINFO (CompanyName, LegalCopyright, OriginalFilename…); compiled twice by
+     `build.ps1`, the second time with `/d WP_TOOL` into `out\obj\tool.res` for `wp-tool.exe`.
+   - `build.ps1`: `/guard:cf` (compile and link), explicit `/DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT`; objects are
+     rebuilt when the compiler flags change (`out\obj\cl-flags.txt`). `/CETCOMPAT` left out on purpose (shadow
+     stacks have crashed some GPU drivers; the RTX 2080 is untested).
+   - **Built and checked (session 9):** full rebuild 0 warnings (70 s); the player .exe has CFG on
+     (DllCharacteristics 0xC160), the manifest embedded, no `bcrypt` import, full version info (`wp-tool.exe` its
+     own); `MpCmdRun` finds no threats; `/w` starts and runs. Still to do: `/c`, a `wp-tool shot`, commit.
+   - **Next:** tell the user the lasting fixes are theirs to choose:
+     submit the new .exe to Microsoft as a false positive (microsoft.com/wdsi/filesubmission, "Software developer")
+     and/or sign it (SignPath Foundation for open source, or Azure Trusted Signing). If it is flagged again, the next
+     lever is shipping the textures beside the .exe in a ZIP (lower `.rsrc` entropy), which gives up the single file.
+2. Photorealistic backgrounds in every scene, compared with the real locations (downtown Trempealeau, WI is most likely plate 21's
+   Driftless town, since Trempealeau is in the Driftless Area; Lower Falls 1, Lake McDonald 22, Lake Superior 20, Banff-like avenue 11/25…). Public-domain
+   photographs may be used ("Feel free to paste in real public domain trees"). US National Park Service photos are
+   public domain. Never use or commit the original's plate photographs.
+3. The Snowman has 4 arms; it should have 2.
+4. Ugly Christmas vests on the baby polar bears (cubs).
+5. The whale: the tail splash needs work; it should bend more as its head goes under; it rises too far out of the water.
+6. Water: the user dislikes the current look; match Winter Postcards 1, whose water was its photographs gently
+   warped (`docs/spec/scenes.md` §4.5; the upstream clone is in
+   `C:\Users\lakdu\.copilot\session-state\fdd6563f-66cc-4e2b-bcf5-7a28d5fc74c5\files\upstream`).
+7. Background trees must look real; public-domain tree photographs may be pasted in.
+
 ## 000000. Session 8 summary (the Lower Falls, start-up, a realistic Claudia, the first release)
 The user asked to carry on from session 7's list, then to make Claudia as realistic as possible from claudia.gallery,
 then for her streak to be Christmas red or green at random, and finally to merge the PR on GitHub, build the Windows

@@ -4,7 +4,6 @@
 #include "../core/image.hpp"
 #include <shellapi.h>
 #include <shlobj.h>
-#include <bcrypt.h>
 #include <chrono>
 #include <cwchar>
 #include <memory>
@@ -30,6 +29,18 @@ constexpr float kScales[] = {1.f, .85f, .72f, .6f, .5f};
 constexpr int kLevels = int(std::size(kScales));
 
 std::wstring widen(const char* s) { std::wstring w; while (*s) w += wchar_t(*s++); return w; }
+
+// A different route each run. The shuffle needs variety, not secrecy, so the clocks and ids are mixed.
+uint32_t routeSeed() {
+    LARGE_INTEGER qpc{}; QueryPerformanceCounter(&qpc);
+    FILETIME ft{}; GetSystemTimeAsFileTime(&ft);
+    uint32_t h = hashCombine(uint32_t(qpc.QuadPart), uint32_t(qpc.QuadPart >> 32));
+    h = hashCombine(h, ft.dwLowDateTime);
+    h = hashCombine(h, ft.dwHighDateTime);
+    h = hashCombine(h, GetCurrentProcessId());
+    h = hashCombine(h, GetCurrentThreadId());
+    return hashCombine(h, uint32_t(reinterpret_cast<uintptr_t>(&qpc) >> 4));
+}
 
 struct Options {
     Mode mode = Mode::Show; bool garage = false; HWND parent = nullptr;
@@ -64,9 +75,7 @@ public:
         createSwapChain();
         overlay.init(); overlay.attach(swap.Get());
 
-        uint32_t seed = opt.seed;
-        if (!opt.seeded && BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&seed), sizeof seed, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0)
-            throw std::runtime_error("Cannot choose a route");
+        uint32_t seed = opt.seeded ? opt.seed : routeSeed();
         clock = std::make_unique<JourneyClock>(seed);
         clock->settingSeconds = loadHold();
         if (opt.cardStory >= 0) clock->force(Story(opt.cardStory), opt.cardPlate, shuffleKey(seed ^ 0x51ed27u));
@@ -486,7 +495,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     try {
         Options o = parse(); gMode = o.mode;
         if (o.mode == Mode::Config) { MessageBoxW(nullptr, kAbout, kCaption, MB_OK); return 0; }
-        SetProcessDPIAware();
         auto app = std::make_unique<App>(o);
         app->create(inst);
         app->run();

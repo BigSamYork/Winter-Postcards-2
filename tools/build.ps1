@@ -32,7 +32,10 @@ New-Item -ItemType Directory -Force out\obj | Out-Null
 $opt = if ($Config -eq "Debug") { @("/Od", "/Zi", "/D_DEBUG") } else { @("/O2", "/DNDEBUG") }
 $srcs = Get-ChildItem src -Recurse -Filter *.cpp | Where-Object { $_.Name -notlike "*_main.cpp" } | ForEach-Object { $_.FullName }
 $mains = Get-ChildItem src\app -Filter *_main.cpp | ForEach-Object { $_.FullName }
-$libs = @("d3d11.lib", "dxgi.lib", "d3dcompiler.lib", "windowscodecs.lib", "ole32.lib", "oleaut32.lib", "user32.lib", "gdi32.lib", "shell32.lib", "advapi32.lib", "d2d1.lib", "dwrite.lib", "winmm.lib", "bcrypt.lib", "uuid.lib")
+$libs = @("d3d11.lib", "dxgi.lib", "d3dcompiler.lib", "windowscodecs.lib", "ole32.lib", "oleaut32.lib", "user32.lib", "gdi32.lib", "shell32.lib", "advapi32.lib", "d2d1.lib", "dwrite.lib", "winmm.lib", "uuid.lib")
+# Control Flow Guard, ASLR (high entropy) and DEP: the standard hardening of a modern Windows executable.
+$hardenCl = @("/guard:cf")
+$hardenLink = @("/guard:cf", "/DYNAMICBASE", "/HIGHENTROPYVA", "/NXCOMPAT")
 
 # Shaders: every entry point is compiled here with fxc and embedded as bytecode named after it (compiling PS_Mesh
 # at run time takes about 40 s). An entry is recompiled only when its source changed; the compiles run in parallel.
@@ -71,6 +74,8 @@ if (Test-Path $fxc) {
 
 & rc.exe /nologo /i out\obj /fo out\obj\player.res src\player.rc
 if ($LASTEXITCODE) { throw "rc failed" }
+& rc.exe /nologo /i out\obj /d WP_TOOL /fo out\obj\tool.res src\player.rc
+if ($LASTEXITCODE) { throw "rc failed (tool)" }
 # Incremental: recompile a source only if it, or anything it includes (recursively), is newer than its object.
 $depCache = @{}
 function Get-Deps([string]$file) {
@@ -85,23 +90,28 @@ function Get-Deps([string]$file) {
     $depCache[$file] = $list | Select-Object -Unique
     return $depCache[$file]
 }
+$clBase = @("/nologo", "/c", "/std:c++17", "/EHsc", "/W4", "/wd4100", "/wd4201", "/wd4324", "/MP", "/DUNICODE", "/D_UNICODE") + $hardenCl + $opt
+# Objects compiled with other flags are stale too.
+$flagFile = "out\obj\cl-flags.txt"; $flagSig = $clBase -join " "
+$flagsChanged = -not (Test-Path $flagFile) -or (Get-Content $flagFile -Raw).Trim() -ne $flagSig
 $stale = @()
 foreach ($s in ($srcs + $mains)) {
     $obj = "out\obj\" + [IO.Path]::GetFileNameWithoutExtension($s) + ".obj"
-    if (-not (Test-Path $obj)) { $stale += $s; continue }
+    if ($flagsChanged -or -not (Test-Path $obj)) { $stale += $s; continue }
     $t = (Get-Item $obj).LastWriteTimeUtc
     $newest = (@($s) + (Get-Deps $s) | ForEach-Object { (Get-Item $_).LastWriteTimeUtc } | Sort-Object -Descending | Select-Object -First 1)
     if ($newest -gt $t) { $stale += $s }
 }
 if ($stale.Count) {
     Write-Host "Compiling $($stale.Count) file(s)"
-    $clArgs = @("/nologo", "/c", "/std:c++17", "/EHsc", "/W4", "/wd4100", "/wd4201", "/wd4324", "/MP", "/DUNICODE", "/D_UNICODE", "/Fo:out\obj\") + $opt + $stale
+    $clArgs = $clBase + @("/Fo:out\obj\") + $stale
     & cl.exe @clArgs
     if ($LASTEXITCODE) { throw "Compile failed" }
+    [IO.File]::WriteAllText((Join-Path $root $flagFile), $flagSig)
 }
 $objs = $srcs | ForEach-Object { "out\obj\" + [IO.Path]::GetFileNameWithoutExtension($_) + ".obj" }
-& link.exe /nologo /OUT:out\WinterPostcards.exe /SUBSYSTEM:WINDOWS @objs out\obj\player_main.obj out\obj\player.res @libs
+& link.exe /nologo /OUT:out\WinterPostcards.exe /SUBSYSTEM:WINDOWS @hardenLink @objs out\obj\player_main.obj out\obj\player.res @libs
 if ($LASTEXITCODE) { throw "Link (player) failed" }
-& link.exe /nologo /OUT:out\wp-tool.exe /SUBSYSTEM:CONSOLE @objs out\obj\tool_main.obj out\obj\player.res @libs
+& link.exe /nologo /OUT:out\wp-tool.exe /SUBSYSTEM:CONSOLE @hardenLink @objs out\obj\tool_main.obj out\obj\tool.res @libs
 if ($LASTEXITCODE) { throw "Link (tool) failed" }
 Write-Host "Built out\WinterPostcards.exe and out\wp-tool.exe"
