@@ -56,8 +56,9 @@ struct FogDesc { V3 color{.6f, .65f, .72f}; float density = .004f; float heightF
 
 // A photograph behind the set (render/backdrop.hpp), placed in card pixels: photo pixel (u, v) shows at card pixel
 // (x0 + scale u, y0 + scale v) of the 1280 x 600 lens. exposure scales it in the scene's light (1: the photograph's
-// own brightness after the plate's exposure and tone-map), tint colours it (night grades). id 0: none.
-struct BackdropDesc { int id = 0; float x0 = 0, y0 = 0, scale = 1, exposure = 1; V3 tint{1, 1, 1}; };
+// own brightness after the plate's exposure and tone-map), tint colours it (night grades), sun draws the set's sun
+// disc and glow over it (0..1). id 0: none.
+struct BackdropDesc { int id = 0; float x0 = 0, y0 = 0, scale = 1, exposure = 1; V3 tint{1, 1, 1}; float sun = 0; };
 
 struct PostDesc {
     float exposure = 1, bloom = .06f, vignette = .25f, grain = 0, saturation = 1.05f, contrast = 1.05f;

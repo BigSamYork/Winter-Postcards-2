@@ -313,9 +313,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         e.skyAmb = {.36f, .42f, .62f}; e.groundAmb = {.44f, .42f, .5f}; e.rim = {1.4f, 1.f, .8f};
         // As the photograph: blue-grey sky above a peach-pink horizon, the sun ~9 degrees up on the right,
         // and calm water that mirrors the lilac sky (not the orange of a sunset).
-        e.sky.zenith = {.07f, .12f, .28f}; e.sky.horizon = {.92f, .7f, .64f}; e.sky.groundHaze = {.8f, .7f, .72f};
+        e.sky.zenith = {.2f, .3f, .55f}; e.sky.horizon = {.78f, .8f, .88f}; e.sky.groundHaze = {.74f, .76f, .84f};
         e.sky.sunDir = normalize({.345f, .16f, -1}); e.sky.sunColor = {2.6f, 1.7f, 1.2f}; e.sky.sunSize = .9f; e.sky.sunGlow = .55f; e.sky.clouds = .15f; e.sky.cloudShade = .5f;
-        e.fog = {{.8f, .7f, .72f}, .0028f, .015f, 30}; e.exposure = .9f;
+        e.fog = {{.74f, .76f, .84f}, .0018f, .015f, 30}; e.exposure = .82f; e.bloom = .6f;
         e.reflections = true; e.waterLevel = -.24f;
         // Near snow bank (sastrugi) where the bears walk, ending in a wet rim above the open lead.
         auto bankEdge = [](float x) { return -11.2f - 1.2f * std::sin(x * .21f) - .6f * std::sin(x * .53f + 1.f); };
@@ -331,7 +331,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             return n.y < .6f ? Paint{rgb(0xb8d4e4), M_ICE} : Paint{SNOW, M_SNOW};
         });
         // Open lead (dark water) and floes beyond.
-        water.grid(-400, -60, 400, -8, 40, 26, [](float, float) { return -.24f; }, [](float, float, float, V3) { return Paint{rgb(0x0c1a26), M_WATER}; });
+        water.grid(-400, -60, 400, -8, 40, 26, [](float, float) { return -.24f; }, [](float, float, float, V3) { return Paint{rgb(0x1a2236), M_WATER}; });
         Rng r(23);
         for (int n = 0; n < 55; n++) {
             float z = -mix(24.f, 60.f, r.uni()), x = r.range(-90, 90), R = r.range(2.5f, 9.f);
@@ -339,11 +339,10 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             if (z + R > -24.f && std::fabs(x) - R < 18.f) continue;
             k.add(iceFloe(s, 230u + uint32_t(n), R, .35f), M4::trs({x, -.3f, z}, Q::ry(r.range(0, 6))));
         }
-        // Pack ice to the horizon with pressure ridges.
-        k.stat.grid(-900, -2600, 900, -58, 120, 90, [](float x, float z) {
-            float ridge = std::pow(1 - std::fabs(noise2(x * .02f, z * .015f, 77)), 6.f) * 1.2f;
-            return -.1f + ridge + .2f * fbm2(x * .05f, z * .05f, 3, 7);
-        }, [](float, float, float, V3 n) { return n.y < .75f ? Paint{rgb(0x9cc0d4), M_ICE} : Paint{SNOW * .97f, M_SNOW}; });
+        // The sky and the pack ice to the horizon: the US Fish and Wildlife Service's photograph of clouds and ice on
+        // the Chukchi Sea (public domain), its horizon on the lens horizon, warmed toward the low sun, which is drawn
+        // over it. The 3D water, floes and bank meet its far ice field about 60 m out.
+        e.backdrop = {2, 0, 243 - 1240 * 2560.f / 3840 * .5f, .5f, 1.f, {1.08f, .98f, .95f}, 1.f};
         out->actionCenter = lens.ground(640, 494);
         break;
     }

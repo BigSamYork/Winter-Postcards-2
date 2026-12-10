@@ -21,6 +21,7 @@ OUT = os.path.join(ROOT, 'textures', 'backdrops')
 #   sky: False keeps the photograph's own sky (mask all white).
 BACKDROPS = {
     'mcdonald': dict(src='mcdonald_feb.jpg', crop=(0, 0, 3840, 900), width=2560, sky_tol=.075, sky_rows=60, smooth=7),
+    'arctic': dict(src='arctic_clouds3.jpg', crop=(0, 0, 3840, 1360), width=2560, sky=False),
 }
 
 

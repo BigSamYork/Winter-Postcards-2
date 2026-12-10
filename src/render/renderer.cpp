@@ -293,7 +293,7 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
         put4(cb.skyAurora, s.auroraColor, s.cloudShade); cb.skyMisc[0] = s.meteor; cb.skyMisc[1] = s.milkyWay;
         const auto& bd = f.backdrop;
         cb.backdropA[0] = bd.x0; cb.backdropA[1] = bd.y0; cb.backdropA[2] = bd.scale; cb.backdropA[3] = backdropSRV ? 1.f : 0.f;
-        put4(cb.backdropB, bd.tint * (bd.exposure / std::max(f.post.exposure, 1e-3f)), 0);
+        put4(cb.backdropB, bd.tint * (bd.exposure / std::max(f.post.exposure, 1e-3f)), bd.sun);
         gpu->upload(sceneCB.Get(), &cb, sizeof cb);
     };
 

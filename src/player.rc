@@ -59,6 +59,8 @@
 // Photographic backdrops (src/render/backdrop.cpp kBackdrops; colour 500 + id, mask 600 + id).
 501 RCDATA "../textures/backdrops/mcdonald_c.jpg"
 601 RCDATA "../textures/backdrops/mcdonald_m.jpg"
+502 RCDATA "../textures/backdrops/arctic_c.jpg"
+602 RCDATA "../textures/backdrops/arctic_m.jpg"
 
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
 

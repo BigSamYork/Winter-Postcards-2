@@ -893,7 +893,7 @@ float4 shadeSurface(PSIn i, bool front) {
         if (m == 7 && !river) {
             // Still water is almost all reflection at these low angles (a photograph shows it nearly as bright as the
             // sky above the horizon); beneath it only a dark body lit by the sky, not the sun.
-            float fw = (0.02 + 0.98 * pow(1 - nv, 3)) * (1 - s.foam);
+            float fw = (0.02 + 0.98 * pow(1 - nv, 4)) * (1 - s.foam);
             float3 deep = s.albedo * (skyAmb.rgb * .6 + groundAmb.rgb * .2) + s.emit;
             col = lerp(deep, refl, saturate(fw * 1.05));
         } else col = lerp(body, refl, fres * (m == 7 ? .95 : .65));
@@ -1016,7 +1016,12 @@ float4 PS_Sky(SkyOut i) : SV_Target {
         float2 uv = (card - backdropA.xy) / (backdropA.z * float2(W, H));
         if (all(uv > 0) && all(uv < 1)) {
             float4 ph = backdropTex.Sample(linearClamp, uv);
-            col = lerp(col, invAces(ph.rgb) * backdropB.rgb, ph.a);
+            float3 photo = invAces(ph.rgb) * backdropB.rgb;
+            // The set's sun over the photograph (it lights the 3D set, so it should show where it is).
+            float cs = dot(d, normalize(skySunDir.xyz));
+            photo += backdropB.w * skySunCol.rgb * (pow(saturate(cs), 30) * .2 + pow(saturate(cs), 300) * .8 + pow(saturate(cs), 3000) * 3 +
+                                                    smoothstep(.99994, .99997, cs) * 30);
+            col = lerp(col, photo, ph.a);
         }
     }
     return float4(col, 5000);
