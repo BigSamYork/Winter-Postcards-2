@@ -39,6 +39,7 @@ hybrid backdrop with the river and much taller bluffs (Queen's Bluff).
   Main Street (GFDL / CC BY-SA, session folder `files\ref\trempealeau`) are reference only: never commit them.
 
 ### Next session: start here
+The remaining work is split for two agents in `docs/WORK-SPLIT.md` (A: places, signs; B: transitions).
 1. **Plate 21's buildings** after the real ones (reference only): the 1888 Hankey Building (red brick, cream stone
    bands, corner turret with a conical roof, round-arched upper windows), the 1895 Masonic Building (dark green
    storefront, maroon awnings), the white clapboard Trempealeau Hotel. The giant window wall on the left reads as a toy.
