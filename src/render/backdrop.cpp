@@ -19,6 +19,7 @@ const char* const kBackdrops[] = {
     "arctic",     // 2  plate 23: clouds and pack ice on the Chukchi Sea, USFWS Alaska, public domain
     "yellowstone",   // 3  plate 1: the Lower Falls from Lookout Point in snow, YellowstoneNPS, public domain
     "zion",          // 4  plates 6-9, 15: the Towers of the Virgin in spring snow, Zion NP, public domain
+    "trempealeau",   // 5  plate 21: the Mississippi and the Minnesota bluffs from the Trempealeau refuge (USFWS), made taller
 };
 
 struct Image { UINT w = 0, h = 0; std::vector<uint8_t> rgba; };

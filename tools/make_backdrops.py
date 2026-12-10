@@ -23,6 +23,12 @@ BACKDROPS = {
     'mcdonald': dict(src='mcdonald_feb.jpg', crop=(0, 0, 3840, 900), width=2560, sky_tol=.075, sky_rows=60, smooth=7),
     'arctic': dict(src='arctic_clouds3.jpg', crop=(0, 0, 3840, 1360), width=2560, sky=False),
     'zion': dict(src='zion_spring.jpg', crop=(0, 0, 3840, 1634), width=2560, sky_tol=.06, sky_rows=80, smooth=5),
+    # Plate 21 (downtown Trempealeau): the river and the bluffs beyond the end of Main Street, a hybrid (see
+    # trempealeau()). 2000 x 600 output pixels cover card columns 300-1300 and rows 0-300 (scale .5); the frozen
+    # river's far shore lands on card row 193, just above the lens horizon.
+    'trempealeau': dict(builder='trempealeau', src='trempealeau_refuge.jpg', width=2000, height=600, waterline=386,
+                        stretch=2.6, prow=1.1, prow_x=1450, prow_w=190, river_stretch=1.5,
+                        sky_tol=.035, sky_rows=60, smooth=9, erode=6),
     # The Lower Falls from Lookout Point in winter: the whole card but the spur in front (photo-first, like the
     # original's plates). The falls and the river are animated by the sky shader.
     'yellowstone': dict(src='yellowstone_lookout.jpg', crop=(0, 0, 3840, 1800), width=2560, sky=False,
@@ -74,7 +80,47 @@ def poly_mask(size, polys, scale, crop, feather):
     return m.filter(ImageFilter.GaussianBlur(feather)) if feather else m
 
 
+def trempealeau(cfg):
+    """A hybrid: the US Fish and Wildlife Service's winter photograph from the Trempealeau refuge across the frozen
+    Mississippi to the Minnesota bluffs (Great River Bluffs, where Queen's and King's Bluffs stand), with the bluffs
+    stretched about three times taller and the prow toward the right (Queen's Bluff) taller still, for drama. The
+    observation deck's telescope in front of the far shore is painted out first."""
+    a = np.asarray(Image.open(os.path.join(SRC, cfg['src'])).convert('RGB'), dtype=np.float32)
+    # Paint out the telescope (columns 1070-1235 from row 425) with the shore and ice 170 px to its left.
+    a[425:700, 1070:1235] = a[425:700, 900:1065]
+    for k in range(12):   # feather the seams
+        w = (k + 1) / 13
+        a[425:700, 1070 + k] = a[425:700, 1070 + k] * w + a[425:700, 1069] * (1 - w)
+        a[425:700, 1234 - k] = a[425:700, 1234 - k] * w + a[425:700, 1235] * (1 - w)
+    sh, sw, _ = a.shape
+    Wc, Hc, water = cfg['width'], cfg['height'], cfg['waterline']
+    ws, river_end = 464.0, 660.0                      # source waterline (the far shore's foot), the deck rail
+    hs = sw / Wc                                      # source pixels per output pixel
+    xs = np.arange(Wc, dtype=np.float32) * hs
+    k = cfg['stretch'] + cfg['prow'] * np.exp(-((xs - cfg['prow_x']) / cfg['prow_w']) ** 2)
+    ys = np.arange(Hc, dtype=np.float32)[:, None]
+    sy = np.where(ys < water, ws - (water - ys) * hs / k[None, :], ws + (ys - water) * hs / cfg['river_stretch'])
+    sy = np.clip(sy, 0, river_end)
+    sx = np.broadcast_to(xs[None, :], sy.shape)
+    x0 = np.floor(sx).astype(int).clip(0, sw - 2); y0 = np.floor(sy).astype(int).clip(0, sh - 2)
+    fx = (sx - x0)[..., None]; fy = (sy - y0)[..., None]
+    out = (a[y0, x0] * (1 - fx) * (1 - fy) + a[y0, x0 + 1] * fx * (1 - fy) + a[y0 + 1, x0] * (1 - fx) * fy + a[y0 + 1, x0 + 1] * fx * fy)
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8))
+
+
 def make(name, cfg):
+    if cfg.get('builder') == 'trempealeau':
+        img = trempealeau(cfg)
+        w = img.width
+        cfg = dict(cfg, crop=(0, 0, w, img.height))
+        cover = skyline_mask(img, cfg['sky_tol'], cfg['sky_rows'], cfg['smooth'])
+        # Pull the edge down past the haze that clings to the stretched crests, then soften the steps the stretch makes.
+        cover = cover.filter(ImageFilter.MinFilter(cfg.get('erode', 1) * 2 + 1)).filter(ImageFilter.GaussianBlur(2))
+        img.save(os.path.join(OUT, name + '_c.jpg'), quality=88, optimize=True)
+        black = Image.new('L', img.size, 0)
+        Image.merge('RGB', (cover, black, black)).save(os.path.join(OUT, name + '_m.jpg'), quality=92, subsampling=0)
+        print(f'{name}: {img.width}x{img.height} (composite)')
+        return
     src = Image.open(os.path.join(SRC, cfg['src'])).convert('RGB')
     img = src.crop(cfg['crop'])
     w = cfg['width']

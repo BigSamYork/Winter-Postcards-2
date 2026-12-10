@@ -917,8 +917,16 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
     case 21: {
         envWarmNight(e); e.exposure = 1.4f; e.climate = 1.6f;
         e.sky.zenith = {.004f, .012f, .06f}; e.sky.horizon = {.02f, .05f, .16f}; e.sky.groundHaze = {.02f, .04f, .12f}; e.sky.stars = .15f;
+        // Beyond the end of Main Street, as in the real town, the Mississippi and the bluffs across it: a hybrid of the
+        // USFWS photograph from the Trempealeau refuge with the Minnesota bluffs (Great River Bluffs: Queen's and
+        // King's Bluffs) made about three times taller, graded to moonlight (tools/make_backdrops.py trempealeau()).
+        e.backdrop = {5, 300, 0, .5f, .5f, {.55f, .65f, .95f}, 0, .4f};
         const float street = -4.5f;
-        k.terrain([street](float x, float z) { return street + .03f * fbm2(x * .3f, z * .3f, 3, 21); },
+        // The town ends ~90 m out: past it the ground falls away and the frozen river (the photograph) shows.
+        k.terrain([street](float x, float z) {
+            float r = std::sqrt(x * x + z * z);
+            return street + .03f * fbm2(x * .3f, z * .3f, 3, 21) - 60 * smoothstep(90, 110, r);
+        },
                   [](float x, float, float z, V3) { return noise2(x * .4f, z * .4f, 22) > .45f ? Paint{SNOW * .75f, M_SNOW} : Paint{rgb(0x2a2a30), M_PAVING}; });
         const V3 C{-.08f, 0, -8}, u{.6f, 0, -.8f}, nrm{.8f, 0, .6f};
         const float yaw = std::atan2(nrm.x, nrm.z);
