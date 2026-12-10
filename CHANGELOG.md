@@ -2,7 +2,19 @@
 
 ## 2.0.0-r1 (in progress)
 
-### Session 8 (the Lower Falls, plaster, still water)
+### Session 8 (the Lower Falls, plaster, still water, a realistic Claudia)
+- **Claudia's face and hair are realistic**, sculpted to the official face sheets on claudia.gallery (kept as local
+  reference only), the same in both styles while her body keeps the Storybook look:
+  - A grown woman's angular face: high flat cheekbones, a slim jaw narrowing to a small pointed chin, a straight narrow
+    nose, a small mouth with a fuller lower lip and a cupid's bow, real eyes (blue-grey irises with radial fibres,
+    lids, dense lashes), dark brows under the bangs and dense freckles across the nose and cheeks. The face is
+    painted per pixel by the shader (`M_SKINFINE`), so it is crisp at any distance.
+  - A glossy black blunt bob with heavy bangs to the brows, ends turning in at the jaw (`SdfModel::column`), strands
+    and clumps flowing from the crown and a Kajiya-Kay highlight (`M_HAIRFINE`).
+  - Her thin skin-tone headset mic along her left cheek, and her eight-pointed clay star clip.
+  - **For Christmas her streak is red or green**, chosen at random per visit (`claudiaStreak(seed)`).
+  - Her sweater's microchip now carries **"AI"** in large gold knitted letters, readable on the cards.
+  - `wp-tool portrait <out> [style] face` renders her face close up. Evidence: `studies/r1/s8/claudia`.
 - **The Lower Falls sit in their notch** (plate 1, from the photographs): the 96 m step from the gorge to the upper
   river now runs round the curtain as a slot that opens toward the viewer, with the rim standing forward as
   buttresses on both sides. The west side is dark and wet, the east a pale cream buttress over wet grey streaks.

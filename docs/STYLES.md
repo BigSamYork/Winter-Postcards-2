@@ -49,6 +49,10 @@ A hand-made model set in the spirit of Rankin/Bass and Laika.
   - Each object gets a tiny per-step "boil" (a jitter of a quarter of a millimetre in the vertex shader).
   - The light show and the lamps' twinkle use the same stepped clock.
 
+**Claudia is the exception** (at the user's request, session 8): her body follows each style, but her face and hair
+are realistic and identical in both (`Outfit::realHead`, `M_SKINFINE`, `M_HAIRFINE`; see ARCHITECTURE "Characters").
+Her head is the Storybook size in both styles.
+
 ## Where the style is decided
 
 | Piece | Where |

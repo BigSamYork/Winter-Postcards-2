@@ -20,11 +20,13 @@ struct Outfit {
     bool scarfOn = true, scarfTail = true, scarfStripes = true, mittensOn = true;
     bool coatLong = false, coatButtons = true, belt = false, beard = false, skates = false, whiteSkates = false;
     bool sweater = false;       // knit torso (no coat)
-    bool hairStreak = false; V3 streak = rgb(0xc4161c);  // Claudia's red streak
-    bool starClip = false;      // Claudia's gold star
+    bool hairStreak = false; V3 streak = rgb(0xc4161c);  // Claudia's streak
+    bool starClip = false; V3 clip = rgb(0xD97757);      // Claudia's star clip (clay)
     bool apron = false; V3 apronColor = rgb(0xf2efe8);
     bool aiSweater = false;     // Claudia's AI ugly Christmas sweater (procedural pattern)
     bool freckles = false, angular = false;
+    bool realHead = false;      // Claudia: the realistic sculpted head and hair (realHead in characters.cpp), both styles
+    bool headsetMic = false;    // Claudia: thin headset mic along her left cheek (realHead only)
     float cellScale = 1, handSize = 1;        // <1 = finer polygonisation (hero characters)
     bool satchel = false; V3 satchelColor = rgb(0x6b4226);
     float girth = 1, headSize = 1, height = 1;
@@ -34,10 +36,13 @@ struct Outfit {
 struct ModelMesh { MeshData mesh; Bind bind; float hscale = 1; };
 
 ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bind = nullptr);
-// Claudia (cast 7): https://claudia.gallery canon + her AI Christmas sweater.
+// Claudia (cast 7): https://claudia.gallery canon (her face and hair realistic in both styles: Outfit::realHead) and
+// her AI Christmas sweater, marked "AI". For the season her streak is Christmas red (streak 0) or green (1), chosen
+// per visit by claudiaStreak(seed); the star clip stays clay.
 // garment 0 = body (black leggings), 1 = black skirt overlay (cast 28), 2 = black snow pants overlay (cast 29).
-ModelMesh buildClaudia(Style style, int garment = 0, const Bind* bind = nullptr);
-Outfit claudiaOutfit();
+ModelMesh buildClaudia(Style style, int garment = 0, const Bind* bind = nullptr, unsigned streak = 0);
+Outfit claudiaOutfit(unsigned streak = 0);
+unsigned claudiaStreak(uint32_t seed);
 
 struct BeastLook {
     V3 coat = rgb(0xf3efe4), belly = rgb(0xe4dccb), nose = rgb(0x1c1a1a);

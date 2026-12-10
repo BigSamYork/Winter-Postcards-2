@@ -98,6 +98,21 @@ emits to an outfit or a beast. Some ids are rigid props instead (signs, sleds, t
 The `Library` caches meshes by key and style and builds them on a worker pool (D3D11 buffer creation is
 free-threaded).
 
+**Claudia** (cast 7, `Outfit::realHead`) keeps her stylised body but has a realistic head, the same in both styles,
+sculpted to the claudia.gallery face sheets (`realHead` in `characters.cpp`):
+- The skin and the hair are separate SDF models at a 3–4 mm grid, built in a fixed face frame (`kFaceO`,
+  `kFaceK`: centimetres of a real head, eye level at the origin). Her eyeballs, lashes, headset mic and eight-pointed
+  star clip are rigid geometry on the head bone. The bob uses `SdfModel::column`: an ellipsoid with a straight,
+  slightly tapering run below its equator.
+- `M_SKINFINE`: the shader paints her face per pixel in the same frame (`claudiaFace`: freckles, brows, the lash
+  line, lips with a cupid's bow, a flush), so features stay crisp at any distance and fade to their average below a
+  pixel. The frame constants live in both `characters.cpp` and `scene.hlsl` and must match.
+- `M_HAIRFINE`: each hair vertex carries its strand direction in its spare bone indices (`setStrand`; the head's
+  vertices are rigid, so those weights are zero). The shader draws strands and clumps along the azimuth round her
+  crown and lights them with a Kajiya-Kay highlight, shifted per clump.
+- Her streak is Christmas red or green, chosen per visit (`claudiaStreak(seed)`, the mesh variant in
+  `World::compose`/`prepare`); the clip stays clay. Her sweater's microchip reads "AI".
+
 ## The Glacier fir (`world/glacier.cpp`)
 
 The elves' fir follows the spec's needle cone (`docs/spec/elves-sled-depot.md` §1.3), built from whorls of drooping

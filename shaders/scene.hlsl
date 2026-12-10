@@ -158,7 +158,8 @@ PSIn VS_Mesh(VSIn v) {
     o.col = float4(srgbToLinear(v.col.rgb) * v.tint.rgb, v.tint.a);
     o.mat = float4(m, v.mat.z, v.mat.w, 0);
     bool rigid = v.mat.y < 0;
-    o.flow = rigid ? v.bw : 0;
+    // Skinned instances: the spare bone indices of single-bone vertices carry a hair strand direction (setStrand).
+    o.flow = rigid ? v.bw : float4(v.bi.yzw, 0) / 255.0;
     o.wkind = rigid ? float2(v.bi.y, v.bi.z) : 0;
     o.clip = fogParams.w > .5 ? wp.y - fogParams.z + 0.01 : 1;
     return o;
@@ -196,7 +197,7 @@ float shadowAt(float3 wp, float3 n) {
 
 float D_GGX(float nh, float a) { float a2 = a * a; float d = nh * nh * (a2 - 1) + 1; return a2 / (PI * d * d); }
 
-struct Surf { float3 albedo; float3 n; float rough; float spec; float wrap; float sheen; float sss; float3 sssColor; float3 emit; float rim; float glint; float ao; float foam; float specMax; };
+struct Surf { float3 albedo; float3 n; float rough; float spec; float wrap; float sheen; float sss; float3 sssColor; float3 emit; float rim; float glint; float ao; float foam; float specMax; float3 hairT; float aniso; };
 
 float3 fogApply(float3 col, float3 wp) {
     float3 d = wp - camPos.xyz; float dist = length(d);
@@ -217,6 +218,13 @@ float3 lightSurface(Surf s, float3 wp, float3 V, float sh) {
     float3 sun = sunColor.rgb * (1 - sunColor.w * 0.08 * sin(TIME * 23.0));
     col += s.albedo * sun * diff * sh / PI * PI * 0.32;
     col += sun * specTerm * sh * 0.32;
+    // Hair (Kajiya-Kay): a sharp white band and a broader, fainter one, shifted along the strands.
+    float3 T1 = normalize(s.hairT + N * .08 + 1e-5), T2 = normalize(s.hairT - N * .12 + 1e-5);
+    if (s.aniso > 0) {
+        float t1 = dot(T1, H), t2 = dot(T2, H);
+        float k1 = pow(saturate(sqrt(1 - t1 * t1)), 260), k2 = pow(saturate(sqrt(1 - t2 * t2)), 60);
+        col += sun * sh * saturate(nl * 2 + .3) * (k1 * .14 + k2 * .025) * s.aniso;
+    }
     // Subsurface: light bleeding into the shadowed side.
     col += s.sssColor * s.sss * sun * 0.06 * saturate(1 - abs(nl)) ;
     // Sheen (cloth, fur, felt).
@@ -238,6 +246,7 @@ float3 lightSurface(Surf s, float3 wp, float3 V, float sh) {
         float pl = saturate((dot(N, l) + s.wrap) / (1 + s.wrap));
         float3 hh = normalize(l + V);
         col += lightCol[i].rgb * fl * att * (s.albedo * pl + D_GGX(saturate(dot(N, hh)), a) * F * 0.08 * saturate(dot(N, l)));
+        if (s.aniso > 0) { float t1 = dot(T1, hh); col += lightCol[i].rgb * fl * att * pow(saturate(sqrt(1 - t1 * t1)), 260) * .08 * saturate(dot(N, l) * 2 + .3) * s.aniso; }
     }
     // Glints (snow crystals, glitter).
     if (s.glint > 0 && !REFLECT_PASS) {
@@ -389,6 +398,69 @@ float3 fallsLayer(float ox, float tf, float spd, float k, float wx, float off, b
     return r;
 }
 
+// ------------------------------------------------------------------ Claudia's face (M_SKINFINE)
+// Painted per pixel in her face frame (src/art/characters.cpp kFaceO, kFaceK, kEyeOpen): centimetres of a real head,
+// eye level at 0, +x her left, +z forward. px is a pixel's footprint in those centimetres; features finer than it fade
+// to their average. Returns the colour and how much of the pixel is lip (glossier).
+float segDist(float2 p, float2 a, float2 b, out float t) { float2 ab = b - a; t = saturate(dot(p - a, ab) / dot(ab, ab)); return length(p - a - ab * t); }
+float4 claudiaFace(float3 c, float3 q, float px) {
+    float ax = abs(q.x), aa = max(px, .015), eyeMin = 9;
+    // Eye openings: the cut walls of the lids pinkish, a dark lash line along the upper lid, thickest at the outer
+    // corner, a wet pink rim below.
+    [unroll] for (int s = -1; s <= 1; s += 2) {
+        float2 e2 = float2(q.x - s * 3.1, q.y - .1); float ca = cos(s * .07), sa = sin(s * .07);
+        float2 r = float2(e2.x * ca + e2.y * sa, -e2.x * sa + e2.y * ca);
+        float e = sqrt(r.x * r.x / (1.48 * 1.48) + r.y * r.y / (.58 * .58));
+        eyeMin = min(eyeMin, e);
+        if (abs(e2.x) > 2.4 || abs(e2.y) > 2.2 || q.z < 5.5) continue;
+        float d = (e - 1) * .58, outer = r.x * s;
+        c = lerp(c, float3(.62, .38, .34), smoothstep(aa, -aa, d) * .7);
+        float liner = lerp(.06, .16, smoothstep(-1.2, 1.3, outer)) * smoothstep(-1.65, -1.2, outer);
+        if (r.y > -.1) c = lerp(c, float3(.04, .03, .03), smoothstep(liner + aa, liner - aa, d) * smoothstep(-aa, aa, d + .02) * .9);
+        else c = lerp(c, float3(.72, .45, .42), smoothstep(.09 + aa, .09 - aa, d) * smoothstep(-aa, aa, d) * .45);
+    }
+    // A faint flush over the cheeks and the nose.
+    float blush = .45 * exp(-pow((ax - 3.7) / 1.8, 2) - pow((q.y + 3.3) / 1.6, 2)) + .3 * exp(-pow(q.x / .9, 2) - pow((q.y + 3.2) / .9, 2));
+    c = lerp(c, c * float3(1.02, .86, .83), blush);
+    // Freckles: dense across the nose and the cheeks, sparser on the forehead, none round the mouth or the eyes.
+    float dens = (exp(-pow(q.x / 4.8, 2) - pow((q.y + 2) / 2, 2)) + .35 * exp(-pow(q.x / 6, 2) - pow((q.y - 1) / 2.5, 2)))
+               * smoothstep(-5.4, -4.3, q.y) * smoothstep(1.5, 1.9, eyeMin);
+    float3 freck = c * float3(.8, .6, .48);
+    float fk = saturate((px - .07) / .15);   // 0: each freckle drawn; 1: their average tint
+    if (dens > .05 && fk < 1) {
+        float2 cell = floor(q.xy / .4);
+        [unroll] for (int j = -1; j <= 1; j++) [unroll] for (int i = -1; i <= 1; i++) {
+            float2 id = cell + float2(i, j);
+            if (hash12(id + 37.1) > dens * .75) continue;
+            float2 fp = (id + float2(hash12(id + 11.3), hash12(id + 73.7))) * .4;
+            float rr = .06 + .08 * hash12(id + 5.1), dd = length(q.xy - fp);
+            c = lerp(c, freck, (.45 + .4 * hash12(id + 91.7)) * smoothstep(rr + aa * .5, rr * .4, dd) * (1 - fk));
+        }
+    }
+    c = lerp(c, freck, dens * .12 * fk);
+    // Brows: dark, fairly straight with a soft arch, tapering outward, drawn with the grain of the hairs.
+    if (q.z > 6 && q.y > 1.3 && q.y < 3.1 && ax < 5.6) {
+        const float2 b0 = float2(1.25, 2), b1 = float2(2.6, 2.42), b2 = float2(3.8, 2.52), b3 = float2(5, 2.12);
+        float2 p = float2(ax, q.y); float t0, t1, t2;
+        float d0 = segDist(p, b0, b1, t0), d1 = segDist(p, b1, b2, t1), d2 = segDist(p, b2, b3, t2);
+        float d = min(d0, min(d1, d2)), tb = d == d0 ? t0 / 3 : d == d1 ? (1 + t1) / 3 : (2 + t2) / 3;
+        float w = lerp(.4, .16, smoothstep(0, 1, tb));
+        float hairs = vnoise(float3(q.x * 9, q.y * 2.5 + q.x * 1.5, 3.3));
+        c = lerp(c, float3(.016, .011, .01) * (.8 + .6 * hairs), smoothstep(w + aa, w * .6 - aa, d) * (.85 + .15 * hairs));
+    }
+    // Lips: muted rose with a cupid's bow, the upper a shade darker, the line between them darker still.
+    float lip = 0;
+    if (q.z > 7.8 && ax < 2.6 && q.y < -5.9 && q.y > -8.4) {
+        float peak = .12 * exp(-pow((ax - .48) / .3, 2)), dip = .1 * exp(-pow(q.x / .2, 2));
+        float yTop = -6.32 + peak - dip - .6 * pow(smoothstep(.7, 2.4, ax), 2), yBot = -8 + .75 * pow(ax / 2.1, 2), yMid = -7.02 + .07 * pow(ax / 2.3, 2);
+        lip = smoothstep(-aa, aa, yTop - q.y) * smoothstep(-aa, aa, q.y - yBot);
+        float3 lc = float3(.48, .14, .12) * (q.y > yMid ? .94 : 1.06);
+        lc = lerp(lc, float3(.2, .06, .05), smoothstep(.07 + aa, .07 - aa, abs(q.y - yMid)));
+        c = lerp(c, lc, lip);
+    }
+    return float4(c, lip);
+}
+
 float brickPattern(float3 wp, float3 n) {
     float2 uv = abs(n.x) > abs(n.z) ? wp.zy : wp.xy;
     if (abs(n.y) > .7) return 1;
@@ -411,7 +483,7 @@ Surf material(PSIn i, float3 V) {
     { float3 ax = normalize(i.ax + 1e-7), ay = normalize(i.ay - ax * dot(i.ay, ax) + 1e-7); gObj = float3x3(ax, ay, cross(ax, ay)); }
     bool tex = TEX_ON;
     s.albedo = i.col.rgb; s.n = N; s.rough = .7; s.spec = .03; s.wrap = .15; s.sheen = 0; s.sss = 0; s.sssColor = 0;
-    s.emit = 0; s.rim = .35; s.glint = 0; s.ao = 1; s.foam = 0; s.specMax = 1e9;
+    s.emit = 0; s.rim = .35; s.glint = 0; s.ao = 1; s.foam = 0; s.specMax = 1e9; s.hairT = 0; s.aniso = 0;
     // Texture strengths: the storybook surfaces are smoother, the miniature's are hand-made objects.
     float kS = mini ? 1 : .7;
     if (m == 1 || m == 30) { // cloth / felt
@@ -582,6 +654,34 @@ Surf material(PSIn i, float3 V) {
         float f = vnoise(float3(op.x * 6, op.y * 6 - TIME * 4, op.z * 6 + TIME));
         s.emit = s.albedo * (3 + 3 * f) * (1 + i.mat.y); s.albedo = 0;
     } else if (m == 18) { s.rough = .5; s.spec = .05; s.sheen = .6; s.n = bumpNormal(N, op * float3(1, .2, 1), 200, .25); }
+    else if (m == 42) { // realistic hair (Claudia): strands and clumps along the strand direction, glossy
+        float3 Tb = normalize(i.flow.xyz * 2 - 1 + 1e-5);                 // bind space (setStrand)
+        float3 T = mul(Tb, gObj); T = normalize(T - N * dot(T, N) + 1e-5);
+        // Her strands fall from the crown (characters.cpp realHead: face frame (0, 13.4, -1.8) cm), so the azimuth
+        // round it is constant along each strand: it is the across-strand coordinate (metres at 10 cm), the distance
+        // from the crown the along one. Its screen footprint is taken analytically (no ddx inside this branch); the
+        // patterns fade to their mean where they would be finer than a pixel instead of aliasing.
+        float2 rc = op.xz - float2(0, .0392); float rl = max(length(rc), .004);
+        float across = atan2(rc.x, rc.y) * .1, along = length(op - float3(0, 1.8207, .0392));
+        float fw = (length(gOdx.xz) + length(gOdy.xz)) / gObjScale / rl * .1;
+        float fineK = saturate(1.5 - fw * 520 * 2), clumpK = saturate(1.5 - fw * 110 * 2);
+        float clump = lerp(.5, vnoise(float3(across * 110, along * 6, 2.3)), clumpK), fine = lerp(.5, vnoise(float3(across * 520, along * 22, 1.7)), fineK);
+        float strands = clump * .55 + fine * .45;
+        s.albedo *= .5 + strands;
+        float3 Bw = normalize(cross(N, T) + 1e-5);
+        s.n = normalize(N + Bw * (clump - .5) * .5);
+        s.hairT = normalize(T + N * ((clump - .5) * .12 + (fine - .5) * .1));   // each clump's highlight sits a little higher or lower
+        s.aniso = .6 + .8 * fine;
+        s.rough = .45; s.spec = .02; s.wrap = .3; s.sheen = .1; s.rim = .2;
+    } else if (m == 43) { // realistic skin (Claudia's face): subsurface glow, fine pores, a dewy sheen; the same in both styles
+        s.rough = .38; s.spec = .028; s.wrap = .3; s.sss = 1; s.sssColor = float3(1, .4, .3) * s.albedo; s.rim = .3;
+        s.n = bumpNormal(N, op + var, 650, .03);
+        float3 q = (op - float3(0, 1.6492, .0622)) / .012796;   // her face frame (characters.cpp kFaceO, kFaceK)
+        if (q.z > 1 && q.y > -11 && q.y < 4.5 && abs(q.x) < 8) {
+            float4 f = claudiaFace(s.albedo, q, max(length(gOdx), length(gOdy)) / gObjScale / .012796);
+            s.albedo = f.rgb; s.rough = lerp(s.rough, .28, f.a);
+        }
+    }
     else if (m == 19) { // leather
         s.rough = .55; s.spec = .05; s.rim = .2;
         if (tex) applyTex(s, texObject(T_LEATHER, op + var * 1.7, N, .22), T_LEATHER, N, .5, .6, .5);
@@ -716,7 +816,7 @@ Surf material(PSIn i, float3 V) {
     }
     if (i.mat.y > 0 && m != 7 && m != 16 && m != 17 && m != 22) s.emit += s.albedo * i.mat.y;
     // Miniature: everything is a hand-made object - a touch more texture.
-    if (mini && m != 6 && m != 7 && m != 15 && m != 16 && m != 17) s.albedo *= .97 + .06 * vnoise(op * 25 + var);
+    if (mini && m != 6 && m != 7 && m != 15 && m != 16 && m != 17 && m != 42 && m != 43) s.albedo *= .97 + .06 * vnoise(op * 25 + var);
     return s;
 }
 

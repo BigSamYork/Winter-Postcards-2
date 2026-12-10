@@ -2,6 +2,7 @@
 #include "glacier.hpp"
 #include "whale.hpp"
 #include "../art/actors.hpp"
+#include "../art/characters.hpp"
 #include "../art/whale_model.hpp"
 #include "../core/random.hpp"
 #include <set>
@@ -33,14 +34,20 @@ const SetData& World::set(int plate, int story, Style s) {
 }
 
 namespace {
-// Resolves the mesh each choreographed actor is drawn with (shared by compose and prepare).
+// Resolves the mesh each choreographed actor is drawn with (shared by compose and prepare): wildlife members are their
+// own meshes, and Claudia's streak colour is chosen per visit (claudiaStreak).
 struct MeshRef { ActorGroup g; unsigned model, variant, body; };
-template <class F> void forEachMeshActor(const ChoreoOut& co, F&& f) {
+unsigned meshVariant(const ActorDraw& a, uint32_t seed) {
+    if (a.group == ActorGroup::Wildlife) return a.member;
+    if (a.group == ActorGroup::Cast && a.model == 7) return claudiaStreak(seed);
+    return 0;
+}
+template <class F> void forEachMeshActor(const ChoreoOut& co, uint32_t seed, F&& f) {
     unsigned lastBody = 0;
     for (auto& a : co.actors) {
         if (a.group == ActorGroup::Cast && a.model <= 8) lastBody = a.model;
         if (isParticleActor(a.group, a.model)) continue;
-        MeshRef r{a.group, a.model, a.group == ActorGroup::Wildlife ? a.member : 0u, (a.group == ActorGroup::Cast && a.model >= 200) ? lastBody : 0u};
+        MeshRef r{a.group, a.model, meshVariant(a, seed), (a.group == ActorGroup::Cast && a.model >= 200) ? lastBody : 0u};
         f(a, r);
     }
 }
@@ -70,7 +77,7 @@ bool World::prepare(const PostcardIn& in, double from, double to, const std::ato
         for (double t = from; t <= to + 1e-9; t += step) {
             if (cancelled()) return false;
             ci.time = t; choreograph(ci, co);
-            forEachMeshActor(co, [&](const ActorDraw&, const MeshRef& r) {
+            forEachMeshActor(co, in.seed, [&](const ActorDraw&, const MeshRef& r) {
                 if (keys.insert({int(r.g), r.model, r.variant, r.body}).second) lib.prewarmActor(r.g, r.model, in.style, r.variant, r.body);
             });
         }
@@ -225,7 +232,7 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
             }
             f.particles.push_back(p); continue;
         }
-        unsigned variant = a.group == ActorGroup::Wildlife ? a.member : 0;
+        unsigned variant = meshVariant(a, in.seed);
         unsigned body = (a.group == ActorGroup::Cast && a.model >= 200) ? lastBody : 0;
         const GpuMesh* m = lib.actor(a.group, a.model, in.style, variant, body);
         if (!m) continue;
