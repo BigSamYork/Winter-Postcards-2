@@ -122,12 +122,14 @@ static void relaxedPose(const Bind& j, Pose& p, float armDown = .95f) {
     }
 }
 
-static int portrait(const std::wstring& out, Style st, bool head, bool face = false) {
+static int portrait(const std::wstring& out, Style st, bool head, bool face = false, bool back = false) {
     Gpu gpu; gpu.create(false);
     Renderer r; r.init(gpu, 1280, 600, 4);
     FrameDesc f; baseScene(f, st);
-    f.lens = face ? Lens{300, 11000, 1.6f} : head ? Lens{300, 5000, 1.58f} : Lens{270, 1350, 1.05f};
+    f.lens = face ? Lens{300, 11000, 1.6f} : back ? Lens{300, 3600, 1.12f} : head ? Lens{300, 5000, 1.58f} : Lens{270, 1350, 1.05f};
     if (face) f.lens.pos = {-.36f, 0, 0};   // the front view, close
+    if (back) f.lens.pos = {.36f, 0, 0};    // the back view: her sweater's back
+    head = head || face || back;
     f.post.focusDist = 4.2f; f.post.focusRange = 1.2f; f.post.dofAmount = st == Style::Miniature ? 4.f : 0.f; f.post.tiltShift = .2f;
     f.shadowFocus = {0, 0, -4}; f.shadowRadius = 3;
     f.sunDir = normalize({-.5f, .55f, .7f}); f.snowfall = .15f;
@@ -140,7 +142,7 @@ static int portrait(const std::wstring& out, Style st, bool head, bool face = fa
     static GpuMesh gb, gg, gs; gb.upload(gpu, body.mesh); gg.upload(gpu, green.mesh); gs.upload(gpu, skirt.mesh);
     const float yaws[] = {.0f, .65f, PI};
     for (int k = 0; k < 3; k++) {   // front (red streak), three-quarter (green streak, skirt), back
-        Pose p; relaxedPose(body.bind, p); float sp = head || face ? .36f : .75f; p.world = {-sp + k * sp, 0, -4.4f}; p.yaw = yaws[k];
+        Pose p; relaxedPose(body.bind, p); float sp = head ? .36f : .75f; p.world = {-sp + k * sp, 0, -4.4f}; p.yaw = yaws[k];
         int off = int(f.bones.size()); M4 root = p.rootMatrix();
         for (int b = 0; b < kBones; b++) f.bones.push_back(root * p.bones[size_t(b)].matrix());
         Instance inst; inst.boneOffset = off; inst.variation = .3f + k * .1f;
@@ -728,7 +730,8 @@ int wmain(int argc, wchar_t** argv) {
         if (argc >= 2 && std::wstring(argv[1]) == L"shot") return shot(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"sheet") return sheet(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"portrait") return portrait(argv[2], argc >= 4 && std::wstring(argv[3]) == L"1" ? Style::Miniature : Style::Storybook,
-                                                                                 argc >= 5 && std::wstring(argv[4]) == L"head", argc >= 5 && std::wstring(argv[4]) == L"face");
+                                                                                 argc >= 5 && std::wstring(argv[4]) == L"head", argc >= 5 && std::wstring(argv[4]) == L"face",
+                                                                                 argc >= 5 && std::wstring(argv[4]) == L"back");
         if (argc >= 2 && std::wstring(argv[1]) == L"inventory") return inventory();
         if (argc >= 3 && std::wstring(argv[1]) == L"lineup") return lineup(argv[2], argc >= 4 && std::wstring(argv[3]) == L"1" ? Style::Miniature : Style::Storybook);
         printf("usage: wp-tool lineup <out.png> [0|1]\n");
