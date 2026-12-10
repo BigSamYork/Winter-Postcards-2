@@ -68,6 +68,19 @@ struct PostDesc {
     float weave = 0;      // gate weave amplitude (px)
 };
 
+// Transition parameters passed to Renderer::present() -> PS_Blend.
+// id == -1 is the 0.8 s S-key style switch (plain smooth dissolve, never stepped on twos).
+// id >= 0 are the card-to-card transitions from show/transitions.hpp.
+struct TransitionParams {
+    int id = -1;
+    float progress = 0;       // raw linear [0, 1]
+    float seed = 0;           // normalized per-fade seed
+    Style style = Style::Storybook;
+    float time = 0;           // continuous clock (seconds)
+    float extra[4] = {};      // MatchCut: (uv0.xy, uv1.xy); ActorWipe: (edgeX, dir, soft, sparkle)
+    bool hasWipe = false;     // bind wipeTex on t2
+};
+
 struct FrameDesc {
     Lens lens;
     Style style = Style::Storybook;

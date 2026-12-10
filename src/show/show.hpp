@@ -5,6 +5,7 @@
 // playback rules match the original exactly.
 #include "../core/random.hpp"
 #include "../render/frame.hpp"
+#include "transitions.hpp"
 #include <vector>
 #include <random>
 #include <algorithm>
@@ -46,6 +47,8 @@ struct JourneyClock {
     Route route; Playing now{}, incoming{};
     bool fading = false; double phase = 0, weather = 0, elfBookmark = 0;
     int settingSeconds = -1; uint32_t key, visit = 0, elfPlot = 0; bool bearPending = false, yetiPending = false;
+    FadePlan fade{};
+    Transition recent[5]{}; int recentCount = 0; uint32_t fadeCount = 0;
     explicit JourneyClock(uint32_t seed) : route(seed), key(seed) { now = play(route.next()); }
     Playing play(Card c) const;
     double hold() const;

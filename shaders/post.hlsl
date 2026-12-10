@@ -7,7 +7,8 @@ cbuffer Post : register(b0) {
     float4 lift;       // rgb, focusDist
     float4 gain;       // rgb, focusRange
     float4 dof;        // dofAmount(px), tiltShift, weave, fade t
-    float4 frame;      // stepIndex, _, _, _
+    float4 frame;      // stepIndex / raw t, transitionId, transitionSeed, aspect
+    float4 transitionExtra; // MatchCut: (uv0.xy, uv1.xy); ActorWipe: (edgeX, dir, soft, sparkle)
 };
 Texture2D<float4> src0 : register(t0);
 Texture2D<float4> src1 : register(t1);
@@ -127,8 +128,14 @@ float4 PS_Composite(VO i) : SV_Target {
 // ---------------------------------------------------------------- crossfade / present
 float4 PS_Blend(VO i) : SV_Target {
     float3 a = src0.SampleLevel(linearClamp, i.uv, 0).rgb;
-    float t = dof.w;
-    if (t <= 0) return float4(a, 1);
+    float tRaw = saturate(frame.x);
+    if (tRaw <= 0) return float4(a, 1);
     float3 b = src1.SampleLevel(linearClamp, i.uv, 0).rgb;
-    return float4(lerp(a, b, t), 1);
+    if (tRaw >= 1) return float4(b, 1);
+    int tid = (int)round(frame.y);
+    bool mini = grade1.z > 0.5;
+    // S-key style switch (tid < 0): always crisp smooth dissolve, never stepped on twos.
+    if (tid < 0) return float4(lerp(a, b, smoothstep(0, 1, tRaw)), 1);
+    float t = mini ? saturate(floor(tRaw * 38.4 + 0.5) / 38.4) : tRaw;
+    return float4(lerp(a, b, smoothstep(0, 1, t)), 1);
 }

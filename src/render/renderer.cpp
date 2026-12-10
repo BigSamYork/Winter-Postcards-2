@@ -13,7 +13,7 @@ struct alignas(16) SceneCB {
     float skyZenith[4], skyHorizon[4], skyHaze[4], skySunDir[4], skySunCol[4], skyMoonDir[4], skyAurora[4], skyMisc[4];
     float backdropA[4], backdropB[4];   // photo backdrop: x0, y0, scale, on; rgb gain (tint x exposure / post exposure)
 };
-struct alignas(16) PostCB { float texel[4], grade0[4], grade1[4], lift[4], gain[4], dof[4], frame[4]; };
+struct alignas(16) PostCB { float texel[4], grade0[4], grade1[4], lift[4], gain[4], dof[4], frame[4], transitionExtra[4]; };
 struct GpuInstance { float r[3][4]; float tint[4]; float mat[4]; };
 struct GpuParticle { float posSize[4]; float col[4]; float kind[4]; };
 
@@ -147,6 +147,8 @@ void Renderer::createTargets() {
     reflection = g.color(W / 2, H / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, 1);
     reflDepth = g.depth(W / 2, H / 2, 1);
     for (auto& l : ldr) l = g.color(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, 1);
+    blendOut = g.color(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, 1);
+    wipeTex = g.color(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, 1);
     dofT = g.color(W / 2, H / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, 1);
     int bw = W / 2, bh = H / 2;
     for (auto& b : bloom) { b = g.color(std::max(bw, 1), std::max(bh, 1), DXGI_FORMAT_R16G16B16A16_FLOAT, 1); bw /= 2; bh /= 2; }
@@ -438,18 +440,41 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
     }
 }
 
-void Renderer::present(ID3D11RenderTargetView* rtv, int vx, int vy, int vw, int vh, float t) {
+void Renderer::present(ID3D11RenderTargetView* rtv, int vx, int vy, int vw, int vh, const TransitionParams& tr) {
     auto* c = gpu->ctx.Get();
-    PostCB pc{}; pc.texel[0] = 1.f / W; pc.texel[1] = 1.f / H; pc.dof[3] = t; gpu->upload(postCB.Get(), &pc, sizeof pc);
+    PostCB pc{};
+    pc.texel[0] = 1.f / W; pc.texel[1] = 1.f / H; pc.texel[2] = float(W); pc.texel[3] = float(H);
+    pc.grade1[2] = float(int(tr.style));
+    pc.grade1[3] = tr.time;
+    pc.dof[3] = tr.progress;
+    pc.frame[0] = tr.progress;
+    pc.frame[1] = float(tr.id);
+    pc.frame[2] = tr.seed;
+    pc.frame[3] = float(W) / std::max(float(H), 1.f);
+    for (int k = 0; k < 4; ++k) pc.transitionExtra[k] = tr.extra[k];
+    gpu->upload(postCB.Get(), &pc, sizeof pc);
     c->PSSetConstantBuffers(0, 1, postCB.GetAddressOf()); c->PSSetSamplers(1, 1, linSampler.GetAddressOf());
     c->OMSetRenderTargets(1, &rtv, nullptr);
     D3D11_VIEWPORT vp{float(vx), float(vy), float(vw), float(vh), 0, 1}; c->RSSetViewports(1, &vp);
     c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff); c->OMSetDepthStencilState(dsOff.Get(), 0);
     c->IASetInputLayout(nullptr); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     c->VSSetShader(vsFull.Get(), nullptr, 0); c->PSSetShader(psBlend.Get(), nullptr, 0);
-    ID3D11ShaderResourceView* s[2] = {ldr[0].srv.Get(), ldr[1].srv.Get()}; c->PSSetShaderResources(0, 2, s);
+    ID3D11ShaderResourceView* s[3] = {ldr[0].srv.Get(), ldr[1].srv.Get(), tr.hasWipe ? wipeTex.srv.Get() : nullptr};
+    c->PSSetShaderResources(0, 3, s);
     c->Draw(3, 0);
-    ID3D11ShaderResourceView* none[2] = {}; c->PSSetShaderResources(0, 2, none);
+    ID3D11ShaderResourceView* none[3] = {}; c->PSSetShaderResources(0, 3, none);
+}
+
+void Renderer::readbackTransition(const TransitionParams& tr, std::vector<uint8_t>& rgba) {
+    present(blendOut.rtv.Get(), 0, 0, W, H, tr);
+    D3D11_TEXTURE2D_DESC d{}; blendOut.tex->GetDesc(&d);
+    d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture2D> st; check(gpu->dev->CreateTexture2D(&d, nullptr, &st), "staging");
+    gpu->ctx->CopyResource(st.Get(), blendOut.tex.Get());
+    D3D11_MAPPED_SUBRESOURCE m{}; check(gpu->ctx->Map(st.Get(), 0, D3D11_MAP_READ, 0, &m), "map staging");
+    rgba.resize(size_t(W) * H * 4);
+    for (int y = 0; y < H; y++) memcpy(&rgba[size_t(y) * W * 4], (uint8_t*)m.pData + size_t(y) * m.RowPitch, size_t(W) * 4);
+    gpu->ctx->Unmap(st.Get(), 0);
 }
 
 void Renderer::readback(int slot, std::vector<uint8_t>& rgba) {

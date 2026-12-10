@@ -276,13 +276,26 @@ private:
         auto* c = gpu.ctx.Get();
         float black[4] = {0, 0, 0, 1};
         c->ClearRenderTargetView(backRTV.Get(), black);
-        int cards = 0; float blend = 0;
+        int cards = 0;
+        TransitionParams tr;
+        tr.id = -1;
+        tr.style = style;
+        tr.time = float(clock->weather);
         if (started) {
             timer.begin(c);
             renderCard(clock->now, styleFade >= 0 ? fromStyle : style, 0); cards = 1;
-            if (clock->fading) { renderCard(clock->incoming, style, 1); cards = 2; blend = ease(float(clock->phase / JourneyClock::fadeSeconds)); }
-            else if (styleFade >= 0) { renderCard(clock->now, style, 1); cards = 2; blend = ease(float(styleFade / .8)); }
-            renderer->present(backRTV.Get(), int(pic.left), int(pic.top), int(pic.right - pic.left), int(pic.bottom - pic.top), blend);
+            if (clock->fading) {
+                renderCard(clock->incoming, style, 1); cards = 2;
+                tr.id = int(clock->fade.id);
+                tr.progress = clamp(float(clock->phase / JourneyClock::fadeSeconds), 0.f, 1.f);
+                tr.seed = clock->fade.shaderSeed;
+                for (int k = 0; k < 4; ++k) tr.extra[k] = clock->fade.extra[k];
+            } else if (styleFade >= 0) {
+                renderCard(clock->now, style, 1); cards = 2;
+                tr.id = -1;
+                tr.progress = clamp(float(styleFade / .8), 0.f, 1.f);
+            }
+            renderer->present(backRTV.Get(), int(pic.left), int(pic.top), int(pic.right - pic.left), int(pic.bottom - pic.top), tr);
             timer.end(c, cards);
             if (!paused) frameIndex++;
             if (snapRequested) { snapRequested = false; snapshot(pic); }
@@ -296,13 +309,31 @@ private:
             if (targetStyle != style) { oc.label = L"Preparing " + widen(styleName(targetStyle)) + L"\u2026"; oc.labelAlpha = 1; }
             else if ((pendingCue || pendingCut) && started) { oc.label = L"Preparing the next postcard\u2026"; oc.labelAlpha = 1; }
             double h = seconds(helpAt);
-            if (showHelp) { oc.helpAlpha = float(std::min(1.0, h / .2)); if (h > 12) showHelp = false; }
+            if (showHelp) {
+                oc.helpAlpha = float(std::min(1.0, h / .2)); if (h > 12) showHelp = false;
+                JourneyClock sim = *clock;
+                std::wstring trList = L"Upcoming transitions: ";
+                for (int k = 0; k < 4; ++k) {
+                    if (sim.fading && k == 0) {
+                        trList += widen(transitionName(sim.fade.id));
+                        sim.finish();
+                    } else {
+                        if (sim.fading) sim.finish();
+                        sim.cue();
+                        if (k) trList += L"  \u2192  ";
+                        trList += widen(transitionName(sim.fade.id));
+                        sim.finish();
+                    }
+                }
+                oc.helpFooter = trList;
+            }
             oc.helpTitle = L"Winter Postcards 2  \u2022  " + widen(styleName(style));
             if (showStats) {
-                wchar_t s[256]; auto& n = clock->now;
-                swprintf(s, 256, L"%.0f fps  \u2022  GPU %.1f ms per postcard  \u2022  %dx%d (%d%%)  \u2022  story %d plate %d seed %u  t %.1f s  hold %.0f/%.0f s",
+                wchar_t s[320]; auto& n = clock->now;
+                std::wstring trInfo = clock->fading ? (L"  \u2022  fade: " + widen(transitionName(clock->fade.id))) : L"";
+                swprintf(s, 320, L"%.0f fps  \u2022  GPU %.1f ms per postcard  \u2022  %dx%d (%d%%)  \u2022  story %d plate %d seed %u  t %.1f s  hold %.0f/%.0f s%ls",
                          fps, gpuCardMs, renderer->width(), renderer->height(), int(kScales[level] * 100), int(n.card.story), n.card.plate, n.card.seed,
-                         n.clock, n.holdAge, clock->hold());
+                         n.clock, n.holdAge, clock->hold(), trInfo.c_str());
                 oc.stats = s;
             }
         }
@@ -339,7 +370,7 @@ private:
     void updateTitle() {
         if (fullscreen || mode == Mode::Preview) return;
         std::wstring t = std::wstring(kCaption) + L" - " + widen(title(clock->now.card.story)) + L" [" + widen(styleName(style)) + L"]";
-        if (clock->fading) t += L" (crossfading)";
+        if (clock->fading) t += L" (" + widen(transitionName(clock->fade.id)) + L")";
         if (!label.empty() && seconds(labelAt) < 3) t += L" - " + label;
         if (paused) t += L" (paused)";
         if (t != titleShown) { SetWindowTextW(hwnd, t.c_str()); titleShown = t; }

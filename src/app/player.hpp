@@ -52,7 +52,7 @@ public:
     void detach();
     struct Content {
         std::wstring label; float labelAlpha = 0;   // bottom-left caption
-        float helpAlpha = 0; std::wstring helpTitle;
+        float helpAlpha = 0; std::wstring helpTitle, helpFooter;
         std::wstring splash;                        // centred (start-up)
         std::wstring stats;                         // top-left diagnostics (F2)
     };
