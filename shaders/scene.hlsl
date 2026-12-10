@@ -916,6 +916,8 @@ float4 PS_Mesh(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
     // bloom and spreads. (Bit test, because the compiler may fold x != x away.)
     bool3 bad = (asuint(c.rgb) & 0x7f800000) == 0x7f800000;
     c.rgb = bad ? 0 : clamp(c.rgb, 0, 30000);
+    // Foreground actor wipe pass (counts.y > 0.5): output coverage alpha = 1.0 for 4x MSAA matte resolve.
+    if (counts.y > 0.5) c.a = 1.0;
     return c;
 }
 

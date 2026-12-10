@@ -25,7 +25,10 @@ void saveStyle(Style s);
 // ---------------------------------------------------------------- background preparation
 // Builds sets and actor meshes for upcoming cards on one thread (mesh builds fan out to the
 // Library's worker pool), so the render thread never waits on geometry.
-struct PrepJob { std::string key; PostcardIn in; double from = 0, to = 0; };
+struct PrepJob {
+    std::string key; PostcardIn in; double from = 0, to = 0;
+    bool isWipe = false; Transition wipeId = Transition::Crossfade; uint32_t wipeSeed = 0;
+};
 
 class Preparer {
 public:

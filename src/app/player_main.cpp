@@ -214,32 +214,49 @@ private:
         j.to = p.card.story == Story::Elves ? std::max(p.clock, kElfFarewell) + 5 : p.clock + 135;
         return j;
     }
-    Playing peekNext() const {
+    static std::string wipeKey(const FadePlan& fp, Style s) {
+        return "wipe/" + std::to_string(int(fp.id)) + "/" + std::to_string(fp.seed) + "/" + std::to_string(int(s));
+    }
+    PrepJob wipeJob(const FadePlan& fp, Style s) const {
+        PrepJob j; j.key = wipeKey(fp, s); j.in.style = s; j.isWipe = true; j.wipeId = fp.id; j.wipeSeed = fp.seed;
+        return j;
+    }
+    struct NextCue { Playing incoming; FadePlan fade; };
+    NextCue peekNext() const {
         JourneyClock c = *clock;
         if (c.fading) c.finish();
         c.cue();
-        return c.incoming;
+        return {c.incoming, c.fade};
     }
     // Keeps the preparer working on what the show needs next, in priority order.
-    void plan(const Playing& next) {
+    void plan(const NextCue& next) {
         std::vector<PrepJob> jobs;
         Style other = style == Style::Storybook ? Style::Miniature : Style::Storybook;
         jobs.push_back(job(clock->now, targetStyle));
-        if (clock->fading) jobs.push_back(job(clock->incoming, targetStyle));
-        jobs.push_back(job(next, targetStyle));
-        if (targetStyle != style) { jobs.push_back(job(clock->now, style)); jobs.push_back(job(next, style)); }
+        if (clock->fading) {
+            jobs.push_back(job(clock->incoming, targetStyle));
+            if (isActorWipe(clock->fade.id)) jobs.push_back(wipeJob(clock->fade, targetStyle));
+        }
+        jobs.push_back(job(next.incoming, targetStyle));
+        if (isActorWipe(next.fade.id)) jobs.push_back(wipeJob(next.fade, targetStyle));
+        if (targetStyle != style) { jobs.push_back(job(clock->now, style)); jobs.push_back(job(next.incoming, style)); }
         else if (mode != Mode::Preview) {
             jobs.push_back(job(clock->now, other));
-            if (clock->fading) jobs.push_back(job(clock->incoming, other));
-            jobs.push_back(job(next, other));
+            if (clock->fading) {
+                jobs.push_back(job(clock->incoming, other));
+                if (isActorWipe(clock->fade.id)) jobs.push_back(wipeJob(clock->fade, other));
+            }
+            jobs.push_back(job(next.incoming, other));
+            if (isActorWipe(next.fade.id)) jobs.push_back(wipeJob(next.fade, other));
         }
         std::string keys; for (auto& j : jobs) keys += j.key + ";";
         if (keys != plannedKeys) { prep->want(jobs); plannedKeys = keys; }
     }
     bool cardReady(const Playing& p, Style s) { return prep->ready(cardKey(p, s)); }
+    bool wipeReady(const FadePlan& fp, Style s) { return !isActorWipe(fp.id) || prep->ready(wipeKey(fp, s)); }
 
     void update(double dt) {
-        Playing next = peekNext();
+        NextCue next = peekNext();
         plan(next);
         auto err = prep->error();
         if (!err.empty()) throw std::runtime_error(err);
@@ -247,7 +264,7 @@ private:
             if (!cardReady(clock->now, style)) return;
             started = true; last = Clock::now();
         }
-        bool nextReady = cardReady(next, style);
+        bool nextReady = cardReady(next.incoming, style) && wipeReady(next.fade, style);
         if (pendingCut && (clock->fading || nextReady)) { clock->cut(); pendingCut = false; styleFade = -1; }
         if (pendingCue && nextReady) { clock->cue(); pendingCue = false; }
         // Style switch once the current postcard(s) exist in the new style.
@@ -290,6 +307,14 @@ private:
                 tr.progress = clamp(float(clock->phase / JourneyClock::fadeSeconds), 0.f, 1.f);
                 tr.seed = clock->fade.shaderSeed;
                 for (int k = 0; k < 4; ++k) tr.extra[k] = clock->fade.extra[k];
+                if (isActorWipe(clock->fade.id)) {
+                    FrameDesc wf; float edgeX = 0.5f, soft = 0.085f;
+                    world->composeWipe(wf, clock->fade.id, tr.progress, clock->fade.wipeDir, clock->fade.seed, style, edgeX, soft);
+                    renderer->renderWipe(wf, frameIndex);
+                    tr.extra[0] = edgeX; tr.extra[1] = clock->fade.wipeDir; tr.extra[2] = soft;
+                    tr.extra[3] = (clock->fade.id == Transition::WipeSantaSleigh) ? 1.f : 0.f;
+                    tr.hasWipe = true;
+                }
             } else if (styleFade >= 0) {
                 renderCard(clock->now, style, 1); cards = 2;
                 tr.id = -1;

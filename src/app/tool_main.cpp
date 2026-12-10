@@ -799,6 +799,14 @@ static void renderTransitionSheet(Studio& s, const std::wstring& out, int tid, i
         tr.style = st;
         tr.time = float(300.0 + phase);
         for (int k = 0; k < 4; ++k) tr.extra[k] = fp.extra[k];
+        if (tid >= 0 && isActorWipe(Transition(tid))) {
+            FrameDesc wf; float edgeX = 0.5f, soft = 0.085f;
+            s.world->composeWipe(wf, Transition(tid), u, fp.wipeDir, seed, st, edgeX, soft);
+            s.r->renderWipe(wf, uint32_t(fIdx + 1));
+            tr.extra[0] = edgeX; tr.extra[1] = fp.wipeDir; tr.extra[2] = soft;
+            tr.extra[3] = (Transition(tid) == Transition::WipeSantaSleigh) ? 1.f : 0.f;
+            tr.hasWipe = true;
+        }
 
         std::vector<uint8_t> px;
         s.r->readbackTransition(tr, px);
@@ -858,12 +866,74 @@ static int transitionBatch(int argc, wchar_t** argv) {
         // All 10 shader transitions (Cathedral Valley night -> Ribbon Rink festive ice)
         for (int id = 0; id <= 9; ++id) runOne(id, 2, 4, 15, 13, 42u + uint32_t(id) * 17u);
     }
+    if (mode == L"wipes" || mode == L"all") {
+        // All 6 foreground 3D actor wipes (Cathedral Valley -> Ribbon Rink)
+        for (int id = 11; id <= 16; ++id) runOne(id, 2, 4, 15, 13, 100u + uint32_t(id) * 19u);
+    }
+    return 0;
+}
+
+// bench-wipe <id|name> [style] [w] [h] [msaa] [frames]: measures GPU + CPU frame time during an actor wipe fade
+// (both live postcards + foreground actor wipe pass + PS_Blend).
+static int benchWipe(int argc, wchar_t** argv) {
+    char keyBuf[64]{}; WideCharToMultiByte(CP_UTF8, 0, argv[2], -1, keyBuf, sizeof keyBuf, nullptr, nullptr);
+    int tid = parseTransition(keyBuf);
+    if (tid < 0 || tid >= int(Transition::Count)) { printf("unknown transition: %s\n", keyBuf); return 1; }
+    Style st = argc > 3 && _wtoi(argv[3]) ? Style::Miniature : Style::Storybook;
+    int w = argc > 4 ? _wtoi(argv[4]) : 1280, h = argc > 5 ? _wtoi(argv[5]) : 600;
+    int msaa = argc > 6 ? _wtoi(argv[6]) : 4, frames = argc > 7 ? _wtoi(argv[7]) : 60;
+
+    Studio s(w, h, msaa);
+    printf("bench-wipe %s (%s), %dx%d MSAA %d, %s\n", transitionName(Transition(tid)), s.gpu.warp ? "WARP" : "hardware", w, h, msaa, styleName(st));
+    PostcardIn in0; in0.story = 2; in0.plate = 4; in0.seed = 11; in0.style = st; in0.evening = 300; in0.showKey = 7;
+    PostcardIn in1; in1.story = 15; in1.plate = 13; in1.seed = 22; in1.style = st; in1.evening = 300; in1.showKey = 7;
+    s.world->prepare(in0, 10, 20); s.world->prepare(in1, 10, 20);
+    if (isActorWipe(Transition(tid))) s.world->prepareWipe(Transition(tid), st, 42u);
+
+    D3D11_QUERY_DESC qd{D3D11_QUERY_EVENT, 0}; ComPtr<ID3D11Query> q; check(s.gpu.dev->CreateQuery(&qd, &q), "query");
+    auto sync = [&] { s.gpu.ctx->End(q.Get()); BOOL done = FALSE; while (s.gpu.ctx->GetData(q.Get(), &done, sizeof done, 0) != S_OK) Sleep(0); };
+
+    std::vector<double> cardsMs, wipeMs, blendMs, totalMs;
+    for (int i = 0; i < frames + 5; ++i) {
+        float u = 0.08f + 0.84f * float(i % std::max(frames, 1)) / float(std::max(frames, 1));
+        in0.time = 14.0 + u * 3.2; in1.time = 14.0 + u * 3.2;
+        double t0 = now();
+        FrameDesc f0, f1;
+        s.world->compose(f0, in0); s.r->render(f0, 0, uint32_t(i));
+        s.world->compose(f1, in1); s.r->render(f1, 1, uint32_t(i));
+        sync();
+        double t1 = now();
+        TransitionParams tr; tr.id = tid; tr.progress = u; tr.seed = 42.f; tr.style = st; tr.time = float(300.0 + u * 3.2);
+        if (isActorWipe(Transition(tid))) {
+            FrameDesc wf; float edgeX = 0.5f, soft = 0.085f;
+            s.world->composeWipe(wf, Transition(tid), u, 1.f, 42u, st, edgeX, soft);
+            s.r->renderWipe(wf, uint32_t(i));
+            tr.extra[0] = edgeX; tr.extra[1] = 1.f; tr.extra[2] = soft;
+            tr.extra[3] = (Transition(tid) == Transition::WipeSantaSleigh) ? 1.f : 0.f;
+            tr.hasWipe = true;
+        }
+        sync();
+        double t2 = now();
+        s.r->presentOffscreen(tr);
+        sync();
+        double t3 = now();
+        if (i >= 5) {
+            cardsMs.push_back((t1 - t0) * 1e3);
+            wipeMs.push_back((t2 - t1) * 1e3);
+            blendMs.push_back((t3 - t2) * 1e3);
+            totalMs.push_back((t3 - t0) * 1e3);
+        }
+    }
+    auto med = [](std::vector<double> v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
+    printf("  two cards median %.2f ms | wipe pass median %.2f ms | blend median %.2f ms | total %.2f ms (%.1f fps)\n",
+           med(cardsMs), med(wipeMs), med(blendMs), med(totalMs), 1000.0 / std::max(med(totalMs), 0.01));
     return 0;
 }
 
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc >= 3 && std::wstring(argv[1]) == L"route") return routeStudy(argc, argv);
+        if (argc >= 3 && std::wstring(argv[1]) == L"bench-wipe") return benchWipe(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"transition-batch") return transitionBatch(argc, argv);
         if (argc >= 9 && std::wstring(argv[1]) == L"transition") return transitionSheet(argc, argv);
         if (argc >= 6 && std::wstring(argv[1]) == L"actors") return actors(argc, argv);

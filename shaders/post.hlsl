@@ -95,6 +95,25 @@ float3 toSrgb(float3 c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 /
 
 float4 PS_Composite(VO i) : SV_Target {
     float2 uv = i.uv;
+    // Foreground actor wipe composite mode (frame.y > 0.5): premultiplied RGBA matte without vignette/bloom.
+    if (frame.y > 0.5) {
+        float4 raw = src0.SampleLevel(linearClamp, uv, 0);
+        float a = saturate(raw.a);
+        if (a < 1e-4) return float4(0, 0, 0, 0);
+        float3 c = raw.rgb / a;
+        c *= grade0.x;
+        c = aces(c);
+        float luma = dot(c, float3(.2126, .7152, .0722));
+        c = lerp(luma.xxx, c, grade1.x);
+        c = saturate((c - .5) * grade1.y + .5);
+        c = c * gain.rgb + lift.rgb * (1 - c);
+        c = toSrgb(saturate(c));
+        if (grade0.w > 0) {
+            float g = hash12(i.pos.xy + frac(frame.x * 0.6180339) * 1000) - .5;
+            c = saturate(c + g * grade0.w);
+        }
+        return float4(c * a, a);
+    }
     float weave = dof.z;
     if (weave > 0) uv += (float2(hash12(float2(frame.x, 1.3)), hash12(float2(frame.x, 7.1))) - .5) * weave * texel.xy;
     float3 c = src0.SampleLevel(linearClamp, uv, 0).rgb;
@@ -651,6 +670,75 @@ float3 trSnowGlobe(float2 uv, float t, float seed, float aspect, bool mini) {
     return saturate(col);
 }
 
+// 11..16: Full-screen 3D Foreground Actor Wipes (§4)
+float3 trActorWipe(float2 uv, float t, float seed, float aspect, bool mini, int tid) {
+    float wipeEdgeX = transitionExtra.x;
+    float dir = transitionExtra.y >= 0.0 ? 1.0 : -1.0;
+    float soft = max(transitionExtra.z, 0.035);
+    bool isSanta = (tid == 13);
+    bool isOwl = (tid == 16);
+
+    float2 p = uv * float2(aspect, 1.0);
+    // Organic billowing snow-curtain wave along the trailing wipe line
+    float wave = (fbm2(float2(uv.y * 4.5 + seed * 0.21, t * 1.35)) - 0.5) * (isOwl ? 0.045 : 0.065);
+    float diag = isOwl ? (uv.y - 0.5) * 0.26 * dir : (isSanta ? -(uv.y - 0.5) * 0.14 * dir : 0.0);
+    float edge = wipeEdgeX + wave + diag;
+
+    float reveal = dir > 0.0 ? smoothstep(edge + soft, edge - soft, uv.x)
+                             : smoothstep(edge - soft, edge + soft, uv.x);
+    if (t <= 0.01) reveal = 0.0;
+    if (t >= 0.99) reveal = 1.0;
+
+    float3 a = src0.SampleLevel(linearClamp, uv, 0).rgb;
+    float3 b = src1.SampleLevel(linearClamp, uv, 0).rgb;
+    float3 bg = lerp(a, b, reveal);
+
+    // Kick-up snow spray / golden stardust trail along the wipe boundary
+    float edgeDist = abs(uv.x - edge);
+    float trailEnv = sin(PI * t);
+    float trailBand = exp(-pow(edgeDist / (soft * 1.45), 2.0)) * trailEnv;
+    float wakeSide = dir > 0.0 ? smoothstep(edge + soft * 0.5, edge - soft * 1.8, uv.x)
+                               : smoothstep(edge - soft * 0.5, edge + soft * 1.8, uv.x);
+    float wakeBand = exp(-pow(edgeDist / (soft * 2.4), 2.0)) * wakeSide * trailEnv;
+    float groundW = (isOwl || isSanta) ? 0.85 : (0.35 + 0.65 * smoothstep(0.10, 0.85, uv.y));
+
+    float sprayCloud = fbm2(p * 6.5 - float2(dir * t * 2.8, -t * 0.6) + seed * 0.37);
+    float sprayFlakes = snowLayer(p, 16.0, float2(dir * 2.4, -0.7), t * 2.5, 0.72, seed + 4.2, mini, 0.65);
+
+    if (isSanta) {
+        // Golden stardust & snow-ribbon sparkle trail streaming off Santa's runners (§4.3)
+        float3 gold = lerp(float3(1.00, 0.86, 0.42), float3(1.00, 0.96, 0.82), sprayCloud);
+        float gl1 = glitterMask(p * 34.0 - float2(dir * t * 6.0, 0.0), t * 1.5, seed + 1.1);
+        float gl2 = glitterMask(p * 62.0 - float2(dir * t * 9.0, 0.0), t * 2.0, seed + 5.7);
+        bg = lerp(bg, gold, saturate(trailBand * (0.28 + 0.32 * sprayCloud)));
+        bg += float3(1.00, 0.90, 0.48) * (gl1 * 0.95 + gl2 * 0.70 + sprayFlakes * 0.45) * (trailBand + wakeBand) * 1.25;
+    } else {
+        float3 snowCol = mini ? float3(0.96, 0.97, 0.99) : float3(0.90, 0.94, 0.99);
+        bg = lerp(bg, snowCol, saturate(trailBand * (0.22 + 0.34 * sprayCloud) * groundW));
+        bg = lerp(bg, snowCol * 1.04, saturate(sprayFlakes * (trailBand + wakeBand * 0.85) * groundW * 0.85));
+    }
+
+    // Foreground 3D actor from wipeTex (premultiplied sRGB + MSAA alpha)
+    float4 wipe = src2.SampleLevel(linearClamp, uv, 0);
+    if (!mini) {
+        // Mild near-lens directional motion blur in Storybook 3D
+        float2 mb = float2(dir * 0.0028 * trailEnv, 0.0);
+        float4 wL = src2.SampleLevel(linearClamp, saturate(uv - mb), 0);
+        float4 wR = src2.SampleLevel(linearClamp, saturate(uv + mb), 0);
+        wipe = wipe * 0.56 + (wL + wR) * 0.22;
+    }
+    float3 col = bg * (1.0 - saturate(wipe.a)) + wipe.rgb;
+
+    // Light touch of snow spray / stardust overlapping the actor's trailing silhouette for depth integration
+    if (isSanta) {
+        float glFg = glitterMask(p * 42.0 - float2(dir * t * 7.0, 0.0), t * 1.8, seed + 9.3);
+        col += float3(1.0, 0.92, 0.55) * glFg * trailBand * 0.55;
+    } else {
+        col = lerp(col, float3(0.94, 0.96, 1.0), saturate(sprayFlakes * trailBand * groundW * 0.35));
+    }
+    return saturate(col);
+}
+
 // ---------------------------------------------------------------- crossfade / present
 float4 PS_Blend(VO i) : SV_Target {
     float3 a = src0.SampleLevel(linearClamp, i.uv, 0).rgb;
@@ -676,6 +764,7 @@ float4 PS_Blend(VO i) : SV_Target {
     if (tid == 7) return float4(trPageTurn(i.uv, t, seed, aspect, mini), 1);
     if (tid == 8) return float4(trRibbon(i.uv, t, seed, aspect, mini), 1);
     if (tid == 9) return float4(trSnowGlobe(i.uv, t, seed, aspect, mini), 1);
+    if (tid >= 11 && tid <= 16) return float4(trActorWipe(i.uv, t, seed, aspect, mini, tid), 1);
 
     return float4(lerp(a, b, smoothstep(0, 1, t)), 1);
 }

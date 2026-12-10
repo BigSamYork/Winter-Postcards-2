@@ -63,6 +63,17 @@ struct ChoreoOut {
 
 void choreograph(const ChoreoIn& in, ChoreoOut& out);
 
+// Foreground 3D actor wipes (Phase J3, docs/spec/transitions.md §4).
+enum class WipeKind : int { Claudia = 0, HorseSleigh = 1, SantaSleigh = 2, Deer = 3, Bear = 4, Owl = 5 };
+struct WipeChoreo {
+    Lens lens;
+    std::vector<ActorDraw> actors;
+    float wipeEdgeX = 0.5f;   // normalized screen-space X of the trailing wipe boundary
+    float softness = 0.085f;  // wipe boundary feather width
+};
+// Stages the foreground actor at progress t in [0, 1] (3.2 s window), moving in direction dir (+1 L->R, -1 R->L).
+void choreographWipe(WipeKind kind, float t, float dir, uint32_t seed, WipeChoreo& out);
+
 // Rest joints for a given actor so meshes can be built on the identical skeleton.
 const std::array<V3, 19>& bindOf(ActorGroup g, unsigned model);
 int bindCount(ActorGroup g);

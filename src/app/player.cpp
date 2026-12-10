@@ -56,7 +56,10 @@ void Preparer::loop() {
             j = queue.front(); queue.pop_front(); running = j.key;
         }
         bool ok = false; std::string err;
-        try { ok = world.prepare(j.in, j.from, j.to, &cancel); }
+        try {
+            ok = j.isWipe ? world.prepareWipe(j.wipeId, j.in.style, j.wipeSeed, &cancel)
+                          : world.prepare(j.in, j.from, j.to, &cancel);
+        }
         catch (const std::exception& e) { err = e.what(); ok = true; }  // let the render thread report it
         std::lock_guard<std::mutex> l(m);
         running.clear();

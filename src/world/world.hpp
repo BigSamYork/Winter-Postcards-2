@@ -84,6 +84,10 @@ public:
     // including bear/yeti call guests. Blocks; thread-safe, meant for a background thread.
     // Returns false if cancelled.
     bool prepare(const PostcardIn& in, double from, double to, const std::atomic<bool>* cancel = nullptr);
+    // Composes a foreground 3D actor wipe frame and returns the trailing wipe edge + softness in outEdge/outSoft.
+    void composeWipe(FrameDesc& f, Transition id, float progress, float dir, uint32_t seed, Style style, float& outEdgeX, float& outSoft);
+    // Prewarms the meshes needed for a foreground 3D actor wipe (thread-safe).
+    bool prepareWipe(Transition id, Style style, uint32_t seed, const std::atomic<bool>* cancel = nullptr);
     const SetData& set(int plate, int story, Style s);
     ChoreoOut lastChoreo;  // for studies
 private:
