@@ -59,6 +59,7 @@ struct FogDesc { V3 color{.6f, .65f, .72f}; float density = .004f; float heightF
 // own brightness after the plate's exposure and tone-map), tint colours it (night grades), sun draws the set's sun
 // disc and glow over it (0..1). id 0: none.
 struct BackdropDesc { int id = 0; float x0 = 0, y0 = 0, scale = 1, exposure = 1; V3 tint{1, 1, 1}; float sun = 0;
+                     float saturation = 1;   // (night plates: moonlight shows little colour)
                      float focal = 0, horizon = 0; };   // the card's lens (set by World::compose: close-ups turn the lens)
 
 struct PostDesc {

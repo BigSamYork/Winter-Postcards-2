@@ -28,7 +28,7 @@ cbuffer Scene : register(b0) {
     float4 skyMisc;     // meteor, _, _, _
     float4 backdropA;   // photo backdrop (src/render/backdrop.hpp): card px of its top-left, card px per photo px, on
     float4 backdropB;   // rgb gain on the inverse-tonemapped photo, sun over it
-    float4 backdropC;   // the card's lens: focal, horizon (close-ups turn the camera; the photograph stays on the card)
+    float4 backdropC;   // the card's lens: focal, horizon (close-ups turn the camera; the photograph stays on the card); saturation
 };
 
 StructuredBuffer<float4> bones : register(t0);
@@ -1053,7 +1053,8 @@ float4 PS_Sky(SkyOut i) : SV_Target {
                 ph.rgb = lerp(ph.rgb, river, an.x);
                 ph.rgb = lerp(ph.rgb, falls, an.y);
             }
-            float3 photo = invAces(ph.rgb) * backdropB.rgb;
+            float3 photo = invAces(ph.rgb);
+            photo = lerp(dot(photo, float3(.2126, .7152, .0722)).xxx, photo, backdropC.z) * backdropB.rgb;
             // The set's sun over the photograph (it lights the 3D set, so it should show where it is).
             float cs = dot(d, normalize(skySunDir.xyz));
             photo += backdropB.w * skySunCol.rgb * (pow(saturate(cs), 30) * .2 + pow(saturate(cs), 300) * .8 + pow(saturate(cs), 3000) * 3 +

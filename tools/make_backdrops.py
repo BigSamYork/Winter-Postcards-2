@@ -22,6 +22,7 @@ OUT = os.path.join(ROOT, 'textures', 'backdrops')
 BACKDROPS = {
     'mcdonald': dict(src='mcdonald_feb.jpg', crop=(0, 0, 3840, 900), width=2560, sky_tol=.075, sky_rows=60, smooth=7),
     'arctic': dict(src='arctic_clouds3.jpg', crop=(0, 0, 3840, 1360), width=2560, sky=False),
+    'zion': dict(src='zion_spring.jpg', crop=(0, 0, 3840, 1634), width=2560, sky_tol=.06, sky_rows=80, smooth=5),
     # The Lower Falls from Lookout Point in winter: the whole card but the spur in front (photo-first, like the
     # original's plates). The falls and the river are animated by the sky shader.
     'yellowstone': dict(src='yellowstone_lookout.jpg', crop=(0, 0, 3840, 1800), width=2560, sky=False,

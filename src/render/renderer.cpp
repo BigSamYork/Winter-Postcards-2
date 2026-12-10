@@ -295,6 +295,7 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
         cb.backdropA[0] = bd.x0; cb.backdropA[1] = bd.y0; cb.backdropA[2] = bd.scale; cb.backdropA[3] = backdropSRV ? 1.f : 0.f;
         put4(cb.backdropB, bd.tint * (bd.exposure / std::max(f.post.exposure, 1e-3f)), bd.sun);
         cb.backdropC[0] = bd.focal > 0 ? bd.focal : f.lens.focal; cb.backdropC[1] = bd.focal > 0 ? bd.horizon : f.lens.horizon;
+        cb.backdropC[2] = bd.saturation;
         gpu->upload(sceneCB.Get(), &cb, sizeof cb);
     };
 

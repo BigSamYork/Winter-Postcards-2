@@ -18,6 +18,7 @@ const char* const kBackdrops[] = {
     "mcdonald",   // 1  plate 22: Lake McDonald and the range, GlacierNPS, public domain
     "arctic",     // 2  plate 23: clouds and pack ice on the Chukchi Sea, USFWS Alaska, public domain
     "yellowstone",   // 3  plate 1: the Lower Falls from Lookout Point in snow, YellowstoneNPS, public domain
+    "zion",          // 4  plates 6-9, 15: the Towers of the Virgin in spring snow, Zion NP, public domain
 };
 
 struct Image { UINT w = 0, h = 0; std::vector<uint8_t> rgba; };

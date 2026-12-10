@@ -1293,6 +1293,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 close = smoothstep(1300, 1420, d) * (40 + 110 * ridge * ridge + 25 * fbm2(x * .03f, z * .03f, 3, 73));
             }
             float cliff = raw > 1 ? terrace(raw + 25 * fbm2(x * .02f, z * .02f, 3, 65), 46) : raw;
+            if (!overlook) return h;   // the walls are the photograph (the backdrop) beyond the far bank
             return h + hills + std::max(cliff, close);
         };
         auto paint = [c, overlook](float x, float y, float z, V3 n) {
@@ -1316,8 +1317,16 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             return Paint{SNOW * (rel > 50 ? .85f : .42f), M_SNOWSCRUB};  // ledges (snowy) and low talus (mostly brush)
         };
         k.stat.grid(-46, -72, 46, 4, 184, 152, H, paint);
-        k.stat.grid(-430, -470, 430, -71, 200, 140, H, paint);
-        k.stat.grid(-2800, -3200, 2800, -469, 420, 200, H, paint);
+        if (overlook) {
+            k.stat.grid(-430, -470, 430, -71, 200, 140, H, paint);
+            k.stat.grid(-2800, -3200, 2800, -469, 420, 200, H, paint);
+        } else {
+            // Beyond the near bank (72 m) the valley is the National Park Service's photograph of the Towers of the
+            // Virgin in spring snow (public domain), graded to moonlight; the night sky shows above its skyline.
+            // Each plate sees a different stretch of it.
+            float shift = plate == 6 ? -60.f : plate == 7 ? -200.f : plate == 8 ? -128.f : plate == 9 ? -30.f : -250.f;
+            e.backdrop = {4, shift, -180, .6f, .55f, {.62f, .7f, .95f}, 0, .45f};
+        }
         if (overlook) {
             e.sky.horizon = e.sky.groundHaze = e.sky.zenith;  // pure black down to the dark canyon floor
             e.fog = {e.sky.zenith, .0009f, 0, 150};  // the canyon floor melts into the black sky
@@ -1412,14 +1421,16 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 k.add(rock(s, 5300u + uint32_t(n), {r.range(.4f, .7f), r.range(.25f, .4f), .45f}, 0, M_ROCK, rgb(0x4e4842)), M4::trs(p, Q::ry(r.range(0, 6))));
             }
         }
-        // Juniper and pinyon dotting the talus below the walls.
+        // Juniper and pinyon dotting the talus below the walls; on the river plates, a dark band of them and willow
+        // along the far edge of the valley floor, where it meets the photograph.
         for (int n = 0, tries = 0; n < 700 && tries < 9000; tries++) {
-            float d = overlook ? r.range(60, 900) : r.range(25, 900);
+            float d = overlook ? r.range(60, 900) : r.range(50, 71);
             V3 p{r.range(-1, 1) * (20 + d * .75f), 0, -d};
             float W = overlook ? 150 + .35f * d : 34 + .3f * d, ev = polyDist(c.valley, p.x, p.z) - W;
-            if (ev < -W * .3f || ev > 30) continue;
+            if (overlook && (ev < -W * .3f || ev > 30)) continue;
+            if (!overlook && polyDist(c.river, p.x, p.z) < c.half + 1) continue;
             p.y = H(p.x, p.z) - .2f;
-            addI(juniperM[r.below(2)], p, r.range(.4f, .95f) * (1 + d * .002f), r.range(0, TAU), V3{.45f, .55f, .45f});
+            addI(juniperM[r.below(2)], p, r.range(.4f, .95f) * (overlook ? 1 + d * .002f : 2.2f), r.range(0, TAU), V3{.45f, .55f, .45f});
             n++;
         }
         // Permanent campfires on the sand (the original's canyon rigs; its hearth print is 244 px wide at scale 1).

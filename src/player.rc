@@ -63,6 +63,8 @@
 602 RCDATA "../textures/backdrops/arctic_m.jpg"
 503 RCDATA "../textures/backdrops/yellowstone_c.jpg"
 603 RCDATA "../textures/backdrops/yellowstone_m.jpg"
+504 RCDATA "../textures/backdrops/zion_c.jpg"
+604 RCDATA "../textures/backdrops/zion_m.jpg"
 // Photographic tree cards (src/render/backdrop.cpp kTreeCards; colour 700 + layer, mask 800 + layer).
 700 RCDATA "../textures/trees/fir_rime_a_c.jpg"
 800 RCDATA "../textures/trees/fir_rime_a_m.jpg"
