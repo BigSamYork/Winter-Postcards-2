@@ -206,6 +206,7 @@ void GpuMesh::upload(Gpu& gpu, const MeshData& d) {
     ib = gpu.buffer(UINT(d.i.size() * 4), D3D11_BIND_INDEX_BUFFER, d.i.data()).Detach();
     count = uint32_t(d.i.size());
     MeshData tmp; tmp.v = d.v; tmp.computeBounds(); lo = tmp.lo; hi = tmp.hi;
+    cutout = std::any_of(d.v.begin(), d.v.end(), [](const Vertex& x) { return x.c[3] == M_PHOTOTREE; });
 }
 
 void GpuMesh::release() {

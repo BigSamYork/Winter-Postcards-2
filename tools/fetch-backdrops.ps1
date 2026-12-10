@@ -10,7 +10,11 @@ $ua = @{ "User-Agent" = "WinterPostcards2-backdrops/1.0 (https://github.com/BigS
 # Local file name, Commons file title, width to fetch.
 $files = @(
     @{ Name = "mcdonald_feb.jpg"; Title = "Lake McDonald 2 17 16 (26221614832).jpg"; Width = 3840 },
-    @{ Name = "arctic_clouds3.jpg"; Title = "Clouds and ice on the Chukchi Sea (51358345735).jpg"; Width = 3840 }
+    @{ Name = "arctic_clouds3.jpg"; Title = "Clouds and ice on the Chukchi Sea (51358345735).jpg"; Width = 3840 },
+    # Trees (tools/make_trees.py)
+    @{ Name = "tree_gallman.jpg"; Title = "Snow covered spruce trees (Unsplash).jpg"; Width = 2448 },
+    @{ Name = "tree_fir_cold.jpg"; Title = "Fir trees in the cold snow (Unsplash).jpg"; Width = 3840 },
+    @{ Name = "tree_yosemite.jpg"; Title = "Yosemite National Park trees (Unsplash).jpg"; Width = 3840 }
 )
 foreach ($f in $files) {
     $out = Join-Path $dest $f.Name

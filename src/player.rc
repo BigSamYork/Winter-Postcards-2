@@ -61,6 +61,17 @@
 601 RCDATA "../textures/backdrops/mcdonald_m.jpg"
 502 RCDATA "../textures/backdrops/arctic_c.jpg"
 602 RCDATA "../textures/backdrops/arctic_m.jpg"
+// Photographic tree cards (src/render/backdrop.cpp kTreeCards; colour 700 + layer, mask 800 + layer).
+700 RCDATA "../textures/trees/fir_rime_a_c.jpg"
+800 RCDATA "../textures/trees/fir_rime_a_m.jpg"
+701 RCDATA "../textures/trees/fir_rime_b_c.jpg"
+801 RCDATA "../textures/trees/fir_rime_b_m.jpg"
+702 RCDATA "../textures/trees/fir_rime_big_c.jpg"
+802 RCDATA "../textures/trees/fir_rime_big_m.jpg"
+703 RCDATA "../textures/trees/fir_rime_c_c.jpg"
+803 RCDATA "../textures/trees/fir_rime_c_m.jpg"
+704 RCDATA "../textures/trees/spruce_pair_c.jpg"
+804 RCDATA "../textures/trees/spruce_pair_m.jpg"
 
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
 

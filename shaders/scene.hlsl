@@ -38,9 +38,12 @@ Texture2DArray<float4> matAlb : register(t3);
 Texture2DArray<float4> matSurf : register(t4);
 // The plate's photographic backdrop: colour (sRGB) and, in alpha, where it covers the procedural sky.
 Texture2D<float4> backdropTex : register(t5);
+// Trees cut out of photographs (M_PHOTOTREE): colour and coverage; a card's layer is its object-space z.
+Texture2DArray<float4> treeTex : register(t6);
 SamplerComparisonState shadowCmp : register(s0);
 SamplerState linearClamp : register(s1);
 SamplerState wrapAniso : register(s2);
+float4 photoTreeAt(float3 op) { return treeTex.Sample(wrapAniso, float3(saturate(op.x + .5), 1 - saturate(op.y), round(op.z))); }
 
 // Texture layers: the order of kTextureLayers in src/render/textures.cpp.
 #define T_ROCK_STRATA 0
@@ -490,7 +493,14 @@ Surf material(PSIn i, float3 V) {
     s.emit = 0; s.rim = .35; s.glint = 0; s.ao = 1; s.foam = 0; s.specMax = 1e9; s.hairT = 0; s.aniso = 0;
     // Texture strengths: the storybook surfaces are smoother, the miniature's are hand-made objects.
     float kS = mini ? 1 : .7;
-    if (m == 1 || m == 30) { // cloth / felt
+    if (m == 44) { // a tree cut out of a photograph, lit as a soft volume: the photograph carries its own shading
+        float4 ph = photoTreeAt(i.opos);
+        clip(ph.a - .5);
+        // The photographs' shadows are blue with their clear skies; part of that cast goes, so the set's light colours them.
+        ph.rgb = lerp(dot(ph.rgb, float3(.2126, .7152, .0722)).xxx, ph.rgb, .6);
+        s.albedo = ph.rgb * i.col.rgb; s.n = normalize(N + float3(0, .7, 0)); s.rough = .9; s.spec = .01; s.wrap = .6; s.rim = 0;
+        s.sss = .25; s.sssColor = s.albedo * .5;
+    } else if (m == 1 || m == 30) { // cloth / felt
         s.rough = .85; s.sheen = mini ? .9 : .5; s.wrap = .3;
         if (tex) {
             bool felt = mini || m == 30; float L = felt ? T_FELT : T_CLOTH;
@@ -848,7 +858,7 @@ Surf material(PSIn i, float3 V) {
     }
     if (i.mat.y > 0 && m != 7 && m != 16 && m != 17 && m != 22) s.emit += s.albedo * i.mat.y;
     // Miniature: everything is a hand-made object - a touch more texture.
-    if (mini && m != 6 && m != 7 && m != 15 && m != 16 && m != 17 && m != 42 && m != 43) s.albedo *= .97 + .06 * vnoise(op * 25 + var);
+    if (mini && m != 6 && m != 7 && m != 15 && m != 16 && m != 17 && m != 42 && m != 43 && m != 44) s.albedo *= .97 + .06 * vnoise(op * 25 + var);
     return s;
 }
 
@@ -921,6 +931,7 @@ float4 PS_Mesh(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
 
 // Depth pre-pass for dithered (fading) instances: same coverage as PS_Mesh.
 void PS_DepthClip(PSIn i) {
+    if (i.mat.x == 44) clip(photoTreeAt(i.opos).a - .5);
     clip(i.col.a - hash12(floor(i.pos.xy)));
 }
 

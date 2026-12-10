@@ -30,7 +30,9 @@ enum Mat : uint8_t {
     M_RIVERBED = 40,    // stones under shallow running water: rippled (procedural), a hint of gravel
     M_PLASTER = 41,     // rendered and painted masonry walls: stucco facades (textured)
     M_HAIRFINE = 42,    // realistic hair (Claudia): strands and an anisotropic highlight along setStrand's direction
-    M_SKINFINE = 43     // realistic skin (Claudia's face): subsurface, pores; the same in both styles
+    M_SKINFINE = 43,    // realistic skin (Claudia's face): subsurface, pores; the same in both styles
+    M_PHOTOTREE = 44    // a tree cut out of a photograph (textures/trees), on a camera-facing card: object x -.5..5,
+                        // y 0..1 is the card; vertex colour red (x 255) is the layer. Alpha-tested (GpuMesh::cutout).
 };
 
 struct Vertex {
@@ -89,6 +91,7 @@ struct GpuMesh {
     ID3D11Buffer* ib = nullptr;
     uint32_t count = 0;
     V3 lo{}, hi{};
+    bool cutout = false;   // has alpha-tested pixels (M_PHOTOTREE): the depth pre-pass must run the clip shader
     void upload(Gpu& gpu, const MeshData& d);
     void release();
 };

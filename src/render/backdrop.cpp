@@ -95,4 +95,76 @@ ID3D11ShaderResourceView* backdropTexture(Gpu& g, int id) {
     return it->second.Get();
 }
 
+namespace {
+// tools/make_trees.py prints the tip and width of each card.
+const TreeCard kTreeCards[] = {
+    {"fir_rime_a", .648f, .87f, true},
+    {"fir_rime_b", .758f, .94f, true},
+    {"fir_rime_big", .849f, .91f, true},
+    {"fir_rime_c", .632f, .95f, true},
+    {"spruce_pair", .966f, .92f, false},
+};
+constexpr int kCardW = 512, kCardH = 1024;
+
+bool loadTreePart(int layer, bool mask, Image& out) {
+    char dir[MAX_PATH]{};
+    if (GetEnvironmentVariableA("WP_TEXTURE_DIR", dir, MAX_PATH) > 0) {
+        std::ifstream f(std::string(dir) + "\\trees\\" + kTreeCards[layer].name + (mask ? "_m.jpg" : "_c.jpg"), std::ios::binary);
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        if (!bytes.empty()) return decode(bytes.data(), bytes.size(), out);
+    }
+    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW((mask ? 800 : 700) + layer), MAKEINTRESOURCEW(10));
+    if (!r) return false;
+    HGLOBAL h = LoadResource(nullptr, r);
+    return decode(LockResource(h), SizeofResource(nullptr, r), out);
+}
+
+ComPtr<ID3D11ShaderResourceView> buildTrees(Gpu& g) {
+    const int n = int(std::size(kTreeCards));
+    std::vector<std::vector<Image>> chains;
+    for (int l = 0; l < n; l++) {
+        Image col, msk;
+        if (!loadTreePart(l, false, col) || col.w != kCardW || col.h != kCardH) return nullptr;
+        if (loadTreePart(l, true, msk) && msk.w == col.w && msk.h == col.h)
+            for (size_t p = 0; p < size_t(col.w) * col.h; p++) col.rgba[p * 4 + 3] = msk.rgba[p * 4 + 1];
+        // Mips: colour averaged in linear light weighted by coverage (no dark fringes), coverage averaged and then
+        // lifted slightly so far trees do not thin away as alpha testing eats their averaged edges.
+        std::vector<Image> chain{col};
+        while (chain.back().w > 1 || chain.back().h > 1) {
+            const Image& a = chain.back(); Image b; b.w = std::max(a.w / 2, 1u); b.h = std::max(a.h / 2, 1u);
+            b.rgba.resize(size_t(b.w) * b.h * 4);
+            for (UINT y = 0; y < b.h; y++) for (UINT x = 0; x < b.w; x++) {
+                UINT x0 = std::min(2 * x, a.w - 1), x1 = std::min(2 * x + 1, a.w - 1), y0 = std::min(2 * y, a.h - 1), y1 = std::min(2 * y + 1, a.h - 1);
+                const uint8_t* q[4] = {&a.rgba[(size_t(y0) * a.w + x0) * 4], &a.rgba[(size_t(y0) * a.w + x1) * 4], &a.rgba[(size_t(y1) * a.w + x0) * 4], &a.rgba[(size_t(y1) * a.w + x1) * 4]};
+                uint8_t* o = &b.rgba[(size_t(y) * b.w + x) * 4];
+                float wsum = 0, al = 0, c3[3] = {};
+                for (auto* p : q) { float w = p[3] / 255.f + .002f; wsum += w; al += p[3] / 255.f; for (int ch = 0; ch < 3; ch++) c3[ch] += toLin(p[ch]) * w; }
+                for (int ch = 0; ch < 3; ch++) o[ch] = fromLin(c3[ch] / wsum);
+                o[3] = uint8_t(std::lround(std::fmin(1.f, al * .25f * 1.12f) * 255));
+            }
+            chain.push_back(std::move(b));
+        }
+        chains.push_back(std::move(chain));
+    }
+    D3D11_TEXTURE2D_DESC td{}; td.Width = kCardW; td.Height = kCardH; td.MipLevels = UINT(chains[0].size()); td.ArraySize = UINT(n);
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    std::vector<D3D11_SUBRESOURCE_DATA> init;
+    for (auto& ch : chains) for (auto& m : ch) init.push_back({m.rgba.data(), m.w * 4, 0});
+    ComPtr<ID3D11Texture2D> tex; if (FAILED(g.dev->CreateTexture2D(&td, init.data(), &tex))) return nullptr;
+    ComPtr<ID3D11ShaderResourceView> srv; if (FAILED(g.dev->CreateShaderResourceView(tex.Get(), nullptr, &srv))) return nullptr;
+    return srv;
+}
+} // namespace
+
+ID3D11ShaderResourceView* treeCardsTexture(Gpu& g) {
+    static std::mutex lock;
+    static ComPtr<ID3D11ShaderResourceView> srv;
+    static bool tried = false;
+    std::lock_guard<std::mutex> hold(lock);
+    if (!tried) { tried = true; srv = buildTrees(g); }
+    return srv.Get();
+}
+
+const TreeCard* treeCards(int& count) { count = int(std::size(kTreeCards)); return kTreeCards; }
+
 } // namespace wp

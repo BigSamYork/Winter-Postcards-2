@@ -12,4 +12,13 @@ namespace wp {
 // WP_TEXTURE_DIR\backdrops\<name>_c.jpg / _m.jpg is used instead of the resources when set. Null if missing.
 ID3D11ShaderResourceView* backdropTexture(Gpu& gpu, int id);
 
+// Trees cut out of photographs (tools/make_trees.py): a Texture2DArray of 512 x 1024 cards, colour in rgb (sRGB) and
+// the cut-out in alpha, one layer per kTreeCards entry (textures/trees/<name>_c.jpg and _m.jpg, RCDATA 700 + layer and
+// 800 + layer). Loaded on first use and kept; null if none load.
+ID3D11ShaderResourceView* treeCardsTexture(Gpu& gpu);
+// The cards: their name, where the tree's tip is (fraction of the card's height) and how wide its crown is
+// (fraction of the card's width), and whether it is heavily rimed (white) rather than green with a dusting of snow.
+struct TreeCard { const char* name; float tip, width; bool rimed; };
+const TreeCard* treeCards(int& count);
+
 } // namespace wp

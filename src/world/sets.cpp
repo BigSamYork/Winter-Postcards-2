@@ -4,6 +4,7 @@
 #include "world.hpp"
 #include "../art/actors.hpp"
 #include "../core/random.hpp"
+#include "../render/backdrop.hpp"
 #include <algorithm>
 #include <mutex>
 
@@ -112,6 +113,15 @@ struct Kit {
     // squash < 1 flattens the tree along the line to the lens (photo trees: the original's tree cards had no depth);
     // the picture's silhouette is unchanged.
     void tree(V3 p, float h, uint32_t seed, float snow = .75f, int lit = 0, V3 tint = {1, 1, 1}, float wide = 1, float squash = 1) {
+        // Trees are real trees cut out of photographs (textures/trees) on cards turned to the lens (which never
+        // moves); lit Christmas trees and the photo firs (the Yeti seats stars on them, the bears bend round them)
+        // stay 3D.
+        if (photoCards && !lit && squash == 1 && cardTree(p, h, seed, snow, tint, wide)) {
+            SetObstacle ob{SetObstacle::Trunk, p, .035f * h * wide, -1, 0, 0, {}, {}};
+            obstacles.push_back(ob);
+            ob.kind = SetObstacle::Boughs; ob.r = .3f * h * wide; obstacles.push_back(ob);
+            return;
+        }
         SetInst i; i.mesh = spruceMesh(int(seed % 6), lit, snow, lod(p, h)); float k = h / 10.f;
         float yaw = hash01(seed) * TAU, vert = hashRange(seed + 1, .92f, 1.08f);
         i.m = M4::trs(p, Q::ry(yaw), {k * wide, k * vert, k * wide});
@@ -156,6 +166,34 @@ struct Kit {
         }
     }
     float forestSnow = 1; V3 forestTint{1, 1, 1};
+    bool photoCards = true;
+    // A photographed tree of height h standing at p (false if the cards are missing). Heavy snow picks the rimed firs,
+    // light snow the green spruce; the card is mirrored at random and its tip is at height h.
+    bool cardTree(V3 p, float h, uint32_t seed, float snow, V3 tint, float wide) {
+        int n = 0; const TreeCard* cards = treeCards(n);
+        int pick[8], np = 0;
+        bool rimed = snow > .62f;
+        for (int q = 0; q < n && np < 8; q++) if (cards[q].rimed == rimed) pick[np++] = q;
+        if (!np) return false;
+        int layer = pick[shuffleKey(seed * 2654435761u) % uint32_t(np)];
+        const TreeCard& c = cards[layer];
+        std::string key = "phototree" + std::to_string(layer);
+        const GpuMesh* m = lib.mesh(key, s, [layer](Style) {
+            MeshData q; Paint pt{{1, 1, 1}, M_PHOTOTREE}; float z = float(layer);
+            uint32_t a = q.add({-.5f, 0, z}, {0, 0, 1}, pt), b = q.add({.5f, 0, z}, {0, 0, 1}, pt);
+            uint32_t d = q.add({.5f, 1, z}, {0, 0, 1}, pt), e = q.add({-.5f, 1, z}, {0, 0, 1}, pt);
+            q.quad(a, b, d, e); q.computeBounds(); return q;
+        });
+        float H = h * hashRange(seed + 1, .92f, 1.08f) / c.tip, W = H * .5f * wide * (shuffleKey(seed + 3) & 1 ? 1.f : -1.f);
+        float facing = std::atan2(eye.x - p.x, eye.z - p.z);
+        SetInst i; i.mesh = m; i.shadow = false; i.var = hash01(seed + 7);
+        i.m = M4::translate(p - V3{0, .08f * H, 0}) * M4::rotate(Q::ry(facing)) * M4::scale({W, H, .001f});
+        // Rimed firs are lit by the sun in their photograph: keep them nearer the set's snow; the green ones take the
+        // set's forest tint (night blue, frost) a little.
+        i.tint = mix(V3{1, 1, 1}, tint, rimed ? .3f : .6f);
+        inst.push_back(i);
+        return true;
+    }
     // True when a tree at p would not cover the middle of the picture (near trees only at the frame edges).
     bool clearView(V3 p, float nearDepth, float lo = 230, float hi = 1050) const {
         if (-p.z > nearDepth) return true;

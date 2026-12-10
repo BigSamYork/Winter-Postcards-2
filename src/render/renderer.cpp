@@ -178,7 +178,7 @@ void Renderer::drawMeshes(const FrameDesc& f, const std::vector<int>& order, boo
         // Contiguous run of one mesh with the same dither state; instances were uploaded in this order.
         const DrawItem& d0 = f.draws[size_t(order[k])]; const GpuMesh* m = d0.mesh; bool dither = d0.inst.alpha < .999f; size_t start = k;
         while (k < order.size() && shown(k) && f.draws[size_t(order[k])].mesh == m && (f.draws[size_t(order[k])].inst.alpha < .999f) == dither) k++;
-        c->PSSetShader(depthOnly ? (dither ? psDepthClip.Get() : nullptr) : psMesh.Get(), nullptr, 0);
+        c->PSSetShader(depthOnly ? (dither || m->cutout ? psDepthClip.Get() : nullptr) : psMesh.Get(), nullptr, 0);
         ID3D11Buffer* vbs[2] = {m->vb, instanceVB.Get()};
         c->IASetVertexBuffers(0, 2, vbs, stride, off);
         c->IASetIndexBuffer(m->ib, DXGI_FORMAT_R32_UINT, 0);
@@ -303,8 +303,8 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
     ID3D11SamplerState* samps[3] = {cmpSampler.Get(), linSampler.Get(), wrapSampler.Get()};
     c->PSSetSamplers(0, 3, samps);
     c->PSSetShaderResources(0, 3, nullSRV);
-    ID3D11ShaderResourceView* texSRV[3] = {matTex.albedo.Get(), matTex.surface.Get(), backdropSRV};
-    c->PSSetShaderResources(3, 3, texSRV);
+    ID3D11ShaderResourceView* texSRV[4] = {matTex.albedo.Get(), matTex.surface.Get(), backdropSRV, treeCardsTexture(*gpu)};
+    c->PSSetShaderResources(3, 4, texSRV);
 
     // ---- shadow cascades (casters only)
     std::vector<char> visMask;
