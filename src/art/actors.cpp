@@ -145,8 +145,8 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
         MeshData out; out.append(mm, back); out.computeBounds(); return out;
     }
     case 14: {  // animated snowman (plate 4): arms 1/2, smile 4..10, eyelids 11/12
-        MeshData out; MeshData body = snowman(s, 14, 1.f, true, rgb(0xc8202e));
-        // Remove the static face so the animated pieces can replace it: keep body as built (coal smile is static there).
+        // The body is built without its static twig arms: the animated ones below replace them.
+        MeshData out; MeshData body = snowman(s, 14, 1.f, true, rgb(0xc8202e), false);
         appendRigid(out, body, 0);
         for (int k = 0; k < 2; k++) {
             float side = k ? 1.f : -1.f; V3 a{side * .24f, .98f, .02f}, b = a + V3{side * .4f, .26f, .05f};

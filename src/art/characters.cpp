@@ -847,20 +847,90 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
         }
         // Tail.
         m.ellipsoid(j[16], V3{.06f, .06f, .06f} * s, 16, fur(L.coat), .04f);
-        // Sweater (cubs): knit over torso, with stripes.
+        // Ugly Christmas vest (cubs): sleeveless knit over the torso, painted per pixel of the mesh with clashing
+        // fair-isle borders, a spine of diamonds, snow dots and a big flank motif (a baubled tree on the red vest, a
+        // snowflake with a heart on the green one), then tinsel round both openings, bobbles and a jingle bell.
         if (L.sweater) {
-            auto& sw = m.capsule({0, hip.y + .03f, hip.z + .14f}, {0, sho.y + .04f, sho.z + .03f}, (cub ? .275f : .33f), (cub ? .27f : .33f), 0, P(L.sweaterColor, M_KNIT), .04f, 1);
+            const V3 A{0, hip.y + .03f, hip.z + .14f}, B{0, sho.y + .04f, sho.z + .03f};
+            const float R = cub ? .275f : .33f;
+            auto& sw = m.capsule(A, B, R, cub ? .27f : .33f, 0, P(L.sweaterColor, M_KNIT), .04f, 1);
             sw.priority = .01f; sw.noiseAmp = .002f;
+            const V3 main = L.sweaterColor, accent = L.sweater2, cream = rgb(0xf4efe2), gold = rgb(0xe6b83a);
+            const bool treeVest = L.sweaterColor.x > L.sweaterColor.y;   // red vest: tree; green vest: snowflake
+            m.painter = [=](V3 p, V3, const Paint& base) -> Paint {
+                if (base.mat != M_KNIT || length(base.color - main) > .02f) return base;
+                Paint out = base;
+                V3 d = B - A; float Ld = length(d), t = dot(p - A, d) / (Ld * Ld);
+                V3 q = p - (A + d * clamp(t, 0, 1));
+                float phi = std::atan2(q.x, q.y);           // 0 on the spine, +-pi/2 on the flanks, pi under the belly
+                float arc = phi * R;                         // around the body, metres
+                // Fair-isle borders at both openings: a cream rim, then accent teeth on cream, then a row of dots.
+                float rim = t < .5f ? (t + .02f) / .26f : (1.0f - t) / .26f;
+                if (rim < 1) {
+                    if (rim < .2f) { out.color = cream; return out; }
+                    float tooth = std::fabs(fract(arc / .045f) - .5f) * 2;
+                    out.color = (rim - .2f) / .55f < tooth ? accent : cream;
+                    if (rim > .75f) out.color = fract(arc / .03f) < .5f ? gold : main;
+                    return out;
+                }
+                // Spine: a row of accent diamonds outlined in cream.
+                float along = t * Ld;
+                if (std::fabs(arc) < .045f) {
+                    float dm = std::fabs(fract(along / .07f) - .5f) * .07f + std::fabs(arc);
+                    out.color = dm < .026f ? accent : dm < .034f ? cream : main; return out;
+                }
+                // Flank motif, centred on each side.
+                float u = (t - .5f) * Ld, v = (PI / 2 - std::fabs(phi)) * R;   // v: up the flank
+                if (treeVest) {
+                    float top = .15f, bot = -.1f, h = (top - v) / (top - bot);
+                    if (v > bot && v < top) {
+                        float tier = fract(h * 3), half = (.03f + .075f * h) * (.55f + .45f * tier);
+                        if (std::fabs(u) < half) {
+                            uint32_t cell = shuffleKey(uint32_t(int(std::floor(u / .028f)) * 73 + int(std::floor(v / .028f)) * 131 + 7));
+                            float cu = fract(u / .028f) - .5f, cv = fract(v / .028f) - .5f;
+                            if ((cell & 3) == 0 && cu * cu + cv * cv < .1f) {
+                                const V3 balls[] = {rgb(0xc8202e), gold, rgb(0x2a6ad0), cream};
+                                out.color = balls[(cell >> 2) & 3]; return out;
+                            }
+                            out.color = tier < .12f ? cream : rgb(0x1f7a3a); return out;   // snow on each tier's edge
+                        }
+                    }
+                    if (std::fabs(u) < .016f && v < bot && v > bot - .035f) { out.color = rgb(0x6a3e22); return out; }
+                    if (starburst(u, v - top - .016f, .034f, 5) > 0) { out.color = gold; return out; }
+                } else {
+                    if (snowflake(u, v - .015f, .13f)) {
+                        float hx = u / .04f, hy = (v - .015f) / .04f + .3f;   // a red heart in the snowflake's heart
+                        out.color = sq(hx * hx + hy * hy - 1) * (hx * hx + hy * hy - 1) - hx * hx * hy * hy * hy < 0 ? rgb(0xc8202e) : cream;
+                        return out;
+                    }
+                }
+                // Snow dots on the ground, offset every other row.
+                float gu = along / .06f, gv = arc / .06f + .5f * std::floor(gu);
+                if (sq(fract(gu) - .5f) + sq(fract(gv) - .5f) < .018f) out.color = cream;
+                return out;
+            };
+            // Tinsel round both openings, bobbles along the back and a jingle bell at the chest (rigid on the body bones).
+            V3 ax = normalize(B - A), e1{1, 0, 0}, e2 = normalize(cross(ax, e1));
+            if (e2.y < 0) e2 = e2 * -1.f;
+            for (int ring = 0; ring < 2; ring++) {
+                V3 c = A + (B - A) * (ring ? .99f : -.01f);   // on the vest's edges, where the fur comes out
+                float rr = R * 1.01f;
+                for (int k = 0; k < 40; k++) {
+                    float a = TAU * k / 40; V3 dir = e1 * std::sin(a) + e2 * std::cos(a);
+                    if (dir.y < -.55f) continue;   // leave the belly and the legs clear
+                    V3 at = c + dir * rr;
+                    V3 col = k % 3 == 0 ? rgb(0xc8202e) : k % 3 == 1 ? gold : rgb(0x2f9a4a);
+                    rigidParts[ring].sphere(M4::trs(at, {}, V3{1, 1, 1} * .015f), P(col, k % 3 == 1 ? M_GOLD : M_GLASSORN), 8, 6);
+                }
+            }
+            const V3 bob[3] = {cream, length(accent - cream) < .05f ? rgb(0xc8202e) : accent, cream};
             for (int k = 0; k < 3; k++) {
-                float z = mix(hip.z + .1f, sho.z, (k + .5f) / 3.f);
-                auto& st = m.box({0, (hip.y + sho.y) * .5f, z}, V3{.4f, .4f, .025f}, .005f, 0, P(L.sweater2, M_KNIT), 0);
-                st.paintOnly = true; st.priority = .012f;
+                float tk = .2f + .3f * k; V3 at = A + (B - A) * tk + e2 * (R + .025f);
+                rigidParts[tk < .5f ? 0 : 1].sphere(M4::trs(at, {}, V3{1, 1, 1} * .045f), P(bob[k], M_COTTON), 12, 8);
             }
-            for (int k = 0; k < 2; k++) {  // sleeves on the fore limbs
-                int a = 3 + k * 3;
-                auto& sl = m.capsule(j[a] + V3{0, .06f, 0}, mix(j[a], j[a + 1], .7f), .135f * s, .105f * s, a, P(L.sweaterColor, M_KNIT), .03f, a + 1);
-                sl.priority = .01f;
-            }
+            V3 bell = B + ax * (R * .75f) - e2 * (R * .55f);
+            rigidParts[1].sphere(M4::trs(bell, {}, V3{1, 1, 1} * .03f), P(gold, M_GOLD), 12, 8);
+            rigidParts[1].torus(M4::trs(bell + V3{0, .03f, 0}, {}, {1, 1, 1}), .012f, .004f, P(gold, M_GOLD), 10, 5);
         }
         if (L.santaHat) {
             V3 base = hc + V3{0, hr.y * .75f, -.02f};

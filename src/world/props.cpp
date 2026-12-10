@@ -477,7 +477,7 @@ MeshData stringLights(Style s, const std::vector<V3>& path, int bulbs, uint32_t 
 }
 
 // ----------------------------------------------------------------------- festive
-MeshData snowman(Style s, uint32_t seed, float k, bool hat, V3 scarf) {
+MeshData snowman(Style s, uint32_t seed, float k, bool hat, V3 scarf, bool arms) {
     MeshData m; Rng r(seed); const bool mn = mini(s);
     float r0 = .42f * k, r1 = .31f * k, r2 = .22f * k;
     float y0 = r0 * .85f, y1 = y0 + r0 * .8f + r1 * .75f, y2 = y1 + r1 * .8f + r2 * .8f;
@@ -496,7 +496,7 @@ MeshData snowman(Style s, uint32_t seed, float k, bool hat, V3 scarf) {
     m.torus(M4::translate({0, y1 + r1 * .78f, 0}), r1 * .72f, r1 * .16f, P(scarf, M_KNIT), 20, 8);
     m.roundBox(M4::trs({r1 * .5f, y1 + r1 * .3f, r1 * .75f}, Q::rz(.2f)), {r1 * .14f, r1 * .4f, r1 * .05f}, r1 * .04f, P(scarf, M_KNIT), 2);
     // Twig arms.
-    for (int sd = -1; sd <= 1; sd += 2) {
+    for (int sd = -1; arms && sd <= 1; sd += 2) {
         V3 a{sd * r1 * .9f, y1 + r1 * .1f, 0}, b = a + V3{sd * .42f * k, .25f * k, .05f * k};
         m.tube({a, mix(a, b, .5f) + V3{0, .03f * k, 0}, b}, {.02f * k, .016f * k, .01f * k}, P(rgb(0x4a3526), M_BARK), 5);
         V3 c = mix(a, b, .7f); m.tube({c, c + V3{sd * .08f * k, .12f * k, 0}}, {.01f * k, .006f * k}, P(rgb(0x4a3526), M_BARK), 4);
