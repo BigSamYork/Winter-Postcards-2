@@ -39,7 +39,7 @@ hybrid backdrop with the river and much taller bluffs (Queen's Bluff).
   Main Street (GFDL / CC BY-SA, session folder `files\ref\trempealeau`) are reference only: never commit them.
 
 ### Next session: start here
-The remaining work is split for two agents in `docs/WORK-SPLIT.md` (A: places, signs; B: transitions).
+The remaining work is split for two agents in `docs/WORK-SPLIT.md` (A: places, signs; B: merge the finished transitions from `session-9-transitions`, then characters and polish).
 1. **Plate 21's buildings** after the real ones (reference only): the 1888 Hankey Building (red brick, cream stone
    bands, corner turret with a conical roof, round-arched upper windows), the 1895 Masonic Building (dark green
    storefront, maroon awnings), the white clapboard Trempealeau Hotel. The giant window wall on the left reads as a toy.
@@ -48,7 +48,7 @@ The remaining work is split for two agents in `docs/WORK-SPLIT.md` (A: places, s
 3. **Sign text** (PLAN Phase I, the user's request): the cutter, sled, station and Trempealeau store signs are
    blank; reuse Winter Postcards 1's wording.
 4. Push `session-9`, open a PR, build and publish a release when the user asks; submit that .exe to Microsoft.
-5. Then Phase J (transitions).
+5. Phase J (transitions) is finished on `session-9-transitions`; merge it first (WORK-SPLIT B1).
 
 ## 000000. Session 8 summary (the Lower Falls, start-up, a realistic Claudia, the first release)
 The user asked to carry on from session 7's list, then to make Claudia as realistic as possible from claudia.gallery,
