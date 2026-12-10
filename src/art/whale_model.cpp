@@ -64,6 +64,13 @@ MeshData buildWhale(Style s) {
         }
     }
     appendRigid(mesh, eyes, 0);
+    // Skin every vertex along the spine by its z (the SDF's per-primitive bones are replaced).
+    for (auto& v : mesh.v) {
+        int k; float f; whaleSkin(v.p[2], k, f);
+        uint8_t wf = uint8_t(std::lround(f * 255));
+        v.b[0] = uint8_t(k); v.b[1] = uint8_t(k + 1); v.b[2] = v.b[3] = 0;
+        v.w[0] = uint8_t(255 - wf); v.w[1] = wf; v.w[2] = v.w[3] = 0;
+    }
     mesh.computeBounds();
     return mesh;
 }
