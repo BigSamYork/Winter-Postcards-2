@@ -731,8 +731,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
     // stand far off with its foot on the far-shore line (row ~312) as in the photograph.
     case 22: {
         envBlueNight(e); e.aurora = true; e.climate = .32f; e.sky.moon = 0;
-        e.sunDir = normalize({-.83f, .8f, .4f}); e.sunColor = V3{.73f, .83f, 1.15f} * .43f * 1.8f; e.exposure = .95f;
-        e.sky.zenith = {.003f, .006f, .024f}; e.sky.horizon = {.01f, .016f, .042f}; e.sky.groundHaze = {.012f, .02f, .05f}; e.sky.stars = .8f;
+        e.sunDir = normalize({-.83f, .8f, .4f}); e.sunColor = V3{.73f, .83f, 1.15f} * .43f * 1.8f; e.exposure = .85f;
+        e.sky.zenith = {.004f, .006f, .014f}; e.sky.horizon = {.012f, .016f, .03f}; e.sky.groundHaze = {.014f, .018f, .034f}; e.sky.stars = .8f;
         e.fog = {{.02f, .03f, .065f}, .00008f, 0, 40};
         // Level snow terrace (the action). The shore runs diagonally as the photograph's, kept 1 m or more clear of
         // the Yeti's lane (row 544 +- 9, 6.0-6.5 m), the visiting fire (6.1 m) and the elves round their fir.
@@ -744,44 +744,16 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         // Open water to the far shore (row ~318, 18.8 m), lighter toward the far side, then a hidden drop. It is
         // shaded as glossy ice: the drop hides the range from the mirror, so a true water mirror would go black.
         water.grid(-60, -18.8f, 60, -7, 60, 36, [](float, float) { return -.4f; }, [](float x, float, float z, V3) {
-            return Paint{mix(rgb(0x4a5a7c), rgb(0x7484a6), smoothstep(10, 18.8f, -z) * (.8f + .2f * noise2(x * .4f, z * 1.5f, 228))), M_ICE}; });
+            return Paint{mix(rgb(0x3c4658), rgb(0x5a6678), smoothstep(10, 18.8f, -z) * (.8f + .2f * noise2(x * .4f, z * 1.5f, 228))), M_ICE}; });
         e.reflections = true; e.waterLevel = -.4f;
         k.stat.grid(-60, -40, 60, -6, 60, 34, [](float, float z) { float d = -z; return -.6f - std::max(0.f, d - 18.9f) * 15; },
                     [](float, float, float, V3) { return Paint{rgb(0x2a3040), M_ROCK}; });
-        // The range, 300 m below the lake: its crest reproduces the photograph's skyline (pixel rows by column),
-        // a darker forested shoulder in front on the left, and the dark valley floor along its foot.
+        // The range across the lake: the National Park Service's photograph of Lake McDonald (public domain) as the
+        // backdrop, its far shore on the lake's far edge (row 318) and its peaks where the original's are, graded to
+        // moonlight; the night sky and the aurora show above its skyline.
+        e.backdrop = {1, 0, -14, .6f, .18f, {.62f, .74f, 1.f}}; e.saturation = .72f;
         const float drop = -300;
-        k.stat.grid(-6000, -4500, 6000, -300, 60, 60, [drop](float, float) { return drop - 1; }, [](float, float, float, V3) { return Paint{rgb(0x16261c), M_FORESTFAR}; });
-        static const V2 crest[] = {{-400, 230}, {0, 205}, {100, 185}, {235, 158}, {290, 190}, {360, 215}, {430, 243}, {465, 240}, {500, 262}, {550, 262},
-                                   {600, 215}, {645, 195}, {690, 212}, {740, 190}, {790, 158}, {850, 178}, {930, 170}, {1000, 160}, {1060, 140},
-                                   {1100, 155}, {1200, 140}, {1280, 150}, {1700, 165}};
-        static const V2 shoulder[] = {{-400, 200}, {0, 215}, {150, 245}, {300, 270}, {420, 295}, {500, 330}, {1700, 330}};
-        auto rowAt = [](const V2* p, size_t n, float px) {
-            if (px <= p[0].x) return p[0].y;
-            for (size_t q = 1; q < n; q++) if (px < p[q].x) return mix(p[q - 1].y, p[q].y, (px - p[q - 1].x) / (p[q].x - p[q - 1].x));
-            return p[n - 1].y;
-        };
-        auto ridge = [&](float x, float D, float D0, float row, float front, float back) {
-            float yc = lens.eye + (lens.horizon - row) * D0 / lens.focal, t = (D - D0) / (D < D0 ? front : back);
-            // Spurs and gullies run down the faces, so the moon (from the left) lights one side of each spur.
-            float g1 = 1 - std::fabs(noise2(x * .006f, D * .002f, 224)), g2 = 1 - std::fabs(noise2(x * .017f, D * .005f, 229));
-            float carve = .3f * (1 - g1 * g1) + .12f * (1 - g2 * g2);
-            return drop + (yc - drop) * std::max(0.f, 1 - t * t) * (1 - carve * std::min(1.f, std::fabs(t) * 1.6f));
-        };
-        auto mainAt = [&](float x, float D) {
-            float px = 640 + x * lens.focal / D, D0 = 3100 + 260 * fbm2(x * .0009f, 3, 2, 223);
-            return ridge(x, D, D0, rowAt(crest, std::size(crest), px), 760, 520);
-        };
-        auto shoulderAt = [&](float x, float D) { return ridge(x, D, 2450, rowAt(shoulder, std::size(shoulder), 640 + x * lens.focal / D), 280, 300); };
-        // Moonlit snow faces down to a dark wooded foot; the shoulder is mostly wooded, its snow greyer.
-        k.stat.grid(-2700, -3900, 2700, -2200, 540, 170, [&](float x, float z) { return std::max(mainAt(x, -z), shoulderAt(x, -z)); }, [&](float x, float y, float z, V3 n) {
-            float D = -z, m1 = mainAt(x, D), m2 = shoulderAt(x, D), D0 = 3100 + 260 * fbm2(x * .0009f, 3, 2, 223);
-            float rel = (y - drop) / std::max(1.f, (m2 > m1 ? shoulderAt(x, 2450) : mainAt(x, D0)) - drop);
-            float wob = .06f * noise2(x * .01f, D * .01f, 227);
-            if (m2 > m1) return rel > .72f + wob && n.y > .4f ? Paint{SNOW * .62f, M_SNOW} : Paint{rgb(0x222a36), M_CLIFF};
-            if (rel > .3f + wob) return n.y < .32f ? Paint{rgb(0x5a6070), M_CLIFF} : Paint{SNOW * .95f, M_SNOW};
-            return Paint{rgb(0x222a36), M_ROCK};
-        });        {   // A few village lights along the far shore on the left.
+        {   // A few village lights along the far shore on the left.
             MeshData town; Rng r(225);
             for (int n = 0; n < 14; n++) {
                 float d = r.range(2150, 2300), px = r.range(110, 200);

@@ -54,6 +54,11 @@ struct SkyDesc {
 
 struct FogDesc { V3 color{.6f, .65f, .72f}; float density = .004f; float heightFalloff = .08f; float startDist = 20; };
 
+// A photograph behind the set (render/backdrop.hpp), placed in card pixels: photo pixel (u, v) shows at card pixel
+// (x0 + scale u, y0 + scale v) of the 1280 x 600 lens. exposure scales it in the scene's light (1: the photograph's
+// own brightness after the plate's exposure and tone-map), tint colours it (night grades). id 0: none.
+struct BackdropDesc { int id = 0; float x0 = 0, y0 = 0, scale = 1, exposure = 1; V3 tint{1, 1, 1}; };
+
 struct PostDesc {
     float exposure = 1, bloom = .06f, vignette = .25f, grain = 0, saturation = 1.05f, contrast = 1.05f;
     V3 lift{0, 0, 0}, gain{1, 1, 1};
@@ -72,7 +77,7 @@ struct FrameDesc {
     V3 skyAmbient{.35f, .42f, .55f}, groundAmbient{.30f, .30f, .32f};
     V3 rimColor{.6f, .7f, .9f};
     std::vector<PointLight> lights;
-    SkyDesc sky; FogDesc fog; PostDesc post;
+    SkyDesc sky; FogDesc fog; PostDesc post; BackdropDesc backdrop;
     std::vector<DrawItem> draws;
     std::vector<M4> bones;  // skin palette (bone world * inverse bind)
     std::vector<Particle> particles;

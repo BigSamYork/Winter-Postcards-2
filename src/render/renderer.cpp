@@ -11,6 +11,7 @@ struct alignas(16) SceneCB {
     float lightPos[kMaxLights][4], lightCol[kMaxLights][4];
     float counts[4];
     float skyZenith[4], skyHorizon[4], skyHaze[4], skySunDir[4], skySunCol[4], skyMoonDir[4], skyAurora[4], skyMisc[4];
+    float backdropA[4], backdropB[4];   // photo backdrop: x0, y0, scale, on; rgb gain (tint x exposure / post exposure)
 };
 struct alignas(16) PostCB { float texel[4], grade0[4], grade1[4], lift[4], gain[4], dof[4], frame[4]; };
 struct GpuInstance { float r[3][4]; float tint[4]; float mat[4]; };
@@ -274,6 +275,7 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
     };
 
     SceneCB cb{};
+    ID3D11ShaderResourceView* backdropSRV = f.backdrop.id > 0 ? backdropTexture(*gpu, f.backdrop.id) : nullptr;
     auto fillCB = [&](const M4& viewProj, V3 cam, bool reflectPass) {
         put(cb.viewProj, viewProj); put(cb.invViewProj, inverse4(viewProj)); put(cb.shadowVP[0], svp[0]); put(cb.shadowVP[1], svp[1]);
         put4(cb.camPos, cam, float(f.time)); put4(cb.sunDir, L, float(int(f.style)));
@@ -289,6 +291,9 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
         put4(cb.skyZenith, s.zenith, s.sunSize); put4(cb.skyHorizon, s.horizon, s.sunGlow); put4(cb.skyHaze, s.groundHaze, s.moon);
         put4(cb.skySunDir, normalize(s.sunDir), s.stars); put4(cb.skySunCol, s.sunColor, s.aurora); put4(cb.skyMoonDir, normalize(s.moonDir), s.clouds);
         put4(cb.skyAurora, s.auroraColor, s.cloudShade); cb.skyMisc[0] = s.meteor; cb.skyMisc[1] = s.milkyWay;
+        const auto& bd = f.backdrop;
+        cb.backdropA[0] = bd.x0; cb.backdropA[1] = bd.y0; cb.backdropA[2] = bd.scale; cb.backdropA[3] = backdropSRV ? 1.f : 0.f;
+        put4(cb.backdropB, bd.tint * (bd.exposure / std::max(f.post.exposure, 1e-3f)), 0);
         gpu->upload(sceneCB.Get(), &cb, sizeof cb);
     };
 
@@ -298,8 +303,8 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
     ID3D11SamplerState* samps[3] = {cmpSampler.Get(), linSampler.Get(), wrapSampler.Get()};
     c->PSSetSamplers(0, 3, samps);
     c->PSSetShaderResources(0, 3, nullSRV);
-    ID3D11ShaderResourceView* texSRV[2] = {matTex.albedo.Get(), matTex.surface.Get()};
-    c->PSSetShaderResources(3, 2, texSRV);
+    ID3D11ShaderResourceView* texSRV[3] = {matTex.albedo.Get(), matTex.surface.Get(), backdropSRV};
+    c->PSSetShaderResources(3, 3, texSRV);
 
     // ---- shadow cascades (casters only)
     std::vector<char> visMask;

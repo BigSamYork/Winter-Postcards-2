@@ -5,6 +5,7 @@
 #include "../art/characters.hpp"
 #include "../art/whale_model.hpp"
 #include "../core/random.hpp"
+#include "../render/backdrop.hpp"
 #include <set>
 #include <tuple>
 
@@ -62,7 +63,8 @@ static const GpuMesh* firePit(Library& lib, int plate, Style style) {
 
 bool World::prepare(const PostcardIn& in, double from, double to, const std::atomic<bool>* cancel) {
     auto cancelled = [&] { return cancel && cancel->load(); };
-    set(in.plate, in.story, in.style);
+    const SetData& sd = set(in.plate, in.story, in.style);
+    backdropTexture(gpu, sd.env.backdrop.id);
     firePit(lib, in.plate, in.style);
     if (in.plate == 23) lib.mesh("whale", in.style, buildWhale);
     if (in.plate == 22 || in.plate == 4 || in.plate == 26 || in.plate == 29) prewarmElfTree(lib, in.style);
@@ -138,7 +140,7 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     if (S.camPitch != 0 || S.camPos.y != 0) { f.lens.pitch = S.camPitch; f.lens.pos = S.camPos; }
     const SetEnv& E = S.env;
     f.sky = E.sky; f.fog = E.fog; f.sunDir = normalize(E.sunDir); f.sunColor = E.sunColor; f.skyAmbient = E.skyAmb; f.groundAmbient = E.groundAmb;
-    f.rimColor = E.rim; f.reflections = E.reflections; f.waterLevel = E.waterLevel;
+    f.rimColor = E.rim; f.reflections = E.reflections; f.waterLevel = E.waterLevel; f.backdrop = E.backdrop;
     f.lights.clear();
     for (auto& l : S.lights) f.lights.push_back({l.pos, l.radius, l.color, l.flicker});
 
@@ -277,6 +279,7 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
         f.post.bloom = .085f * E.bloom; f.post.exposure = E.exposure; f.post.lift = {.0f, .004f, .012f}; f.post.gain = V3{1.02f, 1.0f, .98f} * E.grade;
         f.flicker = 0;
     }
+    f.post.saturation *= E.saturation;
 }
 
 } // namespace wp

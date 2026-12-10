@@ -20,6 +20,8 @@ struct SetEnv {
     bool night = false, aurora = false;
     float bloom = 1;         // bloom multiplier (night sets glow more)
     V3 grade{1, 1, 1};       // colour balance multiplier
+    float saturation = 1;    // multiplies the style's saturation (photographic plates are graded nearer the photograph)
+    BackdropDesc backdrop;   // a photograph for the sky and far scenery (none by default)
 };
 
 struct SetInst { const GpuMesh* mesh = nullptr; M4 m; V3 tint{1, 1, 1}; float var = 0; bool shadow = true; };

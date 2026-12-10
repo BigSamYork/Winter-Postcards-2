@@ -26,6 +26,8 @@ cbuffer Scene : register(b0) {
     float4 skyMoonDir;  // xyz, clouds
     float4 skyAurora;   // rgb, cloudShade
     float4 skyMisc;     // meteor, _, _, _
+    float4 backdropA;   // photo backdrop (src/render/backdrop.hpp): card px of its top-left, card px per photo px, on
+    float4 backdropB;   // rgb gain on the inverse-tonemapped photo
 };
 
 StructuredBuffer<float4> bones : register(t0);
@@ -34,6 +36,8 @@ Texture2D<float4> reflectionTex : register(t2);
 // Material textures (src/render/textures.hpp): albedo rgb; surface normal xy, roughness.
 Texture2DArray<float4> matAlb : register(t3);
 Texture2DArray<float4> matSurf : register(t4);
+// The plate's photographic backdrop: colour (sRGB) and, in alpha, where it covers the procedural sky.
+Texture2D<float4> backdropTex : register(t5);
 SamplerComparisonState shadowCmp : register(s0);
 SamplerState linearClamp : register(s1);
 SamplerState wrapAniso : register(s2);
@@ -993,10 +997,29 @@ float3 skyColor(float3 d) {
     return col;
 }
 
+// Inverse of the composite's tone-map (post.hlsl aces, the Narkowicz fit), so a photograph drawn into the HDR scene
+// comes out of the composite as it went in (before the plate's grade).
+float3 invAces(float3 y) {
+    y = min(y, .985);
+    float3 a = 2.43 * y - 2.51, b = .59 * y - .03, c = .14 * y;
+    return (-b - sqrt(max(b * b - 4 * a * c, 0))) / (2 * a);
+}
+
 float4 PS_Sky(SkyOut i) : SV_Target {
     float4 p = mul(invViewProj, float4(i.ndc, 0.0001, 1)); p.xyz /= p.w;
     float3 d = normalize(p.xyz - camPos.xyz);
-    return float4(skyColor(d), 5000);
+    float3 col = skyColor(d);
+    // The photograph, seen through the card's lens by direction, so the planar reflection mirrors it too.
+    if (backdropA.w > .5 && d.z < -.02) {
+        float2 card = float2(640 + lensP.x * d.x / -d.z, lensP.y - lensP.x * d.y / -d.z);
+        float W, H; backdropTex.GetDimensions(W, H);
+        float2 uv = (card - backdropA.xy) / (backdropA.z * float2(W, H));
+        if (all(uv > 0) && all(uv < 1)) {
+            float4 ph = backdropTex.Sample(linearClamp, uv);
+            col = lerp(col, invAces(ph.rgb) * backdropB.rgb, ph.a);
+        }
+    }
+    return float4(col, 5000);
 }
 
 // ------------------------------------------------------------------ snowfall

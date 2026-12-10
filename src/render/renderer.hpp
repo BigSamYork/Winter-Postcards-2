@@ -4,6 +4,7 @@
 #include "gpu.hpp"
 #include "frame.hpp"
 #include "textures.hpp"
+#include "backdrop.hpp"
 
 namespace wp {
 

@@ -1,0 +1,97 @@
+#include "backdrop.hpp"
+#include <wincodec.h>
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace wp {
+
+namespace {
+// Backdrop names by id (1-based): textures/backdrops/<name>_c.jpg and _m.jpg, RCDATA 500 + id and 600 + id.
+const char* const kBackdrops[] = {
+    nullptr,
+    "mcdonald",   // 1  plate 22: Lake McDonald and the range, GlacierNPS, public domain
+};
+
+struct Image { UINT w = 0, h = 0; std::vector<uint8_t> rgba; };
+
+bool decode(const void* data, size_t bytes, Image& out) {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);   // background preparation threads may not have COM yet
+    ComPtr<IWICImagingFactory> f;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return false;
+    ComPtr<IWICStream> s;
+    if (FAILED(f->CreateStream(&s)) || FAILED(s->InitializeFromMemory((BYTE*)data, DWORD(bytes)))) return false;
+    ComPtr<IWICBitmapDecoder> d;
+    if (FAILED(f->CreateDecoderFromStream(s.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &d))) return false;
+    ComPtr<IWICBitmapFrameDecode> fr; if (FAILED(d->GetFrame(0, &fr))) return false;
+    fr->GetSize(&out.w, &out.h);
+    ComPtr<IWICFormatConverter> c; f->CreateFormatConverter(&c);
+    if (FAILED(c->Initialize(fr.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) return false;
+    out.rgba.resize(size_t(out.w) * out.h * 4);
+    return SUCCEEDED(c->CopyPixels(nullptr, out.w * 4, UINT(out.rgba.size()), out.rgba.data()));
+}
+
+bool loadPart(int id, bool mask, Image& out) {
+    char dir[MAX_PATH]{};
+    if (GetEnvironmentVariableA("WP_TEXTURE_DIR", dir, MAX_PATH) > 0 && id < int(std::size(kBackdrops)) && kBackdrops[id]) {
+        std::ifstream f(std::string(dir) + "\\backdrops\\" + kBackdrops[id] + (mask ? "_m.jpg" : "_c.jpg"), std::ios::binary);
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        if (!bytes.empty()) return decode(bytes.data(), bytes.size(), out);
+    }
+    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW((mask ? 600 : 500) + id), MAKEINTRESOURCEW(10));
+    if (!r) return false;
+    HGLOBAL h = LoadResource(nullptr, r);
+    return decode(LockResource(h), SizeofResource(nullptr, r), out);
+}
+
+float toLin(uint8_t v) { float c = v / 255.f; return c <= .04045f ? c / 12.92f : std::pow((c + .055f) / 1.055f, 2.4f); }
+uint8_t fromLin(float c) {
+    c = c <= .0031308f ? c * 12.92f : 1.055f * std::pow(c, 1 / 2.4f) - .055f;
+    return uint8_t(std::lround(std::fmin(std::fmax(c, 0.f), 1.f) * 255));
+}
+
+ComPtr<ID3D11ShaderResourceView> build(Gpu& g, int id) {
+    Image col, msk;
+    if (!loadPart(id, false, col)) return nullptr;
+    bool hasMask = loadPart(id, true, msk) && msk.w == col.w && msk.h == col.h;
+    for (size_t p = 0; p < size_t(col.w) * col.h; p++) col.rgba[p * 4 + 3] = hasMask ? msk.rgba[p * 4 + 1] : 255;
+    // Mip chain (2x2 box in linear light, clamped at odd edges), so the half-size reflection pass does not alias.
+    std::vector<Image> chain{col};
+    while (chain.back().w > 1 || chain.back().h > 1) {
+        const Image& a = chain.back(); Image b; b.w = std::max(a.w / 2, 1u); b.h = std::max(a.h / 2, 1u);
+        b.rgba.resize(size_t(b.w) * b.h * 4);
+        for (UINT y = 0; y < b.h; y++) for (UINT x = 0; x < b.w; x++) {
+            UINT x0 = std::min(2 * x, a.w - 1), x1 = std::min(2 * x + 1, a.w - 1), y0 = std::min(2 * y, a.h - 1), y1 = std::min(2 * y + 1, a.h - 1);
+            const uint8_t* q[4] = {&a.rgba[(size_t(y0) * a.w + x0) * 4], &a.rgba[(size_t(y0) * a.w + x1) * 4], &a.rgba[(size_t(y1) * a.w + x0) * 4], &a.rgba[(size_t(y1) * a.w + x1) * 4]};
+            uint8_t* o = &b.rgba[(size_t(y) * b.w + x) * 4];
+            for (int ch = 0; ch < 3; ch++) o[ch] = fromLin((toLin(q[0][ch]) + toLin(q[1][ch]) + toLin(q[2][ch]) + toLin(q[3][ch])) * .25f);
+            o[3] = uint8_t((q[0][3] + q[1][3] + q[2][3] + q[3][3] + 2) / 4);
+        }
+        chain.push_back(std::move(b));
+    }
+    D3D11_TEXTURE2D_DESC td{}; td.Width = col.w; td.Height = col.h; td.MipLevels = UINT(chain.size()); td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    std::vector<D3D11_SUBRESOURCE_DATA> init;
+    for (auto& m : chain) init.push_back({m.rgba.data(), m.w * 4, 0});
+    ComPtr<ID3D11Texture2D> tex; if (FAILED(g.dev->CreateTexture2D(&td, init.data(), &tex))) return nullptr;
+    ComPtr<ID3D11ShaderResourceView> srv; if (FAILED(g.dev->CreateShaderResourceView(tex.Get(), nullptr, &srv))) return nullptr;
+    return srv;
+}
+} // namespace
+
+ID3D11ShaderResourceView* backdropTexture(Gpu& g, int id) {
+    if (id <= 0) return nullptr;
+    static std::mutex lock;
+    static std::map<int, ComPtr<ID3D11ShaderResourceView>> cache;
+    std::lock_guard<std::mutex> hold(lock);
+    auto it = cache.find(id);
+    if (it == cache.end()) it = cache.emplace(id, build(g, id)).first;
+    return it->second.Get();
+}
+
+} // namespace wp
