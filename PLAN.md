@@ -146,6 +146,41 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 - [ ] Remaining weak spots: plate 12's elm, 11/25's mountain slopes, depot decorations (Village 36–38), snow
       tracks, faces and hands (Claudia's hands too)
 
+### Phase J — Christmas scene transitions (session 9: requested; spec `docs/spec/transitions.md`)
+The user's specification, kept verbatim in `docs/spec/transitions.md`, is the design. It applies only to the 3.2 s
+card-to-card fades. The 0.8 s **S** style switch stays a plain dissolve. Each transition adapts to the style: smooth
+in Storybook; on twos in Miniature (progress stepped to 12 fps), with felt, cotton-wool, paper and glitter edges.
+Shapes are aspect-corrected (1280:600), and the choice is deterministic from the route seed (`/seed <n>`).
+
+How the code stands today, where the spec assumes something else (checked in session 9):
+- The fade is drawn by `Renderer::present(..., t)` → `PS_Blend`. Its progress is passed in `dof.w`, not `frame.x`.
+  `present()` builds its own `PostCB`, so `frame.xyzw` and `grade1.zw` are free there, and the style and time must
+  be filled in.
+- The player (`player_main.cpp` ~283) eases the progress (`ease(phase / fadeSeconds)`) before `present()`. The
+  transitions want the raw progress and must shape it themselves.
+- Slot 1 (`src1`) is the incoming card, rendered live every frame of the fade. That is good for actor wipes and
+  match-cut dollies: both cards keep moving.
+- Actors available for wipes: Claudia, the horse (Village rig 9 and 30), Santa's sleigh (cast prop 15) with
+  reindeer (Wildlife 6), deer, polar bears, the owl and the yeti. There is no fox, wolf, moose or flock of birds;
+  those need new models or are left out.
+
+- [ ] **J1 — Selection and plumbing:** a `Transition` id and a seed per fade, chosen in `JourneyClock` (weighted
+      ~50 % atmospheric, ~25 % actor wipes, ~25 % match-cut and postcard; no two actor wipes or match-cuts in a row;
+      no id repeated within 5 cards). `present()` passes the id, seed, aspect, style, time, raw progress and the
+      extras (`transitionExtra`). F1 or the study can list the route's transitions. The S dissolve is unchanged.
+- [ ] **J2 — Shader transitions in `PS_Blend`:** Whiteout Snowfall Surge (§2.1), Frost Wipe (§2.2), Christmas Bokeh,
+      Postcard Slide-In, then Golden Starburst, Candlelight Ember, Page Turn, Ribbon Unwrap and Snow Globe (§5), plus
+      the classic crossfade. Each is checked by a `wp-tool` contact sheet of frames through the fade, in both styles.
+- [ ] **J3 — Foreground actor wipes (§4):** a `wipeTex` RGBA target, the actor staged close to the lens with its own
+      walk, trot or flight cycle, a soft trailing wipe edge and snow spray. Claudia walk-past, horse and sleigh,
+      Santa's sleigh with reindeer, a deer or bear crossing, the owl swooping. In Miniature the actor and the edge are
+      stepped on twos. Cost is measured with `bench`.
+- [ ] **J4 — Match-cut zoom (§3):** anchors per card (present, tree, animal, water) with screen positions. Tier 1
+      is the screen-space zoom in `PS_Blend`, used only when the next card shares a category. Tier 2 (a 3D camera
+      dolly) for hero pairs, if the lens rules allow: the cards' cameras otherwise never move.
+- [ ] **J5 — Verification:** contact sheets of every transition in both styles, a seeded route listing that checks
+      the anti-repetition rules, the player run windowed and full screen, and a frame-time check during actor wipes.
+
 ## 5. Work log
 - **Session 1:**
   - Specs extracted (`docs/spec/*`, Phase A done).
