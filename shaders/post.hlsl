@@ -670,6 +670,69 @@ float3 trSnowGlobe(float2 uv, float t, float seed, float aspect, bool mini) {
     return saturate(col);
 }
 
+// 10: Match-Cut Object Zoom — Tier 1 Screen-Space Anchor Zoom (§3.1)
+float3 sampleRadialZoom(Texture2D<float4> tex, float2 uv, float2 anchor, float zoom, float blurAmt, float aspect) {
+    float2 zUv = anchor + (uv - anchor) / max(zoom, 1.0);
+    float3 res = tex.SampleLevel(linearClamp, saturate(zUv), 0).rgb;
+    if (blurAmt >= 0.0005) {
+        float2 ray = (zUv - anchor);
+        float edgeW = smoothstep(0.06, 0.55, length((uv - anchor) * float2(aspect, 1.0)));
+        float2 stepV = ray * blurAmt * (0.35 + 0.65 * edgeW);
+        float3 acc = res * 0.30;
+        float wsum = 0.30;
+        [loop] for (int k = 1; k <= 5; k++) {
+            float f = float(k) / 5.0;
+            float w = (1.0 - 0.55 * f) * 0.14;
+            acc += tex.SampleLevel(linearClamp, saturate(zUv - stepV * f), 0).rgb * w;
+            acc += tex.SampleLevel(linearClamp, saturate(zUv + stepV * f * 0.5), 0).rgb * (w * 0.65);
+            wsum += w * 1.65;
+        }
+        res = acc / max(wsum, 1e-4);
+    }
+    return res;
+}
+
+float3 trMatchCut(float2 uv, float t, float seed, float aspect, bool mini) {
+    float2 uv0 = saturate(transitionExtra.xy);
+    float2 uv1 = saturate(transitionExtra.zw);
+
+    // Phase 1 (0..0.50): exponential ease-in push-in onto anchor uv0
+    // Phase 2 (0.42..0.58): fast luma-harmonized crossfade at peak magnification
+    // Phase 3 (0.50..1.00): exponential ease-out pull-back from anchor uv1
+    float u0 = smoothstep(0.0, 0.52, t);
+    float u1 = 1.0 - smoothstep(0.48, 1.0, t);
+    float zoom0 = exp(u0 * u0 * 1.32); // up to ~3.74x
+    float zoom1 = exp(u1 * u1 * 1.32);
+
+    float blur0 = u0 * u0 * (mini ? 0.14 : 0.22);
+    float blur1 = u1 * u1 * (mini ? 0.14 : 0.22);
+
+    float3 col0 = sampleRadialZoom(src0, uv, uv0, zoom0, blur0, aspect);
+    float3 col1 = sampleRadialZoom(src1, uv, uv1, zoom1, blur1, aspect);
+
+    // Gentle luma/temperature harmony bridge around the midpoint cut
+    float cutEnv = exp(-pow((t - 0.5) / 0.13, 2.0));
+    float3 avg0 = src0.SampleLevel(linearClamp, uv0, 0).rgb;
+    float3 avg1 = src1.SampleLevel(linearClamp, uv1, 0).rgb;
+    float3 midTone = 0.5 * (avg0 + avg1);
+    col0 = lerp(col0, lerp(col0, midTone, 0.28), cutEnv);
+    col1 = lerp(col1, lerp(col1, midTone, 0.28), cutEnv);
+
+    float swap = smoothstep(0.43, 0.57, t);
+    float3 col = lerp(col0, col1, swap);
+
+    // Subtle optical bloom & shallow edge vignette peaking at the cut
+    float2 d = (uv - 0.5) * float2(aspect, 1.0);
+    float vig = smoothstep(0.42, 1.15, length(d));
+    col *= 1.0 - vig * cutEnv * (mini ? 0.28 : 0.20);
+    col += (midTone * 0.55 + float3(0.35, 0.30, 0.22)) * cutEnv * 0.14;
+    if (mini) {
+        float grain = (hash12(floor(uv * texel.zw * 0.5) + floor(t * 38.4) + seed) - 0.5) * 0.05 * cutEnv;
+        col += grain;
+    }
+    return saturate(col);
+}
+
 // 11..16: Full-screen 3D Foreground Actor Wipes (§4)
 float3 trActorWipe(float2 uv, float t, float seed, float aspect, bool mini, int tid) {
     float wipeEdgeX = transitionExtra.x;
@@ -764,6 +827,7 @@ float4 PS_Blend(VO i) : SV_Target {
     if (tid == 7) return float4(trPageTurn(i.uv, t, seed, aspect, mini), 1);
     if (tid == 8) return float4(trRibbon(i.uv, t, seed, aspect, mini), 1);
     if (tid == 9) return float4(trSnowGlobe(i.uv, t, seed, aspect, mini), 1);
+    if (tid == 10) return float4(trMatchCut(i.uv, t, seed, aspect, mini), 1);
     if (tid >= 11 && tid <= 16) return float4(trActorWipe(i.uv, t, seed, aspect, mini, tid), 1);
 
     return float4(lerp(a, b, smoothstep(0, 1, t)), 1);

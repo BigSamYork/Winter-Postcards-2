@@ -870,6 +870,13 @@ static int transitionBatch(int argc, wchar_t** argv) {
         // All 6 foreground 3D actor wipes (Cathedral Valley -> Ribbon Rink)
         for (int id = 11; id <= 16; ++id) runOne(id, 2, 4, 15, 13, 100u + uint32_t(id) * 19u);
     }
+    if (mode == L"matchcut" || mode == L"all") {
+        // Match-Cut Object Zoom across all 4 anchor categories (Tree, Present, Water, Animal)
+        runOne(10, 2, 4, 16, 22, 71u, L"10_matchcut_tree");
+        runOne(10, 0, 3, 7, 25, 73u, L"10_matchcut_present");
+        runOne(10, 0, 1, 1, 23, 79u, L"10_matchcut_water");
+        runOne(10, 1, 23, 2, 4, 83u, L"10_matchcut_animal");
+    }
     return 0;
 }
 
