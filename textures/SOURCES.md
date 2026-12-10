@@ -43,15 +43,15 @@ a material's detail and local colour shifts. The set keeps its overall colour.
 | 13 | `knit` | ambientCG Fabric018 | Sweaters, scarves, hats | Same as the scans above |
 | 14 | `leather` | ambientCG Leather030 | Boots, belts, harness | Same as the scans above. Normals from height |
 | 15 | `brick` | ambientCG Bricks085 | Brick walls | Same as above (the 2:1 sheet is repeated to a square first) |
-| 16 | `roof` | ambientCG RoofingTiles013A | (reserved for roofs) | Same as above |
-| 17 | `plaster` | ambientCG Plaster001 | (reserved for rendered walls) | Same as above |
+| 16 | `roof` | ambientCG RoofingTiles013A | Roof tiles on the top faces of `M_ROOF` (most roofs are under snow; their undersides take `wood_grain`) | Same as above |
+| 17 | `plaster` | ambientCG Plaster001 | Rendered, painted masonry (`M_PLASTER`): the avenue's shopfronts (plates 11, 25) | Same as above |
 | 18 | `asphalt` | ambientCG Asphalt031 | Streets, sidewalks, the plaza (`M_PAVING`) | Same as above |
 | 19 | `sand` | ambientCG Ground049A | River sand, desert soil (`M_SAND`) | Same as above |
 | 20 | `dune` | ambientCG Ground097 | Wind ripples over the sand | Same as above |
 | 21 | `needles` | Hand-made | Conifer boughs | Crossing sprays of short strokes (Hurl specks and motion blur at ±38° and 90°), clumped by solid noise into twigs |
 | 22 | `clay` | Hand-made | Miniature skin (modelling clay) | Fingerprint whorls (contour lines of a solid noise), tool smudges (motion-blurred specks), fine grain |
 | 23 | `cotton` | Hand-made | Miniature snow and cotton-wool trims | Long soft fibres in six directions (motion blur), gathered into tufts by solid noise |
-| 24 | `water` | Hand-made | Running water (rivers) | Normals from three octaves of solid noise (swells, chop, ripples). Foam: bubble clusters (Hurl, blurred round), lacy rims (their high-pass), gathered into rafts |
+| 24 | `water` | Hand-made | Running water (rivers); lakes and the sea, drifting with the wind | Normals from three octaves of solid noise (swells, chop, ripples). Foam: bubble clusters (Hurl, blurred round), lacy rims (their high-pass), gathered into rafts |
 | 25 | `falls` | Hand-made | Falling water (the Lower Falls) | Long vertical strands and finer threads (solid noise stretched along y), clumped where the curtain breaks up |
 
 ## Rebuilding

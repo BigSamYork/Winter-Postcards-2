@@ -649,7 +649,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             float z = -2;
             for (int n = 0; n < 12; n++) {
                 BuildingOpts o; o.w = r.range(6, 9); o.d = 7; o.h = 3.2f; o.floors = 2 + (r.uni() < .4f); o.shopfront = true; o.wall = rgb(walls[r.below(7)]);
-                o.wallMat = M_PAINT; o.brick = r.uni() < .3f; o.roof = rgb(0x3a3436); o.seed = 1100u + uint32_t(n * 2 + side); o.awning = (n & 1) ? rgb(0xb3262c) : rgb(0x2f6a3c);
+                o.wallMat = M_PLASTER; o.brick = r.uni() < .3f; o.roof = rgb(0x3a3436); o.seed = 1100u + uint32_t(n * 2 + side); o.awning = (n & 1) ? rgb(0xb3262c) : rgb(0x2f6a3c);
                 o.outline = true; o.garland = r.uni() < .45f; o.flatRoof = r.uni() < .4f;
                 float x = side * (8.5f + o.d * .5f) + vanish.x * (z / streetZ);
                 auto place = [&](float front, float w) {
@@ -996,7 +996,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         };
         struct Fan { float d, side, reach, len; };
         std::vector<Fan> fans;
-        { Rng fr(131); for (int q = 0; q < 18; q++) fans.push_back({fr.range(255, 705), (q & 1) ? 1.f : -1.f, fr.range(.2f, .55f), fr.range(14, 36)}); }
+        { Rng fr(131); for (int q = 0; q < 18; q++) fans.push_back({fr.range(255, 705), (q & 1) ? 1.f : -1.f, fr.range(.28f, .62f), fr.range(14, 36)}); }
         auto shore = [=](float d, float side) {   // the water's half-width on one side of the centreline
             float hw = halfW(d), w = hw * (1 + .2f * noise1(d * .021f + side * 13, 131) + .08f * noise1(d * .09f + side * 5, 132));
             for (auto& f : fans) if (f.side == side) { float t = (d - f.d) / f.len; w -= hw * f.reach * std::exp(-t * t * 2.5f); }
@@ -1015,10 +1015,26 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                    + 1.4f * fbm2(x * .07f, d * .07f, 3, 137) * smoothstep(0, 12, e);
         };
         auto smaxf = [](float a, float b, float k) { float h = clamp(.5f + .5f * (a - b) / k, 0.f, 1.f); return mix(b, a, h) + k * h * (1 - h); };
+        // The falls hang in a notch (as the photographs): either side of the curtain the rock at the brink's level
+        // stands forward as a buttress, dark and wet on the west, pale yellow on the east, so the 96 m step from
+        // the gorge to the upper river runs round the curtain as a slot that opens toward the viewer. stepAt(x)
+        // is where the step stands for each x: behind the curtain at 759 m, coming forward along the slot's walls
+        // to the buttresses' ragged fronts.
+        const float xF = cx(764);
+        auto stepAt = [=](float x) {
+            float a = std::fabs(x - xF), west = x < xF ? 1.f : 0.f, a0 = 16.5f;
+            float s = a < a0 ? 759.f : 759 - (a - a0) * 2.3f + 1.6f * noise1(a * .45f + west * 9, 152) * smoothstep(a0, a0 + 3, a);
+            return std::max(s, mix(741.f, 733.f, west) + 5 * noise1(x * .07f, 151));
+        };
+        auto floorX = [=](float x, float d) {   // floorAt, with the step following the notch
+            if (d < 725 || d > 770) return floorAt(d);
+            float lower = -127 + 9 * smoothstep(250, 740, d), upper = -22 + 12 * smoothstep(770, 1800, d), s = stepAt(x);
+            return mix(lower, upper, smoothstep(s, s + 5, d));
+        };
         auto H = [=](float x, float z) {
             float d = std::max(-z, 0.f), c = cx(d), side = x < c ? -1.f : 1.f, u = std::fabs(x - c);
             float w0 = halfW(d), top = plateau(x, d, side);
-            float fl = mix(floorAt(d), top - 40, smoothstep(1900, 2700, d));
+            float fl = mix(floorX(x, d), top - 40, smoothstep(1900, 2700, d));
             // Ribs and gullies run down the walls: ridged noise along the canyon makes buttresses; their crests break
             // into pinnacles (rows of spires) and they start and stop at different heights.
             float wob = .35f * noise1(u * .02f + side * 9, 117);
@@ -1044,15 +1060,15 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             float d = std::max(-z, 0.f), c = cx(d), u = std::fabs(x - c), fl = floorAt(d), side = x < c ? -1.f : 1.f;
             if (d < 30 && y > -3) return Paint{SNOW, M_SNOW};
             float wl = waterAt(d);
-            if (d > 200 && d < 1900 && u < 90 && y < wl + 3) {   // the river's edge
+            if (d > 200 && d < 1900 && u < 90 && y < wl + 3 && y > wl - 6 && n.y > .45f) {   // the river's edge (not the step under the brink)
                 float g = .5f + .5f * noise2(x * .8f, d * .8f, 144);
                 if (y < wl - .1f) return Paint{mix(rgb(0x3c3e36), rgb(0x5c5c50), g), M_RIVERBED};               // the bed
                 float wet = smoothstep(wl + .7f + .6f * g, wl, y);                                               // spray-wet stones
                 if (wet > .35f) return Paint{mix(rgb(0x5a564c), rgb(0x2e2c27), wet), M_RIVERBED};
                 return Paint{mix(rgb(0x9a9284), rgb(0xc2b8a4), g), M_TUFF};                                     // gravel and scree
             }
-            float top = plateau(x, d, side);
-            if (d > 1300 || y > top - 5 || (n.y > .8f && y > fl + 50)) return d > 120 ? Paint{rgb(0x16301f), M_FORESTFAR} : Paint{SNOW * .97f, M_SNOW};
+            float top = plateau(x, d, side), flX = floorX(x, d);
+            if (d > 1300 || y > top - 5 || (n.y > .8f && y > flX + 50)) return d > 120 ? Paint{rgb(0x16301f), M_FORESTFAR} : Paint{SNOW * .97f, M_SNOW};
             float a = .5f + .5f * noise2(x * .012f + d * .004f, y * .025f, 141), b = .5f + .5f * noise2(x * .03f, y * .06f + d * .01f, 142);
             V3 col = mix(mix(rgb(0xb89a68), rgb(0xd6ccb4), a * a), rgb(0x8e6a4a), b * b * .85f);
             col = mix(col, rgb(0x8a8478), smoothstep(.55f, .85f, noise2(x * .02f + 7, y * .04f, 143)) * .5f);  // grey patches
@@ -1061,13 +1077,25 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             // Round the falls (as the photographs) the west wall is dark grey-brown rhyolite, the east wall pale yellow.
             float nearFalls = smoothstep(560, 700, d) * (1 - smoothstep(820, 900, d));
             col = mix(col, side < 0 ? rgb(0x5a4e44) : rgb(0xd6c08a), nearFalls * (side < 0 ? .55f : .4f));
-            if (d > 720 && u < 30) col = mix(col, rgb(0x4e554a), .7f * smoothstep(720, 750, d));   // the wet, shaded headwall behind the falls
+            // The notch: the west buttress dark and wet nearly to the brink, the east one pale cream above wet grey
+            // streaks; the headwall behind the curtain black-green with spray.
+            float aF = std::fabs(x - xF), notch = smoothstep(722, 738, d) * (1 - smoothstep(770, 790, d)) * smoothstep(46, 26, aF);
+            float streak = .5f + .5f * noise2(x * .35f, y * .02f, 153), lowF = smoothstep(fl + 75, fl + 10, y);
+            if (x < xF) col = mix(col, mix(rgb(0x3a3631), rgb(0x2a2b27), streak), notch * .85f);
+            else col = mix(mix(col, rgb(0xe2d2a0), notch * .5f), mix(rgb(0x6a675c), rgb(0x4a4c44), streak), notch * lowF * (.45f + .4f * streak));
+            if (d > 745 && aF < 17.5f) col = mix(col, rgb(0x2c322c), .8f * smoothstep(745, 757, d));   // the wet headwall behind the falls
             return Paint{col, M_TUFF};
         };
         // The coarse grids sink under the channel corridor, which is built again below at fine resolution.
         auto sink = [=](float x, float z) {
             float d = -z, u = std::fabs(x - cx(d));
             return 60 * smoothstep(240, 252, d) * (1 - smoothstep(1088, 1100, d)) * smoothstep(58, 52, u);
+        };
+        // The spray soaks the notch (no snow holds there): all of the west side, the east buttress only low down
+        // and close to the curtain.
+        auto wetAt = [=](float x, float y, float d) {
+            float aF = std::fabs(x - xF), w = smoothstep(46, 24, aF) * smoothstep(724, 742, d) * (1 - smoothstep(768, 785, d));
+            return x < xF ? w : w * std::max(smoothstep(floorAt(d) + 80, floorAt(d) + 20, y), smoothstep(24, 18, aF));
         };
         auto Hc = [=](float x, float z) { return H(x, z) - sink(x, z); };
         k.stat.grid(-40, -16, 12, 1, 130, 43, H, paint);
@@ -1089,6 +1117,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 Paint p = paint(v.p[0], v.p[1], v.p[2], n);
                 v.n[0] = n.x; v.n[1] = n.y; v.n[2] = n.z;
                 v.c[0] = toSrgb8(p.color.x); v.c[1] = toSrgb8(p.color.y); v.c[2] = toSrgb8(p.color.z); v.c[3] = p.mat;
+                if (p.mat == M_TUFF) setRockWet(v, wetAt(v.p[0], v.p[1], -v.p[2]));
             }
             for (int j = 0; j < nd; j++) for (int q = 0; q < nu; q++) { uint32_t a = uint32_t(j * (nu + 1) + q), b = a + nu + 1; ch.quad(a, b, b + 1, a + 1); }
             k.stat.append(ch, M4{});
@@ -1115,15 +1144,16 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                         float speed = (reach ? mix(2.2f, 5.5f, smoothstep(lipD + 70, lipD, d)) : 2.6f * pinch) * (1 - .75f * af * af)
                                       * (.85f + .3f * (.5f + .5f * noise2(x * .05f, d * .05f, 256)));
                         V2 vel{dir.x * speed, dir.y * speed};
-                        // Rapids: large reaches of rough water, inside them streaks along the current and standing
-                        // waves across it.
-                        float riffle = smoothstep(.35f, .8f, .5f + .5f * noise2(x * .09f, d * .035f, 257));
+                        // Rapids (as the photographs, the river below the falls is white water more than it is green):
+                        // large reaches of rough water, inside them streaks along the current and standing waves
+                        // across it.
+                        float riffle = smoothstep(.25f, .7f, .5f + .5f * noise2(x * .09f, d * .035f, 257));
                         float streak = .5f + .5f * noise2((x - c) * .3f, d * .03f, 258), waves = .5f + .5f * noise2((x - c) * .07f, d * .25f, 259);
                         float rough = smoothstep(.35f, .75f, .6f * streak + .4f * waves);
-                        float foam = .1f + .7f * riffle * rough * (.5f + .5f * smoothstep(1.05f, 1.45f, pinch)) + .6f * rough * smoothstep(1.1f, 1.55f, pinch)
+                        float foam = .15f + .8f * riffle * rough * (.6f + .4f * smoothstep(1.05f, 1.45f, pinch)) + .6f * rough * smoothstep(1.1f, 1.55f, pinch)
                                      + .55f * smoothstep(.78f, 1.f, af);
                         if (!reach) {
-                            foam += .95f * std::exp(-(lipD - d) / 90.f);
+                            foam += .95f * std::exp(-(lipD - d) / 150.f);
                             V2 r{x - foot.x, z - foot.y}; float rl = std::max(std::sqrt(r.x * r.x + r.y * r.y), 1.f), pool = smoothstep(60, 15, rl);
                             vel = V2{mix(vel.x, r.x / rl * 4.5f, pool), mix(vel.y, r.y / rl * 4.5f, pool)};
                             foam = std::max(foam, pool);
@@ -1137,12 +1167,13 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 }
             }
         }
-        // The Lower Falls: a curtain from the lip to the plunge pool, with spray rising out of the gorge.
+        // The Lower Falls: a curtain from the lip to the plunge pool, set in the notch, and its spray cloud.
         {
             V3 base{cx(764), floorAt(700) - .5f, -764};
-            k.add(plungeFalls(s, 101, 30, 44, floorAt(800) + .5f - base.y, rgb(0x2e302a)), M4::translate(base));
-            out->mist.push_back({cx(752), floorAt(740) + 4, -752});
-            out->mistScale = 9;
+            float fallH = floorAt(800) + .5f - base.y;
+            k.add(plungeFalls(s, 101, 30, 44, fallH, rgb(0x2e302a)), M4::translate(base));
+            V3 dn{cx(700) - cx(756), 0, 56};
+            out->spray.push_back({{cx(756), waterAt(756), -756}, 44, fallH, normalize(dn)});
         }
         {   // Spruce on the talus down to the water, mostly on the east bank (as the photographs).
             Rng r(7);

@@ -34,7 +34,42 @@ $srcs = Get-ChildItem src -Recurse -Filter *.cpp | Where-Object { $_.Name -notli
 $mains = Get-ChildItem src\app -Filter *_main.cpp | ForEach-Object { $_.FullName }
 $libs = @("d3d11.lib", "dxgi.lib", "d3dcompiler.lib", "windowscodecs.lib", "ole32.lib", "oleaut32.lib", "user32.lib", "gdi32.lib", "shell32.lib", "advapi32.lib", "d2d1.lib", "dwrite.lib", "winmm.lib", "bcrypt.lib", "uuid.lib")
 
-& rc.exe /nologo /fo out\obj\player.res src\player.rc
+# Shaders: every entry point is compiled here with fxc and embedded as bytecode named after it (compiling PS_Mesh
+# at run time takes about 40 s). An entry is recompiled only when its source changed; the compiles run in parallel.
+# Without fxc the executables compile the embedded sources at run time (src/render/gpu.cpp).
+$entries = @(
+    @("scene.hlsl", "VS_Mesh", "vs_5_0"), @("scene.hlsl", "PS_Mesh", "ps_5_0"), @("scene.hlsl", "PS_DepthClip", "ps_5_0"),
+    @("scene.hlsl", "VS_Shadow", "vs_5_0"), @("scene.hlsl", "VS_Sky", "vs_5_0"), @("scene.hlsl", "PS_Sky", "ps_5_0"),
+    @("scene.hlsl", "VS_Snow", "vs_5_0"), @("scene.hlsl", "PS_Snow", "ps_5_0"), @("scene.hlsl", "VS_Part", "vs_5_0"),
+    @("scene.hlsl", "PS_Part", "ps_5_0"), @("post.hlsl", "VS_Full", "vs_5_0"), @("post.hlsl", "PS_Prefilter", "ps_5_0"),
+    @("post.hlsl", "PS_Down", "ps_5_0"), @("post.hlsl", "PS_Up", "ps_5_0"), @("post.hlsl", "PS_Dof", "ps_5_0"),
+    @("post.hlsl", "PS_Composite", "ps_5_0"), @("post.hlsl", "PS_Blend", "ps_5_0"))
+$fxc = "$k\bin\$sv\x64\fxc.exe"
+New-Item -ItemType Directory -Force out\obj\shaders | Out-Null
+$rcLines = @()
+if (Test-Path $fxc) {
+    $jobs = @()
+    foreach ($e in $entries) {
+        $src = "shaders\$($e[0])"; $cso = "out\obj\shaders\$($e[1]).cso"; $log = "out\obj\shaders\$($e[1]).log"
+        if ((Test-Path $cso) -and (Get-Item $src).LastWriteTimeUtc -le (Get-Item $cso).LastWriteTimeUtc) { continue }
+        $p = Start-Process -FilePath $fxc -ArgumentList "/nologo", "/O3", "/T", $e[2], "/E", $e[1], "/Fo", $cso, $src `
+             -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput "$log.out"
+        $null = $p.Handle   # keeps the exit code readable after the process ends
+        $jobs += @{ P = $p; Log = $log; Cso = $cso; Entry = $e[1] }
+    }
+    if ($jobs.Count) { Write-Host "Compiling $($jobs.Count) shader(s)" }
+    $failed = @()
+    foreach ($j in $jobs) {
+        $j.P.WaitForExit()
+        Get-Content $j.Log -ErrorAction SilentlyContinue | Where-Object { $_ -match "error|warning" } | ForEach-Object { Write-Host $_ }
+        if ($j.P.ExitCode -ne 0) { Remove-Item $j.Cso -ErrorAction SilentlyContinue; $failed += $j.Entry }
+    }
+    if ($failed.Count) { throw "Shader compile failed: $($failed -join ', ')" }
+    foreach ($e in $entries) { $rcLines += "$($e[1]) RCDATA `"$((Resolve-Path "out\obj\shaders\$($e[1]).cso").Path -replace '\\', '/')`"" }
+} else { Write-Host "fxc not found: the shaders will be compiled at run time" }
+[IO.File]::WriteAllLines((Join-Path $root "out\obj\shaders.rc"), [string[]]$rcLines)
+
+& rc.exe /nologo /i out\obj /fo out\obj\player.res src\player.rc
 if ($LASTEXITCODE) { throw "rc failed" }
 # Incremental: recompile a source only if it, or anything it includes (recursively), is newer than its object.
 $depCache = @{}

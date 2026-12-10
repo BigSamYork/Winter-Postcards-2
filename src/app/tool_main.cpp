@@ -159,6 +159,19 @@ static const CardRef kDeck[] = {
     {17, 11}, {20, 30}, {21, 31}, {22, 20}, {4, 29}, {1, 29}, {18, 21},
     {0, 1}, {0, 2}, {0, 3}, {0, 5}, {0, 6}, {0, 7}, {0, 8}, {0, 9}, {0, 10}, {0, 12}, {0, 14}, {0, 15}, {0, 16}, {0, 17}, {0, 18}, {0, 19}, {0, 20}, {0, 21}};
 
+// Dev close-ups: WP_ZOOM="Z,px,py" turns the lens toward picture pixel (px, py) of the card (1280x600) and
+// magnifies it Z times. The set (levels of detail included) is built for the card's own view, so this shows the
+// card's geometry, only larger. Studies only; the player never reads it.
+static void devZoom(Lens& l) {
+    char buf[64];
+    if (!GetEnvironmentVariableA("WP_ZOOM", buf, sizeof buf)) return;
+    float z = 1, px = 640, py = 300;
+    if (sscanf_s(buf, "%f,%f,%f", &z, &px, &py) != 3 || z <= 0) return;
+    V3 d = (Q::ry(l.yaw) * Q::rx(l.pitch)).rotate(normalize(V3{(px - 640) / l.focal, (l.horizon - py) / l.focal, -1}));
+    l.yaw = std::atan2(-d.x, -d.z); l.pitch = std::atan2(d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    l.horizon = 300; l.focal *= z;
+}
+
 struct Studio {
     Gpu gpu; std::unique_ptr<Renderer> r; std::unique_ptr<Library> lib; std::unique_ptr<World> world;
     Studio(int w = 1280, int h = 600, int msaa = 4) {
@@ -169,6 +182,7 @@ struct Studio {
         PostcardIn in; in.story = story; in.plate = plate; in.time = t; in.seed = seed; in.style = st; in.evening = evening; in.showKey = 7;
         in.bearStart = bearStart; in.yetiStart = yetiStart;
         FrameDesc f; world->compose(f, in);
+        devZoom(f.lens);
         r->render(f, 0, 1);
         std::vector<uint8_t> px; r->readback(0, px);
         writeImage(out, r->width(), r->height(), px, .9f);

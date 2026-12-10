@@ -127,6 +127,13 @@ brings its own fir, scaled to the stage mark.
 and `scene.hlsl` and must be kept in sync. So must `kMaxLights` (48), in `render/frame.hpp` and the shader's light
 arrays.
 
+`tools/build.ps1` compiles every entry point with the SDK's `fxc` (`/O3`, in parallel, only when its source
+changed) and embeds the bytecode as an RCDATA resource named after the entry (`out/obj/shaders.rc`, included by
+`src/player.rc`). `Gpu::vs`/`Gpu::ps` use it, so the executables start in about 2 s; compiling `PS_Mesh` at run time
+took about 40 s on the laptop and made every start (and the session-6 "slow exit" in the first seconds, which was
+the window not yet existing) that slow. With `WP_SHADER_DIR`, or without the bytecode, the sources are compiled at
+run time as before. A new entry point must be added to the list in `build.ps1`, or it is compiled at run time.
+
 ## Material textures (`render/textures.*`, `textures/`)
 
 26 tileable 512 × 512 layers in two `Texture2DArray`s (t3 albedo, sRGB; t4 normal xy + roughness), with full mip
@@ -160,10 +167,16 @@ Static water meshes carry per-vertex data in their (otherwise unused) bone bytes
   invisible). Through the shallows the bed shows, offset by refraction and dimmed by absorption over the light's
   path; the foam does not mirror. Rivers without a planar reflection mirror the gorge walls rather than the sky.
 - **Waterfall curtain** (kind 2: across, drop, aeration; `plungeFalls`). `fallsLayer` maps texture rows to flight
-  time from the brink (v² = v₀² + 2gs), so strands stretch as they accelerate: a glassy green tongue over the lip
-  breaks into white, clumped strands, the edges fray and the rock behind shows where the veil thins. Spray billows
-  out of the plunge pool (`World::compose`, `SetData::mist`).
-- Kind 0 is still water (lakes, the sea), shaded as before.
+  time from the brink (v² = v₀² + 2gs), so strands stretch as they accelerate: a bottle-green tongue over the lip,
+  streaked white from the brink, breaks into white, clumped strands; the edges fray and the rock behind shows where
+  the veil thins.
+- **Spray** (`SetData::spray`, `World::compose`): a cloud of particle kind 4 at the falls' foot (lumpy billows with
+  brighter crowns), billows rising and drifting down the gorge, and a low veil over the pool. Each puff is drawn a
+  little toward the lens so the big soft cards never cut into the rock or the pool behind them.
+- **Wet rock** (`setRockWet`): static `M_TUFF` vertices can carry a wetness in the same bytes (kind 0); the shader
+  holds no snow there and makes the rock darker and glossier. Plate 1's notch round the falls uses it.
+- Kind 0 is still water (lakes, the sea): the `water` layer at two scales drifting slowly with the wind over a slow
+  swell; far off its mips average out and the water lies glassy.
 
 The water data is interpolated with `centroid`: far water is seen almost edge-on, and a sample outside a thin
 triangle would extrapolate it. `PS_Mesh` also clears Inf/NaN and clamps the HDR output, so one hot pixel can never

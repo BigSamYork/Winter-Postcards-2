@@ -2,6 +2,30 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 8 (the Lower Falls, plaster, still water)
+- **The Lower Falls sit in their notch** (plate 1, from the photographs): the 96 m step from the gorge to the upper
+  river now runs round the curtain as a slot that opens toward the viewer, with the rim standing forward as
+  buttresses on both sides. The west side is dark and wet, the east a pale cream buttress over wet grey streaks.
+  Spray-soaked rock holds no snow and glistens (`setRockWet`, a wetness carried in static terrain vertices).
+- **The spray cloud.** A dense, lumpy cloud boils out of the plunge pool and hides the curtain's foot, billows roll
+  up and drift down the gorge, and a low veil lies over the pool (new particle kind 4, `SetData::spray`). It reads
+  at card size as the photographs' white cloud.
+- **Whiter water.** The curtain is white water below a bottle-green tongue streaked white from the brink. The river
+  below the falls runs white for about 150 m, and its rapids are broader, more frequent and read white from the rim.
+  The talus fans pinch the river a little more.
+- **Textures now used:** `plaster` on the avenue's shopfronts (new `M_PLASTER`, plates 11 and 25), `roof` on roof
+  tops (boards underneath). Lakes and the sea (plates 20, 23, 14) ripple with the GIMP water layer drifting in the
+  wind, in place of value noise.
+- **Fix:** on plate 1 the top rows of the step under the brink were painted as river bed, and because a triangle's
+  material comes from one vertex, pale bed stone showed in two 30 m pillars beside the brink.
+- **Tool:** `WP_ZOOM=Z,px,py` magnifies part of a card in `shot`/`shots` for close inspection.
+- **Start-up: 44 s to under 2 s.** Compiling the mesh pixel shader at run time took about 43 s on the laptop (13.5 s
+  in session 6; session 7's textures tripled it), so the player showed no window for 44 s, and every `wp-tool` run
+  paid the same. The build now compiles all 17 entry points with `fxc` and embeds the bytecode; `WP_SHADER_DIR` still
+  compiles from source. This was also session 6's open question: the player never exited slowly; in its first
+  seconds it simply had no window yet to close. It closes in under 0.2 s.
+- Two shader warnings `fxc` reports (a possibly uninitialised return, `pow` of a possibly negative base) fixed.
+
 ### Session 7 (graphics: textures, water, the Yellowstone river)
 - **Material textures.** 26 tileable layers made in GIMP 3 by a batch script (`tools/gimp/make_textures.py`):
   19 from public-domain (CC0) ambientCG scans (rock, bark, wood, snow, ice, cloth, felt, knit, leather, brick,

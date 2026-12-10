@@ -36,15 +36,31 @@ ComPtr<ID3DBlob> Gpu::compile(const std::string& src, const char* name, const ch
     return code;
 }
 
+// The build compiles every entry point with fxc and embeds the bytecode as an RCDATA resource named after it
+// (tools/build.ps1): compiling PS_Mesh at run time takes about 40 s. WP_SHADER_DIR (shader development) and a
+// build without fxc compile from source instead.
+static ComPtr<ID3DBlob> embeddedShader(const char* entry) {
+    if (GetEnvironmentVariableA("WP_SHADER_DIR", nullptr, 0)) return nullptr;
+    HRSRC r = FindResourceA(nullptr, entry, MAKEINTRESOURCEA(10));   // RT_RCDATA
+    if (!r) return nullptr;
+    const void* data = LockResource(LoadResource(nullptr, r)); DWORD size = SizeofResource(nullptr, r);
+    ComPtr<ID3DBlob> b;
+    if (!data || !size || FAILED(D3DCreateBlob(size, &b))) return nullptr;
+    memcpy(b->GetBufferPointer(), data, size);
+    return b;
+}
+
 ComPtr<ID3D11VertexShader> Gpu::vs(const std::string& src, const char* name, const char* entry, ComPtr<ID3DBlob>* blobOut) {
-    auto b = compile(src, name, entry, "vs_5_0"); ComPtr<ID3D11VertexShader> s;
+    auto b = embeddedShader(entry); if (!b) b = compile(src, name, entry, "vs_5_0");
+    ComPtr<ID3D11VertexShader> s;
     check(dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s), entry);
     if (blobOut) *blobOut = b;
     return s;
 }
 
 ComPtr<ID3D11PixelShader> Gpu::ps(const std::string& src, const char* name, const char* entry) {
-    auto b = compile(src, name, entry, "ps_5_0"); ComPtr<ID3D11PixelShader> s;
+    auto b = embeddedShader(entry); if (!b) b = compile(src, name, entry, "ps_5_0");
+    ComPtr<ID3D11PixelShader> s;
     check(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &s), entry);
     return s;
 }

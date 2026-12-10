@@ -100,7 +100,7 @@ float4 vnoiseD(float3 p) {
     float3 grad = du * float3(k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z, k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x, k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y);
     return float4(grad, v);
 }
-float3 srgbToLinear(float3 c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
+float3 srgbToLinear(float3 c) { return c <= 0.04045 ? c / 12.92 : pow(max((c + 0.055) / 1.055, 0), 2.4); }
 
 // ------------------------------------------------------------------ mesh VS
 struct VSIn {
@@ -378,12 +378,15 @@ float3 fallsLayer(float ox, float tf, float spd, float k, float wx, float off, b
     float2 uv = float2(ox / wx + off, (tf - TIME) * k + off * 2.3);
     float dyr = -k / spd;   // d(row) / d(object y)
     float2 gx = float2(gOdx.x / wx, gOdx.y * dyr), gy = float2(gOdy.x / wx, gOdy.y * dyr);
+    float3 r;
     if (tex) {
         float4 s = matSurf.SampleGrad(wrapAniso, float3(uv, T_FALLS), gx, gy);
-        return float3(s.xy * 2 - 1, saturate((s.z - .2) / .6));
+        r = float3(s.xy * 2 - 1, saturate((s.z - .2) / .6));
+    } else {
+        float a = vnoise(float3(uv.x * 14, uv.y * 3, off * 9)) * .6 + vnoise(float3(uv.x * 31, uv.y * 7, off * 5)) * .4;
+        r = float3(0, 0, smoothstep(.25, .75, a));
     }
-    float a = vnoise(float3(uv.x * 14, uv.y * 3, off * 9)) * .6 + vnoise(float3(uv.x * 31, uv.y * 7, off * 5)) * .4;
-    return float3(0, 0, smoothstep(.25, .75, a));
+    return r;
 }
 
 float brickPattern(float3 wp, float3 n) {
@@ -505,7 +508,7 @@ Surf material(PSIn i, float3 V) {
             // Where the foam pattern is finer than a pixel its mip average no longer crosses the threshold, so the
             // expected coverage takes over (rapids still read white from the canyon rim).
             float px = max(length(gWdx), length(gWdy)) / (1.1 * sc);
-            cover = lerp(cover, smoothstep(.3, .95, foamAmt), saturate((px - .15) / .5));
+            cover = lerp(cover, smoothstep(.22, .85, foamAmt), saturate((px - .15) / .5));
             s.foam = cover;
             s.albedo = lerp(s.albedo, float3(.88, .91, .93), cover);
             s.n = normalize(lerp(s.n, N, cover * .5));
@@ -513,8 +516,20 @@ Surf material(PSIn i, float3 V) {
             s.rough = lerp(.07, .7, cover); s.wrap = .4 * cover; s.sss = .5 * cover; s.sssColor = float3(.6, .8, .85); s.glint = .3 * cover;
             if (i.mat.y > 0) s.emit += s.albedo * i.mat.y * .6;   // the canyon's night glow (instead of the generic one)
         } else {
-            float3 g = vnoiseD(float3(wp.x * 1.5 + t * .3, t * .4, wp.z * 1.5 - t * .9)).xyz + .5 * vnoiseD(float3(wp.x * 4 - t, t, wp.z * 5 + t * 2)).xyz;
-            s.n = normalize(N + float3(g.x, 0, g.z) * .06);
+            // Lakes and the sea: the GIMP ripple layer at two scales drifting slowly with the wind, over a slow swell;
+            // far off the mips average it out and the water lies glassy. Without textures, animated value noise.
+            float3 g = vnoiseD(float3(wp.x * .12 + t * .03, t * .05, wp.z * .12 - t * .04)).xyz;
+            if (tex) {
+                float sc = mini ? 1.6 : 1;
+                float2 n1, n2; float f1, f2;
+                flowLayer(wp, float2(.18, -.08), 2.4 * sc, 3.2, 0, true, n1, f1);
+                flowLayer(wp, float2(.1, -.05), 9 * sc, 6.5, .5, true, n2, f2);
+                float2 nxy = n1 * .6 + n2 * .5;
+                s.n = normalize(N + float3(nxy.x + g.x * .3, 0, nxy.y + g.z * .3) * .11);
+            } else {
+                g = vnoiseD(float3(wp.x * 1.5 + t * .3, t * .4, wp.z * 1.5 - t * .9)).xyz + .5 * vnoiseD(float3(wp.x * 4 - t, t, wp.z * 5 + t * 2)).xyz;
+                s.n = normalize(N + float3(g.x, 0, g.z) * .06);
+            }
         }
     } else if (m == 8 || m == 9) { // wood / bark
         s.rough = .8;
@@ -596,8 +611,17 @@ Surf material(PSIn i, float3 V) {
         s.emit = s.albedo * 2.6 * glow * (1 + i.mat.y); s.albedo *= .1; s.rough = .1; s.spec = .3;
     } else if (m == 24) { s.rough = .85; s.sheen = .9; s.wrap = .4; s.n = bumpNormal(N, op, 60, .3); s.rim = .7; }
     else if (m == 25) { s.rough = .6; s.albedo *= .85 + .3 * vnoise(op * 30); }
-    else if (m == 29) { // roof (snow capped shingles handled by geometry colour)
-        s.rough = .8; s.n = bumpNormal(N, wp, 5, .3);
+    else if (m == 29) { // roof: tiles in rows along the ridge on top (CC0 scan; object space, so they follow the
+        // slope); seen from below (eaves, soffits, open shelters) it is the boarding under the tiles
+        s.rough = .8;
+        if (tex) {
+            float L = N.y > .2 ? T_ROOF : T_WOOD;
+            applyTex(s, texObject(L, op + var * 2.3, N, N.y > .2 ? 3.6 : .9), L, N, .7, .7 * kS + .2, .3);
+        } else s.n = bumpNormal(N, wp, 5, .3);
+    } else if (m == 41) { // plaster: rendered, painted masonry (stucco facades)
+        s.rough = .85; s.spec = .03; s.rim = .1;
+        if (tex) applyTex(s, texObject(T_PLASTER, op + var * 4.3, N, 2.2), T_PLASTER, N, .8, .5 * kS + .2, .3);
+        else s.n = bumpNormal(N, op, 25, mini ? .15 : .06);
     } else if (m == 31) { // sandstone: horizontal strata, cross-bedding and weathering streaks
         // On far walls the strata pinch out into lenses and the streaks widen, or the two cross into a regular plaid.
         float far = saturate((length(wp - camPos.xyz) - 120) / 300);
@@ -644,12 +668,14 @@ Surf material(PSIn i, float3 V) {
             s.albedo *= lerp(1, t.alb / max(texMean(T_ROCK_LEDGE), .02), .8);
             s.n = normalize(s.n + (t.n - N) * .9);
         }
-        // Snow lies in thin streaks down the gullies and along the ledges.
+        // Snow lies in thin streaks down the gullies and along the ledges, but not where the falls' spray soaks the
+        // rock (setRockWet): that is dark and glistens.
+        float wet = i.wkind.x < .5 ? saturate(i.flow.y) : 0;
         float lie = vnoise(float3(wp.x * 1.4, wp.y * .35, wp.z * 1.4)) * .55 + vnoise(wp * 3.7) * .45 * fine + .22 * (1 - fine);
         float up = nb.y * .65 + s.n.y * .35 + .42 * (lie - .5);
-        float snowy = smoothstep(.6, .7, up);
-        s.albedo = lerp(s.albedo, float3(.86, .89, .95), snowy);
-        s.rough = .9; s.spec = .02; s.wrap = .12; s.rim = .1; s.glint = snowy * .3;
+        float snowy = smoothstep(.6, .7, up) * (1 - wet);
+        s.albedo = lerp(s.albedo * (1 - .35 * wet), float3(.86, .89, .95), snowy);
+        s.rough = lerp(.9, .38, wet); s.spec = lerp(.02, .05, wet); s.wrap = .12; s.rim = .1; s.glint = snowy * .3;
     } else if (m == 35) { // falling water
         if (i.wkind.x > 1.5) {
             // The curtain (plungeFalls). Water leaves the brink at ~1.8 m/s and accelerates (v^2 = v0^2 + 2 g s):
@@ -664,8 +690,11 @@ Surf material(PSIn i, float3 V) {
             float glassy = 1 - smoothstep(0, .07, v);
             float white = smoothstep(.015, .22, v) * (.75 + .25 * aer);
             float edge = smoothstep(1.02, .72, abs(u) + .18 * (C.z - .5));
-            float cover = saturate(lerp(dens * 1.5 + .1, 1, glassy) + white * .25) * edge;
-            float3 water = lerp(float3(.05, .15, .12), float3(.9, .93, .95) * (.75 + .25 * A.z), white * saturate(dens * 1.3 + .2));
+            float cover = saturate(lerp(dens * 1.5 + .25, 1, glassy) + white * .3) * edge;
+            // As the photographs: the tongue is bottle green, white streaks begin right at the brink, and below
+            // it the curtain is white water, its strands only shading it.
+            float streaks = smoothstep(.45, .85, dens) * smoothstep(.005, .05, v);
+            float3 water = lerp(float3(.06, .15, .09), float3(.9, .93, .95) * (.8 + .2 * A.z), max(white * saturate(dens * 1.2 + .45), streaks * .7));
             s.albedo = lerp(i.col.rgb, water, cover);
             float2 nxy = A.xy * .6 + B.xy * .4;
             s.n = normalize(N + (gObj[0] * nxy.x + gObj[1] * nxy.y) * .55 * (1 - glassy));
@@ -881,6 +910,12 @@ float4 PS_Part(PartOut i) : SV_Target {
     if (i.kind < .5) { float a = smoothstep(1, .2, r) * i.col.a; return float4(i.col.rgb * a, a); }           // soft (premultiplied)
     if (i.kind < 1.5) { float a = pow(saturate(1 - r), 2.2) * i.col.a; return float4(i.col.rgb * a, 0); }     // glow (additive)
     if (i.kind < 2.5) { float a = smoothstep(1, 0, r) * i.col.a; return float4(i.col.rgb * a * (1.5 + vnoise(float3(i.uv * 3, TIME * 6))), 0); }
+    if (i.kind > 3.5) {   // waterfall spray: a billow with a cauliflower edge and lumpy body, its crown brighter (premultiplied)
+        float n = vnoise(float3(i.uv * 1.7 + i.wp.xz * .05, TIME * .2 + i.wp.y * .03)) * .55 + vnoise(float3(i.uv * 3.9 + i.wp.zx * .07, TIME * .33)) * .3
+                + vnoise(float3(i.uv * 8.3 + i.wp.xy * .1, TIME * .5)) * .15;
+        float a = smoothstep(1, .1, r + (n - .5) * .9) * (.55 + .65 * n) * i.col.a;
+        return float4(i.col.rgb * (.78 + .3 * saturate(i.uv.y * .5 + .5) + .16 * n) * a, a);
+    }
     float a = smoothstep(1, 0, r) * i.col.a * (0.6 + 0.4 * vnoise(float3(i.uv * 2 + i.wp.xy, TIME * .5)));
     return float4(i.col.rgb * a, a);
 }

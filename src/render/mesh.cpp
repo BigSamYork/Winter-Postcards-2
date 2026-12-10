@@ -28,6 +28,8 @@ void setFallsCurtain(Vertex& v, float across, float drop, float aeration, float 
     v.w[0] = unorm8(across * .5f + .5f); v.w[1] = unorm8(drop); v.w[2] = unorm8(aeration); v.w[3] = 0;
 }
 
+void setRockWet(Vertex& v, float wet) { v.w[1] = unorm8(wet); }
+
 uint32_t MeshData::add(V3 p, V3 n, Paint paint, int bone) {
     Vertex x{};
     x.p[0] = p.x; x.p[1] = p.y; x.p[2] = p.z; x.n[0] = n.x; x.n[1] = n.y; x.n[2] = n.z;

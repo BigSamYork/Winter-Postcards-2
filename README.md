@@ -30,9 +30,11 @@ Delete `out\obj` to force a full rebuild (about 2.5 minutes). It produces:
 | `out\WinterPostcards.exe` | The player (copy or rename it to `.scr` to use it as a screen saver) |
 | `out\wp-tool.exe` | Offline renders, benchmarks and the measured motion study |
 
-The shaders and textures are embedded at build time. To edit them without rebuilding, set
-`WP_SHADER_DIR=C:\path\to\WinterPostcards\shaders` (and `WP_TEXTURE_DIR=C:\path\to\WinterPostcards\textures`) and the
-player loads them from disk. `WP_NO_TEXTURES=1` renders the procedural-only materials, for comparisons.
+The shaders (compiled by `fxc` during the build) and the textures are embedded in the executables. To edit them
+without rebuilding, set `WP_SHADER_DIR=C:\path\to\WinterPostcards\shaders` (and
+`WP_TEXTURE_DIR=C:\path\to\WinterPostcards\textures`) and the player compiles and loads them from disk; compiling the
+mesh shader takes about 40 s, so that start is slow. `WP_NO_TEXTURES=1` renders the procedural-only materials, for
+comparisons.
 
 ## Running
 
@@ -93,6 +95,8 @@ The motion, timing and routes are identical in both, and only the rendering diff
 
 `tools\devshot.ps1 -Plates a,b -Story n -Style s` builds and renders one shot per plate for set work.
 `tools\texture-ab.ps1` renders 14 cards in both styles with and without textures (`studies\r1\s7\ab`).
+For close-ups, `WP_ZOOM=Z,px,py` makes `shot` and `shots` turn the lens toward pixel (px, py) of the 1280 × 600 card
+and magnify it Z times (the card's own geometry and levels of detail, only larger; the player ignores it).
 
 ### Textures
 

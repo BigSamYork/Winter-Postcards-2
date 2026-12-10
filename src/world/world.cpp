@@ -163,19 +163,45 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     if (co.fire.z > 0) { float w; V3 p = fireWorld(f.lens, co.fire, w); addFire(f, p, w, tf, in.seed, pit, mini); }
     for (auto& fi : S.fires) addFire(f, fi.pos, fi.width, tf + .413f * in.plate, 77u + uint32_t(in.plate), pit, mini);
 
-    // Chimney smoke and waterfall mist.
+    // Chimney smoke and waterfall spray.
     for (size_t c = 0; c < S.chimneys.size(); c++) for (int n = 0; n < 10; n++) {
         float u = fract(tf * .09f + n / 10.f + c * .37f);
         Particle s; s.pos = S.chimneys[c] + V3{u * 1.6f + .2f * std::sin(tf * .7f + n), u * 3.2f, -u * .4f};
         s.size = .25f + u * 1.1f; s.kind = 3; s.color = mini ? V3{.82f, .82f, .86f} : V3{.62f, .62f, .66f}; s.alpha = .28f * (1 - u) * smooth(u * 6);
         f.particles.push_back(s);
     }
-    for (auto& m : S.mist) for (int n = 0; n < 48; n++) {
-        // Waterfall spray: billows rolling up out of the plunge pool and drifting downstream (+z) and across.
-        float u = fract(tf * .12f + n / 48.f), k = S.mistScale, a = n * 2.39996f;
-        Particle s; s.pos = m + V3{std::sin(a) * (1 + 2.5f * u) + u * 1.2f, u * (3.f + 2.f * std::sin(n * 1.7f)), std::cos(a) * (1 + 2 * u) + u * 3.5f} * k;
-        s.size = (1.f + 2.8f * u) * k; s.kind = 3; s.color = mini ? V3{.9f, .9f, .94f} : V3{.85f, .88f, .92f};
-        s.alpha = .2f * (1 - u) * smooth(u * 8); f.particles.push_back(s);
+    // Waterfall spray (as the photographs of the Lower Falls): a dense cloud boils out of the plunge pool and hides
+    // the curtain's foot, billows roll up out of it and drift down the gorge, thinning, and a low veil hangs over
+    // the pool. Each puff is drawn a little toward the lens so the big soft cards do not cut into the rock and the
+    // pool behind them. Lit from above: the crowns are sunlit, the cloud's heart in the gorge's shade is greyer.
+    const V3 lensEye = f.lens.pos + V3{0, f.lens.eye, 0};
+    for (auto& m : S.spray) {
+        const float W = m.width, Hs = m.height;
+        const V3 side = normalize(cross(V3{0, 1, 0}, m.drift));
+        auto puff = [&](V3 off, float size, float alpha, float lit) {
+            V3 p = m.foot + side * off.x + V3{0, off.y, 0} + m.drift * off.z;
+            Particle s; s.pos = p + normalize(lensEye - p) * size * .8f; s.size = size; s.kind = 4;
+            s.color = (mini ? V3{1.f, 1.f, 1.03f} : V3{.92f, .95f, 1.f}) * lit; s.alpha = alpha;
+            f.particles.push_back(s);
+        };
+        Rng r(4127);
+        for (int n = 0; n < 34; n++) {   // the cloud at the foot: churning in place
+            float x0 = r.range(-.55f, .55f) * W, ph = r.uni(), rate = r.range(.04f, .08f), u = fract(tf * rate + ph), sz = r.range(.8f, 1.2f);
+            float y = Hs * (.06f + .22f * u * r.range(.6f, 1.f)) + .03f * W * std::sin(tf * .7f + n);
+            puff({x0 * (1 + .25f * u), y, W * (r.range(-.1f, .25f) + .3f * u)}, W * (.2f + .16f * u) * sz,
+                 .6f * std::pow(std::sin(PI * u), .6f), 1.05f + .55f * smoothstep(0, .4f * Hs, y));
+        }
+        for (int n = 0; n < 26; n++) {   // billows rising out of it and drifting downstream
+            float x0 = r.range(-.5f, .5f) * W, ph = r.uni(), u = fract(tf * r.range(.035f, .055f) + ph), sz = r.range(.8f, 1.25f);
+            float y = Hs * (.12f + .45f * std::pow(u, .8f) * r.range(.6f, 1.f));
+            puff({x0 * (1 + .9f * u), y, W * (.15f + 1.3f * u)}, W * (.24f + .4f * u) * sz,
+                 .42f * std::pow(1 - u, 1.4f) * smooth(u * 6), 1.25f + .55f * smoothstep(0, .5f * Hs, y));
+        }
+        for (int n = 0; n < 12; n++) {   // the low veil over the pool and the rapids below it
+            float ph = r.uni(), u = fract(tf * .02f + ph);
+            puff({r.range(-.8f, .8f) * W, Hs * r.range(.03f, .08f), W * (.1f + 1.6f * u)}, W * r.range(.45f, .6f),
+                 .32f * std::sin(PI * u), 1.f);
+        }
     }
 
     // Actors.
