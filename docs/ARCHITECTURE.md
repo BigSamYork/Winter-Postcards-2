@@ -191,12 +191,35 @@ Static water meshes carry per-vertex data in their (otherwise unused) bone bytes
   little toward the lens so the big soft cards never cut into the rock or the pool behind them.
 - **Wet rock** (`setRockWet`): static `M_TUFF` vertices can carry a wetness in the same bytes (kind 0); the shader
   holds no snow there and makes the rock darker and glossier. Plate 1's notch round the falls uses it.
-- Kind 0 is still water (lakes, the sea): the `water` layer at two scales drifting slowly with the wind over a slow
-  swell; far off its mips average out and the water lies glassy.
+- Kind 0 is still water (lakes, the sea): as the original's photographs, almost all reflection over a dark body lit by
+  the sky (a Fresnel nearer the physical curve), with long swells running in to the shore and fine ripples stretched
+  across the view, each faded out once finer than a few pixels; the reflection is bent mostly vertically, so lights
+  stretch into streaks. Rivers (kind 1) also carry long-exposure streaks smeared along the current.
 
 The water data is interpolated with `centroid`: far water is seen almost edge-on, and a sample outside a thin
 triangle would extrapolate it. `PS_Mesh` also clears Inf/NaN and clamps the HDR output, so one hot pixel can never
 spread through the bloom.
+
+## Photographic backdrops and tree cards (`render/backdrop.*`)
+
+Some plates show a public-domain photograph behind the 3D set (`SetEnv::backdrop`, `BackdropDesc`): `PS_Sky` maps
+each view direction through the card's own lens to a photo pixel, inverse-tonemaps it (`invAces`) and blends it over
+the procedural sky by the mask's red channel, so stars, aurora and the night sky show above the skyline and the
+planar reflection mirrors the photograph too. The mask's green and blue mark a river and a falls, which the shader
+flows (`backdropFlow`: two copies half a cycle apart, as the original moved its plates' water). Per plate: placement
+(card pixels), exposure, tint and saturation (day for night), and an optional sun drawn over the photo.
+- Sources and licences: `textures/backdrops/SOURCES.md`. Only public domain or CC0 (they are committed and embedded).
+- `tools\fetch-backdrops.ps1` downloads the sources (untracked); `python tools\make_backdrops.py` (Pillow, NumPy) crops,
+  cuts the skyline and draws the water masks; `trempealeau()` builds plate 21's hybrid (bluffs made taller).
+- RCDATA 500 + id (colour) and 600 + id (mask); `kBackdrops` in `backdrop.cpp` lists the names.
+- Plate 1 is photo-first (the 3D gorge is kept behind `kGorge3D`); the river plates 6–9/15 flatten their 3D walls.
+
+**Tree cards.** Unlit trees (`Kit::tree`) are real trees cut out of CC0 photographs (`python tools\make_trees.py`:
+the sky grown from the top edge through smooth sky-coloured pixels, only the tree attached to the crown kept),
+drawn as `M_PHOTOTREE` cards turned to the fixed lens. The cards' layer is the quad's object z; they are alpha-tested
+in the depth pre-pass too (`GpuMesh::cutout`). Lit Christmas trees and the photo firs (the Yeti seats stars on them,
+the bears bend round them) stay 3D. RCDATA 700 + layer and 800 + layer; `kTreeCards` (tip height, width) in
+`backdrop.cpp` must match what `make_trees.py` prints.
 
 ## Studies (`app/tool_main.cpp`)
 

@@ -2,6 +2,25 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 9 (photographic backdrops, real trees, water, the whale, the cubs' vests)
+- **Photographic backgrounds** from public-domain photographs (`textures/backdrops/SOURCES.md`), seen through each
+  card's lens behind the 3D set, mirrored by water and graded to the plate's light:
+  - **1 Yellowstone:** the Lower Falls from Lookout Point in winter (NPS); the falls pour and the river runs, as the
+    original moved its plates' water.
+  - **6–9, 15 the canyon river:** the Towers of the Virgin in snow (Zion NPS), by moonlight.
+  - **21 downtown Trempealeau:** past the end of Main Street the frozen Mississippi and the Minnesota bluffs (USFWS,
+    from the Trempealeau refuge), made about three times taller, with a towering Queen's Bluff prow.
+  - **22 Glacier:** the range across Lake McDonald (Glacier NPS) under the aurora.
+  - **23 Arctic shore:** clouds and pack ice on the Chukchi Sea (USFWS) with the low sun.
+- **Background trees are real trees**, cut out of CC0 photographs (`textures/trees`, `tools/make_trees.py`).
+- **Water** looks like the original's photographs: lakes and the sea glassy and mirror-like, rivers silky.
+- **The whale** bends through its dive (head under first, back rolling over, flukes up), rides lower in the water and
+  throws a crown of spray as its flukes slip under.
+- **The snowman has two arms** (it also drew a static pair). **The polar bear cubs wear ugly Christmas vests.**
+- **Defender:** fewer false-positive signals in the executables (an application manifest, full version information,
+  Control Flow Guard, no cryptographic import).
+- Planned: Christmas scene transitions (`docs/spec/transitions.md`, PLAN phase J).
+
 ### Session 8 (the Lower Falls, plaster, still water, a realistic Claudia)
 - **Claudia's face and hair are realistic**, sculpted to the official face sheets on claudia.gallery (kept as local
   reference only), the same in both styles while her body keeps the Storybook look:

@@ -135,7 +135,10 @@ How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Credits and licence
 
 The choreography in `src/motion/upstream` is from Winter Postcards 1.4.5 by BigSamYork, MIT licence
-(`src/motion/upstream/LICENSE-upstream.txt`). The original's photographs, shaders and assets are not used. The
+(`src/motion/upstream/LICENSE-upstream.txt`). The original's photographs, shaders and assets are not used. Some plates
+show public-domain photographs (US National Park Service and US Fish and Wildlife Service) behind their 3D sets, and
+the background trees are cut out of CC0 photographs; see [textures/backdrops/SOURCES.md](textures/backdrops/SOURCES.md)
+and [textures/trees/SOURCES.md](textures/trees/SOURCES.md). The
 sets were modelled by eye against the photographs, and every mesh, material and sky is generated in code. The
 material textures were made in GIMP from scans released into the public domain (CC0 1.0) by
 [ambientCG](https://ambientcg.com) and from GIMP's own noise and brushes; see

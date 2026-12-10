@@ -145,6 +145,24 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 - [x] First release on GitHub: the Windows player .exe (session 8)
 - [ ] Remaining weak spots: plate 12's elm, 11/25's mountain slopes, depot decorations (Village 36–38), snow
       tracks, faces and hands (Claudia's hands too)
+- [x] Photographic backdrops from public-domain photographs (session 9): 1 (photo-first, animated falls and river),
+      6–9/15 (Zion), 21 (Trempealeau hybrid: the river and taller bluffs), 22 (Lake McDonald), 23 (Chukchi Sea)
+- [x] Background trees are real trees cut out of CC0 photographs (session 9)
+- [ ] Backdrops still to do: 5 (overlook), 20 (Superior: little sky shows past the shore trees), 2/29, 4/26, 11/25,
+      12, 14, 16–19, 24, 31; plate 21's shop fronts modelled on the real ones (the Hankey and Masonic buildings)
+- [ ] **Signs need text** (the user, session 9: "the signs need text on them. The text can be re-used from Winter
+      Postcards #1"). Today they are blank boards with gold blocks for letters. The signs, from the original
+      (`Village/village.hpp` `signboard`, `docs/spec/scenes.md`):
+      - Plate 26: the cutter sign (Village model `CutterSign`, ground(1002,455), yaw −.08) and the sled sign
+        (`SledSign`, ground(285,456)).
+      - Plate 24: the station sign (`StationSign`, ground(221,446)).
+      - Plate 21: the store sign (400,436), one of 12 town names per visit (`H(0xc39d5a17) % 12`, a 4 × 3 atlas).
+      The original's lettering is raster art: "original fictional names in raster lettering rendered locally with
+      Georgia" (its `credits/Village-Credits.txt`), in asset 152 (the town-sign atlas, 896 × 288) and the sign
+      models' textures. The shallow reference clone has no assets over 512 KB, so fetch the original's
+      `Artwork`/assets (or read the names off its release build) to copy the wording. The user wrote the original, so
+      reusing its text and designs is theirs to allow. Render the lettering into our own textures (no font files
+      committed: rasterise with DirectWrite at build or start time, or bake it in GIMP), mapped onto the boards.
 
 ### Phase J — Christmas scene transitions (session 9: requested; spec `docs/spec/transitions.md`)
 The user's specification, kept verbatim in `docs/spec/transitions.md`, is the design. It applies only to the 3.2 s
@@ -180,6 +198,18 @@ How the code stands today, where the spec assumes something else (checked in ses
       dolly) for hero pairs, if the lens rules allow: the cards' cameras otherwise never move.
 - [ ] **J5 — Verification:** contact sheets of every transition in both styles, a seeded route listing that checks
       the anti-repetition rules, the player run windowed and full screen, and a frame-time check during actor wipes.
+
+Notes from the user's Gemini review (`docs/WinterPostcards2_GeminiCodeReview.md`, checked against this code in
+session 9). The "Step 1 transition plumbing" it reviews (`TransitionPicker`, `quantizeProgress`, `WP_TRANSITION`)
+is not in this repository yet; its advice is kept for J1-J3:
+- Quantised progress must land exactly on 1.0 at the end (use an integer step count, or return 1 at t >= .9999).
+- The no-repeat window must shrink to the number of eligible transitions, or early rollouts fall back to the
+  crossfade every few cards.
+- Composite `wipeTex` premultiplied (`scene * (1 - a) + wipe.rgb`); clamp any `WP_TRANSITION` override to [0, 1].
+- Already handled (checked): `Present` device-removed exits with a message; `ResizeBuffers` unbinds the back buffer and
+  guards 0 x 0 (minimised windows wait); environment variables use `GetEnvironmentVariableA`; every `fxc`/`cl`/`rc`/
+  `link` call checks its exit code; the shader clock is the card's own (it resets each card), so no long-run drift.
+- Worth doing with J3: GPU timestamps around the two fading slots (`bench` already times passes per card).
 
 ## 5. Work log
 - **Session 1:**
@@ -254,3 +284,12 @@ How the code stands today, where the spec assumes something else (checked in ses
   - Merged through a pull request on GitHub and published the Windows .exe as a release.
   - Evidence: `studies/r1/s8`, `studies/r1/sheet8-s0|s1`.
   - **See `docs/HANDOFF.md` §000000 for the exact state and next steps.**
+- **Session 9:**
+  - Defender false-positive signals reduced (manifest, version info, CFG, no `bcrypt`).
+  - The snowman's extra arms removed; ugly Christmas vests on the cubs; the whale bends through a rolling dive, rides
+    lower and splashes with its flukes.
+  - Water: lakes and the sea glassy and reflective like the original's photographs; silky rivers.
+  - Photographic backdrops (public domain) on plates 1, 6–9, 15, 21, 22, 23; background trees cut out of CC0 photos.
+  - Phase J (Christmas transitions) planned from the user's spec.
+  - Evidence: `studies/r1/s9`, `studies/r1/sheet9-s0|s1`.
+  - **See `docs/HANDOFF.md` "Session 9" for the exact state and next steps.**

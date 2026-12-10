@@ -1,43 +1,53 @@
-# HANDOFF: Winter Postcards 2 (session 8 → next session)
+# HANDOFF: Winter Postcards 2 (session 9 → next session)
 
 Read this first, then `PLAN.md`. Everything listed as done below was compiled, run and inspected.
 `README.md` (build, keys, tools) and `docs/ARCHITECTURE.md` (how a frame is made) are now the stable overview.
 This file holds the working state.
 
-## Session 9 (in progress, paused for the user's commute; nothing committed yet)
-The user's requests this session, in order:
-1. **First, before any other build:** Defender flagged the released `WinterPostcards.exe` (v2.0.0-r1-s8.1) on the
-   user's PC (no threat name given). Not reproducible here: `MpCmdRun -Scan -ScanType 3` with cloud protection on
-   finds nothing in the release .exes, the source ZIP or the unpacked source. Nothing in the code is malicious, and no
-   token or local path is in the .exe. The likely triggers are the ML signals of an unsigned file whose `.rsrc` is
-   6.4 MB at entropy 7.83 (the embedded JPEG textures look like a packed payload), the `bcrypt` import and the thin
-   metadata. **Done in the working tree (not committed):**
-   - `player_main.cpp`: `routeSeed()` (clocks and ids mixed with `hashCombine`) replaces `BCryptGenRandom`;
-     `bcrypt.lib` dropped; the `SetProcessDPIAware` call removed (the manifest now declares the same).
-   - `src/app.manifest` (asInvoker, Windows 10/11 `supportedOS`, `dpiAware` true), embedded by `player.rc`.
-   - `player.rc`: full VERSIONINFO (CompanyName, LegalCopyright, OriginalFilename…); compiled twice by
-     `build.ps1`, the second time with `/d WP_TOOL` into `out\obj\tool.res` for `wp-tool.exe`.
-   - `build.ps1`: `/guard:cf` (compile and link), explicit `/DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT`; objects are
-     rebuilt when the compiler flags change (`out\obj\cl-flags.txt`). `/CETCOMPAT` left out on purpose (shadow
-     stacks have crashed some GPU drivers; the RTX 2080 is untested).
-   - **Built and checked (session 9):** full rebuild 0 warnings (70 s); the player .exe has CFG on
-     (DllCharacteristics 0xC160), the manifest embedded, no `bcrypt` import, full version info (`wp-tool.exe` its
-     own); `MpCmdRun` finds no threats; `/w` starts and runs. Still to do: `/c`, a `wp-tool shot`, commit.
-   - **Next:** tell the user the lasting fixes are theirs to choose:
-     submit the new .exe to Microsoft as a false positive (microsoft.com/wdsi/filesubmission, "Software developer")
-     and/or sign it (SignPath Foundation for open source, or Azure Trusted Signing). If it is flagged again, the next
-     lever is shipping the textures beside the .exe in a ZIP (lower `.rsrc` entropy), which gives up the single file.
-2. Photorealistic backgrounds in every scene, compared with the real locations (downtown Trempealeau, WI is most likely plate 21's
-   Driftless town, since Trempealeau is in the Driftless Area; Lower Falls 1, Lake McDonald 22, Lake Superior 20, Banff-like avenue 11/25…). Public-domain
-   photographs may be used ("Feel free to paste in real public domain trees"). US National Park Service photos are
-   public domain. Never use or commit the original's plate photographs.
-3. The Snowman has 4 arms; it should have 2.
-4. Ugly Christmas vests on the baby polar bears (cubs).
-5. The whale: the tail splash needs work; it should bend more as its head goes under; it rises too far out of the water.
-6. Water: the user dislikes the current look; match Winter Postcards 1, whose water was its photographs gently
-   warped (`docs/spec/scenes.md` §4.5; the upstream clone is in
-   `C:\Users\lakdu\.copilot\session-state\fdd6563f-66cc-4e2b-bcf5-7a28d5fc74c5\files\upstream`).
-7. Background trees must look real; public-domain tree photographs may be pasted in.
+## 0000000. Session 9 summary (Defender, characters, the whale, water, photographic backdrops)
+Branch `session-9` (not pushed, no PR yet). The user's requests: photorealistic backgrounds compared with the real
+places (downtown Trempealeau among them), two arms on the snowman, ugly Christmas vests on the cubs, a better whale
+dive, water like Winter Postcards 1's, real-looking background trees; then, mid-session, the Defender warning on the
+released .exe (first, before another build), a plan for Christmas scene transitions (their spec), and for plate 21 a
+hybrid backdrop with the river and much taller bluffs (Queen's Bluff).
+- **Defender** (`f6688e1`): not reproducible here (MpCmdRun with cloud protection: clean). Fewer ML signals: no
+  `BCryptGenRandom` (`routeSeed()`), an asInvoker manifest (`src/app.manifest`), full version info per exe, CFG and
+  explicit ASLR/DEP (`build.ps1`, objects rebuilt when the flags change). The lasting fixes are the user's: submit the
+  next release to Microsoft (wdsi/filesubmission, "Software developer") or sign it (SignPath Foundation). Next lever if
+  it is flagged again: textures beside the .exe in a ZIP (the 6.4 MB high-entropy `.rsrc` reads as a packed payload).
+- **Snowman** (`c9b10ef`): `snowman(..., arms=false)` for the animated plate-4 snowman (it had the static twigs too).
+- **Cub vests** (`c9b10ef`): sleeveless knit painted per vertex (`SdfModel::painter`): fair-isle borders, diamonds,
+  a baubled tree (red vest) or a snowflake with a heart (green), tinsel, bobbles, a bell. `studies/r1/s9/chars`.
+- **Whale** (`dd16edb`): skinned along a 10-joint spine by z (`kWhaleSpine`, `whaleSkin`); the body follows the dive
+  track so the head goes under first and the back rolls; an arch rising under the track lifts the flukes; it rides
+  ~0.4 m out (was ~0.9 m); a crown of water, mist and a foam slick where the flukes enter (`flukeEntry()` computed
+  from the pose). `studies/r1/s9/whale` (before / after, both styles).
+- **Water** (`8975eca`): still water is reflection over a dark sky-lit body; swells and stretched ripples fading
+  below a few pixels; vertical reflection bend. Rivers: calmer ripples, long-exposure streaks. Plate 14's sea reaches
+  the horizon. `studies/r1/s9/water`.
+- **Backdrops** (`d22476f` … `be6cd67`; ARCHITECTURE "Photographic backdrops"): 22 Lake McDonald (moonlit),
+  23 Chukchi Sea (with the set's sun drawn over it), 1 the Lower Falls from Lookout Point (photo-first: falls and river
+  flow, the 3D gorge behind `kGorge3D`), 6–9/15 the Towers of the Virgin (day for night), 21 Trempealeau hybrid (the
+  refuge photograph across the frozen Mississippi, bluffs ~2.6x taller and the right-hand prow, standing in for Queen's
+  Bluff, ~3.7x; the ground falls away past the town). `studies/r1/s9/backdrops`.
+- **Tree cards** (`985efa3`): five cut-outs from two CC0 Unsplash photographs (`textures/trees`), every unlit tree.
+- **Phase J** planned in PLAN.md from the user's `docs/spec/transitions.md`, with notes from their Gemini review
+  (`docs/WinterPostcards2_GeminiCodeReview.md`, untracked: it reviews transition code not in this repository).
+- **Tools:** Python 3.15 with Pillow and NumPy (`pip install --user pillow numpy`) for `make_backdrops.py` and
+  `make_trees.py`; `commons-*.ps1` search helpers live in the session folder only.
+- **Licences:** only public domain / CC0 photographs are committed (SOURCES.md files). The Trempealeau photographs of
+  Main Street (GFDL / CC BY-SA, session folder `files\ref\trempealeau`) are reference only: never commit them.
+
+### Next session: start here
+1. **Plate 21's buildings** after the real ones (reference only): the 1888 Hankey Building (red brick, cream stone
+   bands, corner turret with a conical roof, round-arched upper windows), the 1895 Masonic Building (dark green
+   storefront, maroon awnings), the white clapboard Trempealeau Hotel. The giant window wall on the left reads as a toy.
+2. **More backdrops:** 5 (overlook), 2/29, 4/26 (forest plates: the tree cards help most there), 11/25, 12, 14, 16–19,
+   24, 31. Plate 20: little sky shows past the shore trees; a far headland would only show at the right edge.
+3. **Sign text** (PLAN Phase I, the user's request): the cutter, sled, station and Trempealeau store signs are
+   blank; reuse Winter Postcards 1's wording.
+4. Push `session-9`, open a PR, build and publish a release when the user asks; submit that .exe to Microsoft.
+5. Then Phase J (transitions).
 
 ## 000000. Session 8 summary (the Lower Falls, start-up, a realistic Claudia, the first release)
 The user asked to carry on from session 7's list, then to make Claudia as realistic as possible from claudia.gallery,

@@ -34,3 +34,7 @@
 /studies/r1/s8/falls/anim_*.jpg
 /studies/r1/s8/claudia/v[1-5]_*.jpg
 textures/backdrops/source/
+
+# Local review notes
+/docs/WinterPostcards2_GeminiCodeReview.md
+/studies/r1/sheet9-*/[0-9]*.jpg

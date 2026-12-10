@@ -172,7 +172,8 @@ struct Kit {
     bool cardTree(V3 p, float h, uint32_t seed, float snow, V3 tint, float wide) {
         int n = 0; const TreeCard* cards = treeCards(n);
         int pick[8], np = 0;
-        bool rimed = snow > .62f;
+        // Winter: the rimed firs, unless the set asks for nearly bare boughs (the green pair is dark at night).
+        bool rimed = snow > .15f;
         for (int q = 0; q < n && np < 8; q++) if (cards[q].rimed == rimed) pick[np++] = q;
         if (!np) return false;
         int layer = pick[shuffleKey(seed * 2654435761u) % uint32_t(np)];
