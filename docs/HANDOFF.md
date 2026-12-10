@@ -19,7 +19,8 @@ then for her streak to be Christmas red or green at random, and finally to merge
   A new shader entry point must be added to the list in `build.ps1`.
 - **Claudia** (ARCHITECTURE "Characters"): realistic head in both styles (`realHead`, `kFaceO`/`kFaceK` mirrored in
   `scene.hlsl`'s `claudiaFace`), `M_SKINFINE`, `M_HAIRFINE` (strand directions in spare bone bytes, Kajiya-Kay), the
-  `column` SDF primitive, streak red/green per visit (`claudiaStreak`, mesh variant), "AI" on the sweater chip.
+  `column` SDF primitive, streak red/green per visit (`claudiaStreak`, mesh variant), "AI" on the sweater chip; on
+  the sweater's back, snowflakes (where the starbursts were) and a green A and a red I (`snowflake`, `knitLetter`).
   Body unchanged (the user: keep the Storybook look for both styles). Her mesh builds in ~2.3 s.
   - References: `C:\Users\lakdu\.copilot\session-state\29f05886-f371-40db-86c8-b2e94befbbb3\files\claudia_ref`
     (23 images, `index.md`, `NOTES.md` with the canon). Local reference only: never commit. The canon says one clay
@@ -654,7 +655,8 @@ Other notes:
   - A glossy black bob with heavy bangs, falling straight from the ears.
   - One streak on her right (−x): clay-orange #D97757 in the canon; Christmas red or green per visit here (session 8,
     the user's choice). A clay star clip on her left (+x).
-  - An AI ugly-Christmas sweater, its chip marked "AI" (session 8, the user's choice).
+  - An AI ugly-Christmas sweater, its chip marked "AI", its back a green A and a red I between snowflakes (session 8,
+    the user's choice).
   - Realistic face and hair in both styles since session 8 (references in the session folder, never committed).
 - Second style: "Stop-Motion Miniature" (Laika / Rankin-Bass). Animated on twos, tilt-shift, felt, clay, cotton. The whale is
   a painted clay puppet with cotton-wool and glass-bead spray in this style.

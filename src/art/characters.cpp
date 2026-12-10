@@ -47,8 +47,9 @@ void addTube(MeshData& dst, std::vector<V3> pts, float r, Paint p, int bone) {
 
 // --------------------------------------------------------------------------
 // Claudia's AI "ugly Christmas sweater": plum knit with gold starbursts, a cream
-// microchip on the chest with gold pins and teal circuit traces, cream/teal
-// fair-isle bands at the hem, cuffs and collar. Painted in bind space.
+// microchip on the chest marked "AI" with gold pins and teal circuit traces, cream/teal
+// fair-isle bands at the hem, cuffs and collar; on the back white snowflakes and a
+// green A and a red I. Painted in bind space.
 const V3 kPlum = rgb(0x6a1f4e), kGold = rgb(0xf3bf45), kTeal = rgb(0x45cfc6), kCream = rgb(0xf4e8cf), kInk = rgb(0x123a4a);
 
 float starburst(float u, float v, float R, int rays) {
@@ -58,6 +59,32 @@ float starburst(float u, float v, float R, int rays) {
     float edge = .28f + .72f * spike;
     float core = r < .26f ? 1.f : 0.f;
     return (r < edge || core > 0) ? 1.f : 0.f;
+}
+
+// A knitted six-armed snowflake of radius R: a small hexagonal heart, the arms, and two pairs of side branches on each.
+bool snowflake(float u, float v, float R) {
+    float r = std::sqrt(u * u + v * v); if (r > R) return false;
+    if (r < .16f * R) return true;
+    const float seg = PI / 3; float a = std::atan2(v, u); a -= seg * std::round(a / seg);
+    float x = r * std::cos(a), y = std::fabs(r * std::sin(a));
+    if (y < .07f * R) return true;
+    auto branch = [&](float x0, float L) {   // a side branch leaving the arm at 60 degrees, outward
+        float dx = .5f, dy = .866f, t = clamp((x - x0) * dx + y * dy, 0, L);
+        return std::sqrt(sq(x - x0 - dx * t) + sq(y - dy * t)) < .06f * R;
+    };
+    return branch(.42f * R, .3f * R) || branch(.68f * R, .2f * R);
+}
+
+// A stroked capital letter ('A' or 'I') of cap height H centred at the origin: 0 outside, 1 on its outline, 2 inside.
+int knitLetter(char c, float u, float v, float H, float stroke, float outline) {
+    auto seg = [&](float ax, float ay, float bx, float by) {
+        float px = u - ax, py = v - ay, dx = bx - ax, dy = by - ay, t = clamp((px * dx + py * dy) / (dx * dx + dy * dy), 0, 1);
+        return std::sqrt(sq(px - dx * t) + sq(py - dy * t));
+    };
+    const float top = H * .5f, bot = -H * .5f, w = H * .36f;
+    float d = c == 'A' ? std::min(std::min(seg(0, top, -w, bot), seg(0, top, w, bot)), seg(-w * .52f, -H * .1f, w * .52f, -H * .1f))
+                       : std::min(std::min(seg(0, top, 0, bot), seg(-w * .5f, top, w * .5f, top)), seg(-w * .5f, bot, w * .5f, bot));
+    return d < stroke ? 2 : d < stroke + outline ? 1 : 0;
 }
 
 std::function<Paint(V3, V3, const Paint&)> aiSweaterPainter(const Bind& j, float hs) {
@@ -136,17 +163,29 @@ std::function<Paint(V3, V3, const Paint&)> aiSweaterPainter(const Bind& j, float
                 if (nd < h * .18f) { put(nd < h * .1f ? kGold : kCream); return out; }
             }
         }
-        // Gold starbursts (Claude-style sparkles) on shoulders, sleeves, sides and back.
+        // Gold starbursts (Claude-style sparkles) on the shoulders, sleeves and sides at the front.
         struct Burst { V3 c; V3 f; float r; int rays; };
         const Burst bursts[] = {
             {{shoulderX * .82f, shoulderY - .05f * hs, j[CHEST].z + .07f * hs}, normalize({.5f, .2f, 1}), .036f * hs, 10},
             {{-shoulderX * .82f, shoulderY - .05f * hs, j[CHEST].z + .07f * hs}, normalize({-.5f, .2f, 1}), .036f * hs, 10},
             {{shoulderX * .55f, pelvisY + .1f * hs, j[PELVIS].z + .12f * hs}, normalize({.25f, 0, 1}), .036f * hs, 8},
             {{-shoulderX * .55f, pelvisY + .1f * hs, j[PELVIS].z + .12f * hs}, normalize({-.25f, 0, 1}), .036f * hs, 8},
-            {{0, mix(j[CHEST].y, shoulderY, .4f), j[CHEST].z - .11f * hs}, {0, 0, -1}, .07f * hs, 12},
-            {{0, pelvisY + .08f * hs, j[PELVIS].z - .12f * hs}, {0, 0, -1}, .045f * hs, 8},
         };
         for (auto& b : bursts) if (stamp(b.c, b.f, u, v) && starburst(u, v, b.r, b.rays) > 0) { put(kGold); return out; }
+        // The back: two white snowflakes (where the back's starbursts were, the same sizes), and between them, in the
+        // middle of the back, "AI": a green A and a red I outlined in cream. Seen from behind, u runs to the viewer's
+        // right, so the word reads left to right.
+        const float yUp = mix(j[CHEST].y, shoulderY, .4f), yLow = pelvisY + .08f * hs;
+        if (stamp({0, yUp, j[CHEST].z - .11f * hs}, {0, 0, -1}, u, v) && snowflake(u, v, .07f * hs)) { put(rgb(0xf6f4ef)); return out; }
+        if (stamp({0, yLow, j[PELVIS].z - .12f * hs}, {0, 0, -1}, u, v) && snowflake(u, v, .045f * hs)) { put(rgb(0xf6f4ef)); return out; }
+        if (stamp({0, ((yUp - .07f * hs) + (yLow + .045f * hs)) * .5f, j[CHEST].z - .16f * hs}, {0, 0, -1}, u, v)) {   // on the back's surface
+            const float H = .1f * hs, st = .0095f * hs, ol = .0055f * hs;
+            for (int L = 0; L < 2; L++) {
+                int hit = knitLetter(L ? 'I' : 'A', u - (L ? .05f : -.035f) * hs, v, H, st, ol);
+                if (hit == 2) { put(L ? rgb(0xc8202e) : rgb(0x1f8a3b)); return out; }
+                if (hit == 1) { put(kCream); return out; }
+            }
+        }
         if (sleeve) {
             for (int s = 0; s < 2; s++) {
                 V3 c = mix(j[s ? RSHOULDER : LSHOULDER], j[s ? RELBOW : LELBOW], .75f);

@@ -13,8 +13,10 @@
     and clumps flowing from the crown and a Kajiya-Kay highlight (`M_HAIRFINE`).
   - Her thin skin-tone headset mic along her left cheek, and her eight-pointed clay star clip.
   - **For Christmas her streak is red or green**, chosen at random per visit (`claudiaStreak(seed)`).
-  - Her sweater's microchip now carries **"AI"** in large gold knitted letters, readable on the cards.
-  - `wp-tool portrait <out> [style] face` renders her face close up. Evidence: `studies/r1/s8/claudia`.
+  - Her sweater's microchip now carries **"AI"** in large gold knitted letters, readable on the cards. On the back
+    the two starbursts became white snowflakes of the same sizes, with a green **A** and a red **I** between them.
+  - `wp-tool portrait <out> [style] face|back` renders her face or her sweater's back close up. Evidence:
+    `studies/r1/s8/claudia`.
 - **The Lower Falls sit in their notch** (plate 1, from the photographs): the 96 m step from the gorge to the upper
   river now runs round the curtain as a slot that opens toward the viewer, with the rim standing forward as
   buttresses on both sides. The west side is dark and wet, the east a pale cream buttress over wet grey streaks.

@@ -111,7 +111,8 @@ sculpted to the claudia.gallery face sheets (`realHead` in `characters.cpp`):
   vertices are rigid, so those weights are zero). The shader draws strands and clumps along the azimuth round her
   crown and lights them with a Kajiya-Kay highlight, shifted per clump.
 - Her streak is Christmas red or green, chosen per visit (`claudiaStreak(seed)`, the mesh variant in
-  `World::compose`/`prepare`); the clip stays clay. Her sweater's microchip reads "AI".
+  `World::compose`/`prepare`); the clip stays clay. Her sweater's microchip reads "AI"; its back has two snowflakes
+  and a green A and a red I (`aiSweaterPainter`).
 
 ## The Glacier fir (`world/glacier.cpp`)
 

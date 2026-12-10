@@ -99,7 +99,7 @@ The motion, timing and routes are identical in both, and only the rendering diff
 | `study <out.md> [spacing or obstacles]` | The measured motion study (about 3 minutes): ground contact, spacing, planted feet, the glacier decorations, skate blades on the ice, and actors' own meshes against the set's trees and solid pieces. A section name runs only that section, plus ground contact |
 | `bench <story> <plate> [style w h msaa frames start]` | Preparation time, per-pass GPU time, frame rate |
 | `actors <story> <plate> <seed> <time> [bears or yeti]` | Every actor the choreography places at that moment (people with hip, knee and sole heights) |
-| `lineup`, `portrait <out> [style] [head or face]`, `inventory` | Character sheets (`portrait`: Claudia whole, her heads, or her face close up) and the mesh inventory |
+| `lineup`, `portrait <out> [style] [head, face or back]`, `inventory` | Character sheets (`portrait`: Claudia whole, her heads, her face or her sweater's back close up) and the mesh inventory |
 
 `tools\devshot.ps1 -Plates a,b -Story n -Style s` builds and renders one shot per plate for set work.
 `tools\texture-ab.ps1` renders 14 cards in both styles with and without textures (`studies\r1\s7\ab`).
