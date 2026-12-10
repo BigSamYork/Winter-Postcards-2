@@ -15,12 +15,19 @@ void check(HRESULT hr, const char* what) {
 void Gpu::create(bool forceWarp) {
     UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     D3D_FEATURE_LEVEL want[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
+    auto tryCreate = [&](D3D_DRIVER_TYPE type, UINT extraFlags) {
+        return D3D11CreateDevice(nullptr, type, nullptr, flags | extraFlags, want, 2, D3D11_SDK_VERSION, &dev, nullptr, &ctx);
+    };
     HRESULT hr = E_FAIL;
-    if (!forceWarp) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, want, 2, D3D11_SDK_VERSION, &dev, nullptr, &ctx);
-    if (FAILED(hr)) {
-        warp = true;
-        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, want, 2, D3D11_SDK_VERSION, &dev, nullptr, &ctx);
-    }
+#ifdef _DEBUG
+    if (!forceWarp) hr = tryCreate(D3D_DRIVER_TYPE_HARDWARE, D3D11_CREATE_DEVICE_DEBUG);
+    if (FAILED(hr) && !forceWarp) hr = tryCreate(D3D_DRIVER_TYPE_HARDWARE, 0);
+    if (FAILED(hr)) { warp = true; hr = tryCreate(D3D_DRIVER_TYPE_WARP, D3D11_CREATE_DEVICE_DEBUG); }
+    if (FAILED(hr)) hr = tryCreate(D3D_DRIVER_TYPE_WARP, 0);
+#else
+    if (!forceWarp) hr = tryCreate(D3D_DRIVER_TYPE_HARDWARE, 0);
+    if (FAILED(hr)) { warp = true; hr = tryCreate(D3D_DRIVER_TYPE_WARP, 0); }
+#endif
     check(hr, "D3D11CreateDevice");
 }
 

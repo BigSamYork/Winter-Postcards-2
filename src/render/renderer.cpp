@@ -14,6 +14,9 @@ struct alignas(16) SceneCB {
     float backdropA[4], backdropB[4];   // photo backdrop: x0, y0, scale, on; rgb gain (tint x exposure / post exposure)
 };
 struct alignas(16) PostCB { float texel[4], grade0[4], grade1[4], lift[4], gain[4], dof[4], frame[4], transitionExtra[4]; };
+static_assert(sizeof(SceneCB) % 16 == 0, "SceneCB must be 16-byte aligned");
+static_assert(sizeof(PostCB) == 8 * 16, "PostCB must match cbuffer Post (8 float4 rows)");
+static float wrapShaderTime(double t) { double w = std::fmod(t, 3600.0); return float(w < 0 ? w + 3600.0 : w); }
 struct GpuInstance { float r[3][4]; float tint[4]; float mat[4]; };
 struct GpuParticle { float posSize[4]; float col[4]; float kind[4]; };
 
@@ -137,7 +140,7 @@ void Renderer::init(Gpu& g, int width, int height, int msaa) {
     resize(width, height);
 }
 
-void Renderer::resize(int width, int height) { W = width; H = height; createTargets(); }
+void Renderer::resize(int width, int height) { if (width <= 0 || height <= 0) return; W = width; H = height; createTargets(); }
 
 void Renderer::createTargets() {
     auto& g = *gpu;
@@ -280,7 +283,7 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
     ID3D11ShaderResourceView* backdropSRV = f.backdrop.id > 0 ? backdropTexture(*gpu, f.backdrop.id) : nullptr;
     auto fillCB = [&](const M4& viewProj, V3 cam, bool reflectPass) {
         put(cb.viewProj, viewProj); put(cb.invViewProj, inverse4(viewProj)); put(cb.shadowVP[0], svp[0]); put(cb.shadowVP[1], svp[1]);
-        put4(cb.camPos, cam, float(f.time)); put4(cb.sunDir, L, float(int(f.style)));
+        put4(cb.camPos, cam, wrapShaderTime(f.time)); put4(cb.sunDir, L, float(int(f.style)));
         put4(cb.sunColor, f.sunColor, f.flicker); put4(cb.skyAmb, f.skyAmbient, f.stepTime); put4(cb.groundAmb, f.groundAmbient, f.snowfall);
         put4(cb.rimColor, f.rimColor, f.wind); put4(cb.fogColor, f.fog.color, f.fog.density);
         cb.fogParams[0] = f.fog.heightFalloff; cb.fogParams[1] = f.fog.startDist; cb.fogParams[2] = f.waterLevel; cb.fogParams[3] = reflectPass ? 1.f : 0.f;
@@ -412,10 +415,10 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
     };
     const auto& P = f.post;
     pc.grade0[0] = P.exposure; pc.grade0[1] = P.bloom; pc.grade0[2] = P.vignette; pc.grade0[3] = P.grain;
-    pc.grade1[0] = P.saturation; pc.grade1[1] = P.contrast; pc.grade1[2] = float(int(f.style)); pc.grade1[3] = float(f.time);
+    pc.grade1[0] = P.saturation; pc.grade1[1] = P.contrast; pc.grade1[2] = float(int(f.style)); pc.grade1[3] = wrapShaderTime(f.time);
     put4(pc.lift, P.lift, P.focusDist); put4(pc.gain, P.gain, P.focusRange);
     pc.dof[0] = P.dofAmount * (W / 1280.f); pc.dof[1] = P.tiltShift; pc.dof[2] = P.weave; pc.dof[3] = 0;
-    pc.frame[0] = float(frameIndex);
+    pc.frame[0] = float(frameIndex % 65536u);
     c->VSSetConstantBuffers(0, 1, postCB.GetAddressOf()); c->PSSetConstantBuffers(0, 1, postCB.GetAddressOf());
     c->PSSetSamplers(1, 1, linSampler.GetAddressOf());
 
@@ -548,9 +551,9 @@ void Renderer::renderWipe(const FrameDesc& f, uint32_t frameIndex) {
     pc.texel[0] = 1.f / W; pc.texel[1] = 1.f / H; pc.texel[2] = float(W); pc.texel[3] = float(H);
     const auto& P = f.post;
     pc.grade0[0] = P.exposure; pc.grade0[1] = 0; pc.grade0[2] = 0; pc.grade0[3] = P.grain;
-    pc.grade1[0] = P.saturation; pc.grade1[1] = P.contrast; pc.grade1[2] = float(int(f.style)); pc.grade1[3] = float(f.time);
+    pc.grade1[0] = P.saturation; pc.grade1[1] = P.contrast; pc.grade1[2] = float(int(f.style)); pc.grade1[3] = wrapShaderTime(f.time);
     put4(pc.lift, P.lift, P.focusDist); put4(pc.gain, P.gain, P.focusRange);
-    pc.frame[0] = float(frameIndex); pc.frame[1] = 1.f; // wipe composite mode
+    pc.frame[0] = float(frameIndex % 65536u); pc.frame[1] = 1.f; // wipe composite mode
     gpu->upload(postCB.Get(), &pc, sizeof pc);
     c->VSSetConstantBuffers(0, 1, postCB.GetAddressOf()); c->PSSetConstantBuffers(0, 1, postCB.GetAddressOf());
     c->PSSetSamplers(1, 1, linSampler.GetAddressOf());
@@ -563,7 +566,7 @@ void Renderer::present(ID3D11RenderTargetView* rtv, int vx, int vy, int vw, int 
     PostCB pc{};
     pc.texel[0] = 1.f / W; pc.texel[1] = 1.f / H; pc.texel[2] = float(W); pc.texel[3] = float(H);
     pc.grade1[2] = float(int(tr.style));
-    pc.grade1[3] = tr.time;
+    pc.grade1[3] = wrapShaderTime(tr.time);
     pc.dof[3] = tr.progress;
     pc.frame[0] = tr.progress;
     pc.frame[1] = float(tr.id);

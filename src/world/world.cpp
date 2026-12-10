@@ -315,8 +315,9 @@ bool World::prepareWipe(Transition id, Style style, uint32_t seed, const std::at
 
 void World::composeWipe(FrameDesc& f, Transition id, float progress, float dir, uint32_t seed, Style style, float& outEdgeX, float& outSoft) {
     const bool mini = style == Style::Miniature;
-    // Stop-motion Miniature steps BOTH actor pose and traversal boundary at 12 fps (on twos).
-    float t = mini ? clamp(std::floor(progress * 38.4f + 0.5f) / 38.4f, 0.f, 1.f) : clamp(progress, 0.f, 1.f);
+    // Stop-motion Miniature steps BOTH actor pose and traversal boundary at ~12 fps (exact 38-step grid matching PS_Blend).
+    float p = clamp(progress, 0.f, 1.f);
+    float t = (!mini || p >= 0.9999f) ? p : std::floor(p * 38.f + 0.0001f) / 38.f;
     WipeChoreo wc;
     choreographWipe(wipeKindOf(id), t, dir, seed, wc);
     outEdgeX = wc.wipeEdgeX;

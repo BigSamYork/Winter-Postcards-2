@@ -802,6 +802,13 @@ float3 trActorWipe(float2 uv, float t, float seed, float aspect, bool mini, int 
     return saturate(col);
 }
 
+float quantizeProgress(float tRaw, bool mini) {
+    tRaw = saturate(tRaw);
+    if (!mini || tRaw >= 0.9999) return tRaw;
+    const float steps = 38.0; // ~12 fps on twos across 3.2 s, exact endpoints 0.0 and 1.0
+    return floor(tRaw * steps + 0.0001) / steps;
+}
+
 // ---------------------------------------------------------------- crossfade / present
 float4 PS_Blend(VO i) : SV_Target {
     float3 a = src0.SampleLevel(linearClamp, i.uv, 0).rgb;
@@ -814,7 +821,7 @@ float4 PS_Blend(VO i) : SV_Target {
     // S-key style switch (tid < 0): always crisp smooth dissolve, never stepped on twos.
     if (tid < 0) return float4(lerp(a, b, smoothstep(0, 1, tRaw)), 1);
 
-    float t = mini ? saturate(floor(tRaw * 38.4 + 0.5) / 38.4) : tRaw;
+    float t = quantizeProgress(tRaw, mini);
     float seed = frame.z;
     float aspect = max(frame.w, 0.5);
 

@@ -175,9 +175,10 @@ private:
     }
     void resizeSwapChain() {
         RECT rc{}; GetClientRect(hwnd, &rc);
-        int w = std::max<int>(rc.right, 1), h = std::max<int>(rc.bottom, 1);
+        if (rc.right <= 0 || rc.bottom <= 0) return;  // minimized: wait for a non-zero client area
+        int w = int(rc.right), h = int(rc.bottom);
         if (w == backW && h == backH) return;
-        overlay.detach(); backRTV.Reset(); gpu.ctx->OMSetRenderTargets(0, nullptr, nullptr); gpu.ctx->Flush();
+        overlay.detach(); backRTV.Reset(); gpu.ctx->ClearState(); gpu.ctx->Flush();
         check(swap->ResizeBuffers(0, UINT(w), UINT(h), DXGI_FORMAT_UNKNOWN, 0), "ResizeBuffers");
         bindBackBuffer(); overlay.attach(swap.Get());
     }
@@ -267,8 +268,9 @@ private:
         bool nextReady = cardReady(next.incoming, style) && wipeReady(next.fade, style);
         if (pendingCut && (clock->fading || nextReady)) { clock->cut(); pendingCut = false; styleFade = -1; }
         if (pendingCue && nextReady) { clock->cue(); pendingCue = false; }
-        // Style switch once the current postcard(s) exist in the new style.
-        if (targetStyle != style && cardReady(clock->now, targetStyle) && (!clock->fading || cardReady(clock->incoming, targetStyle))) {
+        // Style switch once the current postcard(s) and any active wipe actor exist in the new style.
+        if (targetStyle != style && cardReady(clock->now, targetStyle) &&
+            (!clock->fading || (cardReady(clock->incoming, targetStyle) && wipeReady(clock->fade, targetStyle)))) {
             fromStyle = style; style = targetStyle; styleFade = clock->fading ? -1 : 0;
             saveStyle(style); say(widen(styleName(style)));
         }
@@ -297,7 +299,7 @@ private:
         TransitionParams tr;
         tr.id = -1;
         tr.style = style;
-        tr.time = float(clock->weather);
+        tr.time = float(std::fmod(clock->weather, 3600.0));
         if (started) {
             timer.begin(c);
             renderCard(clock->now, styleFade >= 0 ? fromStyle : style, 0); cards = 1;
@@ -365,7 +367,10 @@ private:
         if (dt > 0) fps = fps <= 0 ? 1 / dt : fps + (1 / dt - fps) * .05;
         overlay.draw(pic, oc);
         HRESULT hr = swap->Present(1, 0);
-        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) throw std::runtime_error("The graphics device was removed");
+        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+            if (mode == Mode::Saver || mode == Mode::Preview) { done = true; return; }
+            throw std::runtime_error("The graphics device was removed");
+        }
         adapt();
         updateTitle();
     }
