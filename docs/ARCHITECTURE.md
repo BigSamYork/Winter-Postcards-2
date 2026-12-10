@@ -98,6 +98,21 @@ emits to an outfit or a beast. Some ids are rigid props instead (signs, sleds, t
 The `Library` caches meshes by key and style and builds them on a worker pool (D3D11 buffer creation is
 free-threaded).
 
+**Claudia** (cast 7, `Outfit::realHead`) keeps her stylised body but has a realistic head, the same in both styles,
+sculpted to the claudia.gallery face sheets (`realHead` in `characters.cpp`):
+- The skin and the hair are separate SDF models at a 3–4 mm grid, built in a fixed face frame (`kFaceO`,
+  `kFaceK`: centimetres of a real head, eye level at the origin). Her eyeballs, lashes, headset mic and eight-pointed
+  star clip are rigid geometry on the head bone. The bob uses `SdfModel::column`: an ellipsoid with a straight,
+  slightly tapering run below its equator.
+- `M_SKINFINE`: the shader paints her face per pixel in the same frame (`claudiaFace`: freckles, brows, the lash
+  line, lips with a cupid's bow, a flush), so features stay crisp at any distance and fade to their average below a
+  pixel. The frame constants live in both `characters.cpp` and `scene.hlsl` and must match.
+- `M_HAIRFINE`: each hair vertex carries its strand direction in its spare bone indices (`setStrand`; the head's
+  vertices are rigid, so those weights are zero). The shader draws strands and clumps along the azimuth round her
+  crown and lights them with a Kajiya-Kay highlight, shifted per clump.
+- Her streak is Christmas red or green, chosen per visit (`claudiaStreak(seed)`, the mesh variant in
+  `World::compose`/`prepare`); the clip stays clay. Her sweater's microchip reads "AI".
+
 ## The Glacier fir (`world/glacier.cpp`)
 
 The elves' fir follows the spec's needle cone (`docs/spec/elves-sled-depot.md` §1.3), built from whorls of drooping
@@ -126,6 +141,13 @@ brings its own fir, scaled to the stage mark.
 `post.hlsl` does bloom, depth of field and the composite. Material ids are shared between `render/mesh.hpp` (`Mat`)
 and `scene.hlsl` and must be kept in sync. So must `kMaxLights` (48), in `render/frame.hpp` and the shader's light
 arrays.
+
+`tools/build.ps1` compiles every entry point with the SDK's `fxc` (`/O3`, in parallel, only when its source
+changed) and embeds the bytecode as an RCDATA resource named after the entry (`out/obj/shaders.rc`, included by
+`src/player.rc`). `Gpu::vs`/`Gpu::ps` use it, so the executables start in about 2 s; compiling `PS_Mesh` at run time
+took about 40 s on the laptop and made every start (and the session-6 "slow exit" in the first seconds, which was
+the window not yet existing) that slow. With `WP_SHADER_DIR`, or without the bytecode, the sources are compiled at
+run time as before. A new entry point must be added to the list in `build.ps1`, or it is compiled at run time.
 
 ## Material textures (`render/textures.*`, `textures/`)
 
@@ -160,10 +182,16 @@ Static water meshes carry per-vertex data in their (otherwise unused) bone bytes
   invisible). Through the shallows the bed shows, offset by refraction and dimmed by absorption over the light's
   path; the foam does not mirror. Rivers without a planar reflection mirror the gorge walls rather than the sky.
 - **Waterfall curtain** (kind 2: across, drop, aeration; `plungeFalls`). `fallsLayer` maps texture rows to flight
-  time from the brink (v² = v₀² + 2gs), so strands stretch as they accelerate: a glassy green tongue over the lip
-  breaks into white, clumped strands, the edges fray and the rock behind shows where the veil thins. Spray billows
-  out of the plunge pool (`World::compose`, `SetData::mist`).
-- Kind 0 is still water (lakes, the sea), shaded as before.
+  time from the brink (v² = v₀² + 2gs), so strands stretch as they accelerate: a bottle-green tongue over the lip,
+  streaked white from the brink, breaks into white, clumped strands; the edges fray and the rock behind shows where
+  the veil thins.
+- **Spray** (`SetData::spray`, `World::compose`): a cloud of particle kind 4 at the falls' foot (lumpy billows with
+  brighter crowns), billows rising and drifting down the gorge, and a low veil over the pool. Each puff is drawn a
+  little toward the lens so the big soft cards never cut into the rock or the pool behind them.
+- **Wet rock** (`setRockWet`): static `M_TUFF` vertices can carry a wetness in the same bytes (kind 0); the shader
+  holds no snow there and makes the rock darker and glossier. Plate 1's notch round the falls uses it.
+- Kind 0 is still water (lakes, the sea): the `water` layer at two scales drifting slowly with the wind over a slow
+  swell; far off its mips average out and the water lies glassy.
 
 The water data is interpolated with `centroid`: far water is seen almost edge-on, and a sample outside a thin
 triangle would extrapolate it. `PS_Mesh` also clears Inf/NaN and clamps the HDR output, so one hot pixel can never

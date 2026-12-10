@@ -122,11 +122,12 @@ static void relaxedPose(const Bind& j, Pose& p, float armDown = .95f) {
     }
 }
 
-static int portrait(const std::wstring& out, Style st, bool head) {
+static int portrait(const std::wstring& out, Style st, bool head, bool face = false) {
     Gpu gpu; gpu.create(false);
     Renderer r; r.init(gpu, 1280, 600, 4);
     FrameDesc f; baseScene(f, st);
-    f.lens = head ? Lens{300, 5000, 1.58f} : Lens{270, 1350, 1.05f};
+    f.lens = face ? Lens{300, 11000, 1.6f} : head ? Lens{300, 5000, 1.58f} : Lens{270, 1350, 1.05f};
+    if (face) f.lens.pos = {-.36f, 0, 0};   // the front view, close
     f.post.focusDist = 4.2f; f.post.focusRange = 1.2f; f.post.dofAmount = st == Style::Miniature ? 4.f : 0.f; f.post.tiltShift = .2f;
     f.shadowFocus = {0, 0, -4}; f.shadowRadius = 3;
     f.sunDir = normalize({-.5f, .55f, .7f}); f.snowfall = .15f;
@@ -134,16 +135,16 @@ static int portrait(const std::wstring& out, Style st, bool head) {
     MeshData ground; ground.grid(-20, -40, 20, 2, 40, 42, [](float x, float z) { return .03f * fbm2(x * .3f, z * .3f, 3); }, [](float, float, float, V3) { return Paint{rgb(0xf4f7fb), M_SNOW}; });
     static GpuMesh gGround; gGround.upload(gpu, ground); f.add(&gGround, {});
     double t0 = now();
-    auto body = buildClaudia(st, 0); auto skirt = buildClaudia(st, 1);
-    printf("Claudia: %zu vertices (%.2fs)\n", body.mesh.v.size(), now() - t0);
-    static GpuMesh gb, gs; gb.upload(gpu, body.mesh); gs.upload(gpu, skirt.mesh);
+    auto body = buildClaudia(st, 0), green = buildClaudia(st, 0, nullptr, 1); auto skirt = buildClaudia(st, 1);
+    printf("Claudia: %zu vertices (%.2fs for two)\n", body.mesh.v.size(), now() - t0);
+    static GpuMesh gb, gg, gs; gb.upload(gpu, body.mesh); gg.upload(gpu, green.mesh); gs.upload(gpu, skirt.mesh);
     const float yaws[] = {.0f, .65f, PI};
-    for (int k = 0; k < 3; k++) {
-        Pose p; relaxedPose(body.bind, p); float sp = head ? .36f : .75f; p.world = {-sp + k * sp, 0, -4.4f}; p.yaw = yaws[k];
+    for (int k = 0; k < 3; k++) {   // front (red streak), three-quarter (green streak, skirt), back
+        Pose p; relaxedPose(body.bind, p); float sp = head || face ? .36f : .75f; p.world = {-sp + k * sp, 0, -4.4f}; p.yaw = yaws[k];
         int off = int(f.bones.size()); M4 root = p.rootMatrix();
         for (int b = 0; b < kBones; b++) f.bones.push_back(root * p.bones[size_t(b)].matrix());
         Instance inst; inst.boneOffset = off; inst.variation = .3f + k * .1f;
-        f.add(&gb, inst);
+        f.add(k == 1 ? &gg : &gb, inst);
         if (k == 1) f.add(&gs, inst);
     }
     r.render(f, 0, 1);
@@ -159,6 +160,19 @@ static const CardRef kDeck[] = {
     {17, 11}, {20, 30}, {21, 31}, {22, 20}, {4, 29}, {1, 29}, {18, 21},
     {0, 1}, {0, 2}, {0, 3}, {0, 5}, {0, 6}, {0, 7}, {0, 8}, {0, 9}, {0, 10}, {0, 12}, {0, 14}, {0, 15}, {0, 16}, {0, 17}, {0, 18}, {0, 19}, {0, 20}, {0, 21}};
 
+// Dev close-ups: WP_ZOOM="Z,px,py" turns the lens toward picture pixel (px, py) of the card (1280x600) and
+// magnifies it Z times. The set (levels of detail included) is built for the card's own view, so this shows the
+// card's geometry, only larger. Studies only; the player never reads it.
+static void devZoom(Lens& l) {
+    char buf[64];
+    if (!GetEnvironmentVariableA("WP_ZOOM", buf, sizeof buf)) return;
+    float z = 1, px = 640, py = 300;
+    if (sscanf_s(buf, "%f,%f,%f", &z, &px, &py) != 3 || z <= 0) return;
+    V3 d = (Q::ry(l.yaw) * Q::rx(l.pitch)).rotate(normalize(V3{(px - 640) / l.focal, (l.horizon - py) / l.focal, -1}));
+    l.yaw = std::atan2(-d.x, -d.z); l.pitch = std::atan2(d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    l.horizon = 300; l.focal *= z;
+}
+
 struct Studio {
     Gpu gpu; std::unique_ptr<Renderer> r; std::unique_ptr<Library> lib; std::unique_ptr<World> world;
     Studio(int w = 1280, int h = 600, int msaa = 4) {
@@ -169,6 +183,7 @@ struct Studio {
         PostcardIn in; in.story = story; in.plate = plate; in.time = t; in.seed = seed; in.style = st; in.evening = evening; in.showKey = 7;
         in.bearStart = bearStart; in.yetiStart = yetiStart;
         FrameDesc f; world->compose(f, in);
+        devZoom(f.lens);
         r->render(f, 0, 1);
         std::vector<uint8_t> px; r->readback(0, px);
         writeImage(out, r->width(), r->height(), px, .9f);
@@ -712,7 +727,8 @@ int wmain(int argc, wchar_t** argv) {
         if (argc >= 4 && std::wstring(argv[1]) == L"bench") return bench(argc, argv);
         if (argc >= 2 && std::wstring(argv[1]) == L"shot") return shot(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"sheet") return sheet(argc, argv);
-        if (argc >= 3 && std::wstring(argv[1]) == L"portrait") return portrait(argv[2], argc >= 4 && std::wstring(argv[3]) == L"1" ? Style::Miniature : Style::Storybook, argc >= 5 && std::wstring(argv[4]) == L"head");
+        if (argc >= 3 && std::wstring(argv[1]) == L"portrait") return portrait(argv[2], argc >= 4 && std::wstring(argv[3]) == L"1" ? Style::Miniature : Style::Storybook,
+                                                                                 argc >= 5 && std::wstring(argv[4]) == L"head", argc >= 5 && std::wstring(argv[4]) == L"face");
         if (argc >= 2 && std::wstring(argv[1]) == L"inventory") return inventory();
         if (argc >= 3 && std::wstring(argv[1]) == L"lineup") return lineup(argv[2], argc >= 4 && std::wstring(argv[3]) == L"1" ? Style::Miniature : Style::Storybook);
         printf("usage: wp-tool lineup <out.png> [0|1]\n");

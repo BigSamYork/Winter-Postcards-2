@@ -10,6 +10,14 @@ flat card. They are marked `Winter Postcards 2 (3D)` in the code and listed in t
 Version: see [VERSION](VERSION). Changes: [CHANGELOG.md](CHANGELOG.md). Repository:
 <https://github.com/BigSamYork/Winter-Postcards-2>.
 
+## Download
+
+A ready-built player for Windows 10 and 11 (x64) is attached to each
+[release](https://github.com/BigSamYork/Winter-Postcards-2/releases/latest): download `WinterPostcards.exe` and run it.
+It is one self-contained file (shaders and textures embedded, no installer, no runtime to install) and needs a
+Direct3D 11 graphics card, falling back to software rendering without one. Run it with `/w` for a window; rename it
+to `.scr` to use it as a screen saver. Windows SmartScreen may warn the first time, because the file is not signed.
+
 ## Build
 
 Requirements: Windows 10 or 11, the Visual Studio C++ build tools (MSVC x64) and a Windows 10/11 SDK. There are no
@@ -30,9 +38,11 @@ Delete `out\obj` to force a full rebuild (about 2.5 minutes). It produces:
 | `out\WinterPostcards.exe` | The player (copy or rename it to `.scr` to use it as a screen saver) |
 | `out\wp-tool.exe` | Offline renders, benchmarks and the measured motion study |
 
-The shaders and textures are embedded at build time. To edit them without rebuilding, set
-`WP_SHADER_DIR=C:\path\to\WinterPostcards\shaders` (and `WP_TEXTURE_DIR=C:\path\to\WinterPostcards\textures`) and the
-player loads them from disk. `WP_NO_TEXTURES=1` renders the procedural-only materials, for comparisons.
+The shaders (compiled by `fxc` during the build) and the textures are embedded in the executables. To edit them
+without rebuilding, set `WP_SHADER_DIR=C:\path\to\WinterPostcards\shaders` (and
+`WP_TEXTURE_DIR=C:\path\to\WinterPostcards\textures`) and the player compiles and loads them from disk; compiling the
+mesh shader takes about 40 s, so that start is slow. `WP_NO_TEXTURES=1` renders the procedural-only materials, for
+comparisons.
 
 ## Running
 
@@ -89,10 +99,12 @@ The motion, timing and routes are identical in both, and only the rendering diff
 | `study <out.md> [spacing or obstacles]` | The measured motion study (about 3 minutes): ground contact, spacing, planted feet, the glacier decorations, skate blades on the ice, and actors' own meshes against the set's trees and solid pieces. A section name runs only that section, plus ground contact |
 | `bench <story> <plate> [style w h msaa frames start]` | Preparation time, per-pass GPU time, frame rate |
 | `actors <story> <plate> <seed> <time> [bears or yeti]` | Every actor the choreography places at that moment (people with hip, knee and sole heights) |
-| `lineup`, `portrait`, `inventory` | Character sheets and the mesh inventory |
+| `lineup`, `portrait <out> [style] [head or face]`, `inventory` | Character sheets (`portrait`: Claudia whole, her heads, or her face close up) and the mesh inventory |
 
 `tools\devshot.ps1 -Plates a,b -Story n -Style s` builds and renders one shot per plate for set work.
 `tools\texture-ab.ps1` renders 14 cards in both styles with and without textures (`studies\r1\s7\ab`).
+For close-ups, `WP_ZOOM=Z,px,py` makes `shot` and `shots` turn the lens toward pixel (px, py) of the 1280 × 600 card
+and magnify it Z times (the card's own geometry and levels of detail, only larger; the player ignores it).
 
 ### Textures
 

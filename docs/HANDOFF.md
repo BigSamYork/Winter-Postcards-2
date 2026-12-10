@@ -1,8 +1,42 @@
-# HANDOFF: Winter Postcards 2 (session 7 → next session)
+# HANDOFF: Winter Postcards 2 (session 8 → next session)
 
 Read this first, then `PLAN.md`. Everything listed as done below was compiled, run and inspected.
 `README.md` (build, keys, tools) and `docs/ARCHITECTURE.md` (how a frame is made) are now the stable overview.
 This file holds the working state.
+
+## 000000. Session 8 summary (the Lower Falls, start-up, a realistic Claudia, the first release)
+The user asked to carry on from session 7's list, then to make Claudia as realistic as possible from claudia.gallery,
+then for her streak to be Christmas red or green at random, and finally to merge the PR on GitHub, build the Windows
+.exe and publish it there. This machine is the laptop (Iris Xe), so the RTX 2080 re-bench is still open.
+- **Plate 1** (`sets.cpp` case 1, `world.cpp` spray): the step under the brink follows the notch (`stepAt`,
+  `floorX`), with buttresses either side of the curtain; wet notch rock (`setRockWet`, `M_TUFF` reads it); spray cloud
+  (`SetData::spray`, particle kind 4); a whiter curtain and rapids. Fixed: riverbed paint on the step face.
+  Evidence: `studies/r1/s8/falls` (`base*` before, `v5*` after, `brinkz10` the 10× brink).
+- **Textures:** `M_PLASTER` (avenue shopfronts), `roof` on `M_ROOF` tops (boards beneath), still water rippling with
+  the GIMP layer (`studies/r1/s8/tex`, `studies/r1/s8/lake`). Joshua trees and the elm already used `bark_furrow`.
+- **Start-up:** shaders are compiled by `fxc` in the build and embedded as bytecode (`tools/build.ps1`, `Gpu::vs/ps`).
+  The player's window appears in ~2–4 s instead of 44 s. Session 6's "slow exit" question is answered: it was this.
+  A new shader entry point must be added to the list in `build.ps1`.
+- **Claudia** (ARCHITECTURE "Characters"): realistic head in both styles (`realHead`, `kFaceO`/`kFaceK` mirrored in
+  `scene.hlsl`'s `claudiaFace`), `M_SKINFINE`, `M_HAIRFINE` (strand directions in spare bone bytes, Kajiya-Kay), the
+  `column` SDF primitive, streak red/green per visit (`claudiaStreak`, mesh variant), "AI" on the sweater chip.
+  Body unchanged (the user: keep the Storybook look for both styles). Her mesh builds in ~2.3 s.
+  - References: `C:\Users\lakdu\.copilot\session-state\29f05886-f371-40db-86c8-b2e94befbbb3\files\claudia_ref`
+    (23 images, `index.md`, `NOTES.md` with the canon). Local reference only: never commit. The canon says one clay
+    streak; the red/green streak is the user's seasonal choice, and the clip stays clay.
+  - Evidence: `studies/r1/s8/claudia` (`before_*`, `v6_*` final, `cards/` on plates 11 and 31).
+- **`wp-tool`:** `WP_ZOOM=Z,px,py` close-ups for `shot`/`shots`; `portrait <out> [style] face`.
+- **Checks:** clean rebuild 0 warnings; motion study identical to `studies/r1/motion-study.md` (build times aside);
+  both sheets `studies/r1/sheet8-s0|s1`, inspected; the player starts, runs and closes. Laptop bench (1920×900,
+  4× MSAA, Storybook): plate 1 45 ms (textures +2–3 ms), Deer/plate 4 24.5 ms (textures ±0).
+
+### Next session: start here
+1. **Re-bench on the desktop** (RTX 2080): `wp-tool bench 2 4 0 1920 900 4 120`, `0 1` and `15 13`, each with and
+   without `WP_NO_TEXTURES=1`.
+2. **Claudia, further:** her hands (still the Storybook mitten-hands), the fly-away hairs and the streak's strands at
+   close range; a seated/turned check on the sled hill and Superior cards.
+3. **Still open:** the Lantern-walk staging (§0000, Phase G), depot decorations (Village 36–38), snow tracks, other
+   faces and hands, plate 12's elm crown, 11/25's mountain lower slopes.
 
 ## 00000. Session 7 summary (graphics: textures, water, the Yellowstone river)
 The user asked for this session to improve all the graphics, using GIMP liberally and public-domain textures; then
@@ -618,8 +652,10 @@ Other notes:
 - Windows macros: never name variables `near`/`far`.
 - Claudia canon:
   - A glossy black bob with heavy bangs, falling straight from the ears.
-  - One clay-orange #D97757 streak on her right (−x); a clay star clip on her left (+x).
-  - An AI ugly-Christmas sweater.
+  - One streak on her right (−x): clay-orange #D97757 in the canon; Christmas red or green per visit here (session 8,
+    the user's choice). A clay star clip on her left (+x).
+  - An AI ugly-Christmas sweater, its chip marked "AI" (session 8, the user's choice).
+  - Realistic face and hair in both styles since session 8 (references in the session folder, never committed).
 - Second style: "Stop-Motion Miniature" (Laika / Rankin-Bass). Animated on twos, tilt-shift, felt, clay, cotton. The whale is
   a painted clay puppet with cotton-wool and glass-bead spray in this style.
 

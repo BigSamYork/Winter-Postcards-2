@@ -28,7 +28,7 @@ MeshData human(ActorGroup g, unsigned model, Body body, const Outfit& o, Style s
 }
 
 // ------------------------------------------------------------------ cast (town) people
-MeshData castPerson(unsigned id, Style s) {
+MeshData castPerson(unsigned id, Style s, unsigned variant) {
     const ActorGroup G = ActorGroup::Cast;
     switch (id) {
     case 0: {  // girl: red Christmas jumper, red bobble beanie, grey trousers
@@ -62,7 +62,7 @@ MeshData castPerson(unsigned id, Style s) {
         o.scarf2 = rgb(0xe8dcc6); o.trousers = rgb(0x3a3630); o.mittens = rgb(0x6b4a30); o.hair = rgb(0x4a3020); o.seed = 6;
         return human(G, id, Body::AdultM, o, s);
     }
-    case 7: { Bind j = bindFor(G, 7); return buildClaudia(s, 0, &j).mesh; }
+    case 7: { Bind j = bindFor(G, 7); return buildClaudia(s, 0, &j, variant).mesh; }   // variant: her streak (claudiaStreak)
     case 8: {  // short child (peek)
         Outfit o = kid(rgb(0x6a3d8f), rgb(0xe06a9a), rgb(0x2e2e3a), Hat::Bobble, 18); o.scarf = rgb(0xf3efe6); o.scarf2 = rgb(0xe06a9a);
         o.hair = rgb(0xc49a5a); return human(G, id, Body::ChildB, o, s);
@@ -461,7 +461,7 @@ MeshData buildActorMesh(ActorGroup g, unsigned model, Style s, unsigned variant,
     switch (g) {
     case ActorGroup::Cast: {
         bool person = model <= 8 || (model >= 22 && model <= 24);
-        return person ? castPerson(model, s) : castProp(model, s, bodyModel);
+        return person ? castPerson(model, s, variant) : castProp(model, s, bodyModel);
     }
     case ActorGroup::Village: {
         bool person = (model >= 26 && model <= 29) || model == 34 || model == 35;

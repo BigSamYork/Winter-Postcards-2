@@ -21,6 +21,10 @@ SdfPrim& SdfModel::torus(V3 c, float R, float r, int bone, Paint p, float blend,
     SdfPrim s; s.kind = SdfPrim::Torus; s.a = c; s.radii = {R, r, 0}; s.rot = rot; s.bone = bone; s.paint = p; s.blend = blend;
     prims.push_back(s); return prims.back();
 }
+SdfPrim& SdfModel::column(V3 c, V3 r, float length, float taper, int bone, Paint p, float blend, Q rot) {
+    SdfPrim s; s.kind = SdfPrim::Column; s.a = c; s.radii = r; s.ra = length; s.rb = taper; s.rot = rot; s.bone = bone; s.paint = p; s.blend = blend;
+    prims.push_back(s); return prims.back();
+}
 
 namespace {
 float noise3(V3 p) {
@@ -69,6 +73,14 @@ float primDist(const SdfPrim& s, V3 p, float& t) {
         V3 q = s.rot.conj().rotate(p - s.a); float a = std::sqrt(q.x * q.x + q.z * q.z) - s.radii.x;
         d = std::sqrt(a * a + q.y * q.y) - s.radii.y; break;
     }
+    case SdfPrim::Column: {   // ellipsoid distance with the lower half's straight run removed (approximate under taper)
+        V3 q = s.rot.conj().rotate(p - s.a); V3 r = s.radii;
+        float ext = clamp(-q.y, 0.f, s.ra), sc = 1 - s.rb * (s.ra > 0 ? (ext / s.ra) * (ext / s.ra) : 0.f);
+        q.y += ext; q.x /= sc; q.z /= sc;
+        float k0 = length({q.x / r.x, q.y / r.y, q.z / r.z}), k1 = length({q.x / (r.x * r.x), q.y / (r.y * r.y), q.z / (r.z * r.z)});
+        d = (k1 > 1e-9f ? k0 * (k0 - 1) / k1 : -std::min(r.x, std::min(r.y, r.z))) * sc;
+        break;
+    }
     default: {
         d = 1e3f;
     }
@@ -85,7 +97,12 @@ void primBounds(const SdfPrim& s, V3& lo, V3& hi) {
         hi = {std::max(s.a.x, s.b.x) + r, std::max(s.a.y, s.b.y) + r, std::max(s.a.z, s.b.z) + r};
         return;
     }
-    float r = s.kind == SdfPrim::Torus ? s.radii.x + s.radii.y : length(s.radii) + s.ra;
+    if (s.kind == SdfPrim::Column && s.rot.x == 0 && s.rot.y == 0 && s.rot.z == 0) {   // upright: tight bounds
+        V3 r = s.radii + V3{m, m, m};
+        lo = s.a - V3{r.x, r.y + s.ra, r.z}; hi = s.a + r;
+        return;
+    }
+    float r = s.kind == SdfPrim::Torus ? s.radii.x + s.radii.y : length(s.radii) + s.ra;   // column: ra is its straight run
     r += m; lo = s.a - V3{r, r, r}; hi = s.a + V3{r, r, r};
 }
 
@@ -232,6 +249,29 @@ void appendRigid(MeshData& dst, const MeshData& part, int bone) {
     uint32_t base = uint32_t(dst.v.size());
     for (auto v : part.v) { v.b[0] = uint8_t(bone); v.b[1] = v.b[2] = v.b[3] = 0; v.w[0] = 255; v.w[1] = v.w[2] = v.w[3] = 0; dst.v.push_back(v); }
     for (auto i : part.i) dst.i.push_back(base + i);
+}
+
+float sdfEval(const SdfModel& m, V3 p) {
+    float d = 1e3f, t;
+    for (auto& s : m.prims) {
+        if (s.paintOnly) continue;
+        float e = primDist(s, p, t);
+        d = s.subtract ? smax(d, -e, s.blend) : smin(d, e, s.blend);
+    }
+    return d;
+}
+
+V3 sdfProject(const SdfModel& m, V3 p, float offset, V3* nOut) {
+    V3 n{0, 0, 1};
+    for (int it = 0; it < 8; it++) {
+        const float e = .0004f;
+        V3 g{sdfEval(m, p + V3{e, 0, 0}) - sdfEval(m, p - V3{e, 0, 0}), sdfEval(m, p + V3{0, e, 0}) - sdfEval(m, p - V3{0, e, 0}),
+             sdfEval(m, p + V3{0, 0, e}) - sdfEval(m, p - V3{0, 0, e})};
+        if (length(g) < 1e-9f) break;
+        n = normalize(g); p -= n * sdfEval(m, p);
+    }
+    if (nOut) *nOut = n;
+    return p + n * offset;
 }
 
 } // namespace wp

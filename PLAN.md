@@ -136,10 +136,15 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 - [x] A/B of textured against procedural, both styles; keep whichever looks better (`studies/r1/s7/ab`)
 - [x] Flowing river water and an animated waterfall (plates 1, 6–9, 15)
 - [x] Plate 1's river and shoreline rebuilt from photographs of the Lower Falls
-- [ ] Performance re-checked on the desktop with textures (the laptop's numbers were too noisy in session 7)
-- [ ] The Lower Falls' notch, spray cloud and far rapids (HANDOFF §00000, next step 2)
+- [ ] Performance re-checked on the desktop with textures (the laptop's numbers were too noisy in session 7;
+      session 8 on the laptop: plate 1 45 ms, textures +2–3 ms)
+- [x] The Lower Falls' notch, spray cloud and far rapids (session 8, `studies/r1/s8/falls`)
+- [x] Unused textures (`roof`, `plaster`) in use; lakes and the sea textured (session 8)
+- [x] Start-up: shaders precompiled at build time (44 s → 2–4 s, session 8)
+- [x] Claudia: realistic face and hair in both styles, red/green streak per visit, "AI" sweater (session 8)
+- [x] First release on GitHub: the Windows player .exe (session 8)
 - [ ] Remaining weak spots: plate 12's elm, 11/25's mountain slopes, depot decorations (Village 36–38), snow
-      tracks, faces and hands
+      tracks, faces and hands (Claudia's hands too)
 
 ## 5. Work log
 - **Session 1:**
@@ -206,3 +211,11 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
   - Six water sheets fixed (their paint read y as z: plate 30's pond was snow).
   - Evidence: `studies/r1/s7`, `studies/r1/sheet7-s0|s1`.
   - **See `docs/HANDOFF.md` §00000 for the exact state and next steps.**
+- **Session 8:**
+  - The Lower Falls in their notch with a spray cloud and whiter rapids; plaster and roof textures in use; lakes and
+    the sea textured; shaders precompiled (start-up 44 s → 2–4 s).
+  - Claudia's face and hair realistic in both styles (from claudia.gallery's face sheets), her streak Christmas red
+    or green per visit, "AI" on her sweater.
+  - Merged through a pull request on GitHub and published the Windows .exe as a release.
+  - Evidence: `studies/r1/s8`, `studies/r1/sheet8-s0|s1`.
+  - **See `docs/HANDOFF.md` §000000 for the exact state and next steps.**

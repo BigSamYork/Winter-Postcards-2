@@ -27,7 +27,10 @@ enum Mat : uint8_t {
     M_SAND = 37,        // sand and desert soil (textured)
     M_PAVING = 38,      // asphalt, sidewalks and paved squares (textured)
     M_CLIFF = 39,       // large rock faces: terrain slopes, sea cliffs (textured, layered ledges)
-    M_RIVERBED = 40     // stones under shallow running water: rippled (procedural), a hint of gravel
+    M_RIVERBED = 40,    // stones under shallow running water: rippled (procedural), a hint of gravel
+    M_PLASTER = 41,     // rendered and painted masonry walls: stucco facades (textured)
+    M_HAIRFINE = 42,    // realistic hair (Claudia): strands and an anisotropic highlight along setStrand's direction
+    M_SKINFINE = 43     // realistic skin (Claudia's face): subsurface, pores; the same in both styles
 };
 
 struct Vertex {
@@ -48,6 +51,11 @@ struct Paint { V3 color{1, 1, 1}; uint8_t mat = M_INSTANCE; }; // color in linea
 // Kind 0 (every other vertex) is still water. Keep in sync with shaders/scene.hlsl (waterData).
 void setWaterFlow(Vertex& v, V2 velocity, float foam, float depth);
 void setFallsCurtain(Vertex& v, float across, float drop, float aeration, float height);
+// Spray-soaked canyon rock (M_TUFF in static sets, kind 0): w[1] = wetness 0..1 (no snow, dark and glossy).
+void setRockWet(Vertex& v, float wet);
+// Hair strand direction (unit, bind space) for M_HAIRFINE on a vertex rigid to one bone (w[1..3] = 0): kept in the
+// unused bone indices b[1..3]; the vertex shader passes them on for skinned instances.
+void setStrand(Vertex& v, V3 dir);
 
 struct MeshData {
     std::vector<Vertex> v;

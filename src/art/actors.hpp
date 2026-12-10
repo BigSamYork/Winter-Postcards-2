@@ -6,7 +6,7 @@
 
 namespace wp {
 
-// variant: per-instance look (e.g. the two cubs' sweaters).
+// variant: per-instance look (e.g. the two cubs' sweaters, Claudia's red or green streak).
 // bodyModel: for overlay actors (Superior scarves) the body they are worn on.
 MeshData buildActorMesh(ActorGroup g, unsigned model, Style style, unsigned variant = 0, unsigned bodyModel = 0);
 

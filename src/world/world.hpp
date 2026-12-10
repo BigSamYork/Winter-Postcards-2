@@ -43,6 +43,9 @@ struct SolidField {
     }
 };
 extern bool gSetStudy;
+// The spray cloud at the foot of a falls: where the curtain lands (centre of the plunge), the curtain's width
+// there, the falls' height, and the way the gorge carries the spray (horizontal, downstream).
+struct SetSpray { V3 foot; float width = 10, height = 20; V3 drift{0, 0, 1}; };
 struct SetData {
     const GpuMesh* stat = nullptr;          // merged static geometry
     const GpuMesh* water = nullptr;         // animated water/ice surface (optional)
@@ -50,15 +53,14 @@ struct SetData {
     std::vector<LightOut> lights;
     std::vector<V3> chimneys;               // smoke sources
     std::vector<SetFire> fires;             // permanent campfires (canyon)
-    std::vector<V3> mist;                   // waterfall mist sources
+    std::vector<SetSpray> spray;            // waterfall spray clouds
     SetEnv env;
     V3 actionCenter{0, 0, -12};
-    // Overrides for sets nobody walks on (scenery-only plates): a raised, pitched camera, wide shadow
-    // cascades and large mist (a distant falls). Cards with ground choreography keep the upstream lens.
+    // Overrides for sets nobody walks on (scenery-only plates): a raised, pitched camera and wide shadow
+    // cascades. Cards with ground choreography keep the upstream lens.
     float camPitch = 0; V3 camPos{0, 0, 0};
     float quietShadowRadius = 7;                       // near cascade radius when the card has no actors
     V3 shadowFarFocus{0, 0, -55}; float shadowFarRadius = 85;
-    float mistScale = 1;
     // Ground contact (study): the worst |height| under this card's walkers before and after flattening (-1: not measured).
     float treadRawMax = -1, treadFlatMax = -1; int treadCells = 0;
     std::vector<SetObstacle> obstacles;     // for the motion study

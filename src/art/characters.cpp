@@ -14,6 +14,7 @@ StyleK styleK(Style s) {
 V3 tone(V3 c, float k) { return {c.x * k, c.y * k, c.z * k}; }
 Paint P(V3 c, uint8_t m) { return {c, m}; }
 V3 midp(V3 a, V3 b, float t = .5f) { return mix(a, b, t); }
+float sq(float x) { return x * x; }
 
 // Rigid eye pair on the head bone. Storybook: white, iris, pupil. Miniature: glossy beads.
 void addEyes(MeshData& out, V3 hc, V3 hr, V3 eyeColor, float size, bool story, float spread = .36f, float up = .08f) {
@@ -97,37 +98,49 @@ std::function<Paint(V3, V3, const Paint&)> aiSweaterPainter(const Bind& j, float
         float neckR = std::sqrt(p.x * p.x + (p.z - j[CHEST].z) * (p.z - j[CHEST].z));
         if (!sleeve && p.y > shoulderY - .03f * hs && neckR < .11f * hs) { put((int(p.y * 160 / hs) & 1) ? kCream : rgb(0xe8d8b8)); return out; }
         float u, v;
-        // Chest microchip with pins and circuit traces.
-        V3 chip{0, mix(j[CHEST].y, shoulderY, .48f), j[CHEST].z + .1f * hs};
+        // Chest microchip with pins and circuit traces, marked "AI" in big gold letters (readable on the cards).
+        V3 chip{0, mix(j[CHEST].y, shoulderY, .46f), j[CHEST].z + .1f * hs};
         if (stamp(chip, {0, 0, 1}, u, v)) {
-            float h = .052f * hs, au = std::fabs(u), av = std::fabs(v);
+            float h = .072f * hs, au = std::fabs(u), av = std::fabs(v);
             float box = std::max(au, av);
-            if (box < h * .42f) { put(kGold); return out; }
-            if (box < h * .86f) { put(kInk); if (std::fabs(au - av) < h * .07f && box > h * .5f) put(kTeal); return out; }
+            if (box < h * .86f) {
+                // Letters: cap height 1.2h, strokes .2h; u runs to the viewer's right.
+                auto seg = [&](float ax_, float ay, float bx, float by) {
+                    float px = u - ax_, py = v - ay, dx = bx - ax_, dy = by - ay;
+                    float t = clamp((px * dx + py * dy) / (dx * dx + dy * dy), 0, 1);
+                    return std::sqrt(sq(px - dx * t) + sq(py - dy * t));
+                };
+                const float top = .6f * h, bot = -.6f * h, sw = .1f * h, uA = -.3f * h, uI = .42f * h;
+                float dA = std::min(std::min(seg(uA, top, uA - .34f * h, bot), seg(uA, top, uA + .34f * h, bot)), seg(uA - .17f * h, -.12f * h, uA + .17f * h, -.12f * h));
+                float dI = std::min(std::min(seg(uI, top, uI, bot), seg(uI - .17f * h, top, uI + .17f * h, top)), seg(uI - .17f * h, bot, uI + .17f * h, bot));
+                if (std::min(dA, dI) < sw) { put(kGold); return out; }
+                put(kInk); if (std::fabs(au - av) < h * .05f && box > h * .74f) put(kTeal);
+                return out;
+            }
             if (box < h) { put(kCream); return out; }
             // Pins: four per side.
             float along = au > av ? av : au, across = std::max(au, av);
-            if (across < h * 1.32f && std::fabs(fract(along / (h * .5f) + .5f) - .5f) < .17f && along < h * .9f) { put(kGold); return out; }
+            if (across < h * 1.28f && std::fabs(fract(along / (h * .5f) + .5f) - .5f) < .17f && along < h * .9f) { put(kGold); return out; }
             // Traces: horizontal from the chip, then 45 degrees, ending in nodes.
             for (int k = -1; k <= 1; k++) {
-                float y0 = k * h * .55f, x0 = h * 1.3f, x1 = h * (2.4f + .5f * std::fabs(float(k))), x2 = x1 + h * .9f;
-                float y2 = y0 + (k == 0 ? 0.f : k * h * .9f);
+                float y0 = k * h * .55f, x0 = h * 1.28f, x1 = h * (1.75f + .3f * std::fabs(float(k))), x2 = x1 + h * .55f;
+                float y2 = y0 + (k == 0 ? 0.f : k * h * .55f);
                 auto seg = [&](float ax_, float ay, float bx, float by) {
                     float px = au - ax_, py = v - ay, dx = bx - ax_, dy = by - ay;
                     float t = clamp((px * dx + py * dy) / (dx * dx + dy * dy), 0, 1);
                     float ex = px - dx * t, ey = py - dy * t; return std::sqrt(ex * ex + ey * ey);
                 };
                 float d = std::min(seg(x0, y0, x1, y0), seg(x1, y0, x2, y2));
-                if (d < h * .1f) { put(kTeal); return out; }
+                if (d < h * .08f) { put(kTeal); return out; }
                 float nd = std::sqrt((au - x2) * (au - x2) + (v - y2) * (v - y2));
-                if (nd < h * .24f) { put(nd < h * .13f ? kGold : kCream); return out; }
+                if (nd < h * .18f) { put(nd < h * .1f ? kGold : kCream); return out; }
             }
         }
         // Gold starbursts (Claude-style sparkles) on shoulders, sleeves, sides and back.
         struct Burst { V3 c; V3 f; float r; int rays; };
         const Burst bursts[] = {
-            {{shoulderX * .62f, shoulderY - .07f * hs, j[CHEST].z + .09f * hs}, normalize({.3f, .2f, 1}), .042f * hs, 10},
-            {{-shoulderX * .62f, shoulderY - .07f * hs, j[CHEST].z + .09f * hs}, normalize({-.3f, .2f, 1}), .042f * hs, 10},
+            {{shoulderX * .82f, shoulderY - .05f * hs, j[CHEST].z + .07f * hs}, normalize({.5f, .2f, 1}), .036f * hs, 10},
+            {{-shoulderX * .82f, shoulderY - .05f * hs, j[CHEST].z + .07f * hs}, normalize({-.5f, .2f, 1}), .036f * hs, 10},
             {{shoulderX * .55f, pelvisY + .1f * hs, j[PELVIS].z + .12f * hs}, normalize({.25f, 0, 1}), .036f * hs, 8},
             {{-shoulderX * .55f, pelvisY + .1f * hs, j[PELVIS].z + .12f * hs}, normalize({-.25f, 0, 1}), .036f * hs, 8},
             {{0, mix(j[CHEST].y, shoulderY, .4f), j[CHEST].z - .11f * hs}, {0, 0, -1}, .07f * hs, 12},
@@ -146,6 +159,235 @@ std::function<Paint(V3, V3, const Paint&)> aiSweaterPainter(const Bind& j, float
         if (fract(p.y * 34 / hs + .5f * std::floor(p.x * 34 / hs)) < .09f && fract(p.x * 34 / hs) < .09f) put(rgb(0x8e3b6e));
         return out;
     };
+}
+
+// --------------------------------------------------------------------------
+// Claudia's head (Outfit::realHead), sculpted to the claudia.gallery face sheets: a grown woman's angular face (high,
+// flat cheekbones, a slim defined jaw, a small pointed chin, a straight narrow nose, a small defined mouth with a
+// cupid's bow), real eyes (blue-grey irises with radial fibres, lids, lashes), dense freckles, and a glossy black
+// blunt bob with heavy bangs to the brows, the one streak through the bangs on her right (Christmas red or green) and
+// the eight-pointed clay star clip on her left; the thin headset mic along her left cheek. Modelled in centimetres of
+// a real head (eye level at kFaceO, +x her left, +z forward), kFaceK metres each, the same in both styles. Skin and
+// hair are separate surfaces at about 3 and 4 mm, finer than the body; everything is rigid on the head bone. The
+// shader paints the face (freckles, brows, lash line, lips) per pixel in the same frame.
+
+// An eyeball looking down +z: sclera, a blue-grey iris with radial fibres and a lighter collarette, a dark limbal
+// ring and the pupil, under a slightly bulging cornea.
+MeshData eyeball(V3 c, float r, V3 iris) {
+    MeshData m; const int nt = 30, np = 48;
+    const V3 sclera = rgb(0xece6de), corner = rgb(0xe0c4bc), pupil = rgb(0x07080a);
+    for (int i = 0; i <= nt; i++) {
+        float th = PI * std::pow(i / float(nt), 1.6f);
+        float bulge = th < .66f ? .065f * sq(std::cos(th / .66f * PI * .5f)) : 0.f;
+        for (int j = 0; j <= np; j++) {
+            float ph = TAU * float(j % np) / np;
+            V3 d{std::sin(th) * std::cos(ph), std::sin(th) * std::sin(ph), std::cos(th)};
+            V3 col;
+            if (th < .17f) col = pupil;
+            else if (th < .53f) {
+                float t = (th - .17f) / .36f;
+                float fib = .72f + .2f * std::sin(23 * ph + 2.1f * std::sin(7 * ph)) + .14f * std::sin(41 * ph + 1.3f * std::sin(11 * ph) + t * 2);
+                col = iris * fib * (1 + .35f * std::exp(-sq((t - .22f) / .09f))) * mix(1.f, .4f, smoothstep(.7f, 1.f, t));
+                col = mix(col, pupil, smoothstep(.12f, 0.f, t) * .7f);
+            } else if (th < .6f) col = mix(iris * .3f, sclera, smoothstep(.53f, .6f, th));
+            else col = mix(sclera, corner, .45f * sq(std::cos(ph)) * smoothstep(.9f, 1.5f, th));
+            m.add(c + d * (r * (1 + bulge)), d, P(col, M_EYE));
+        }
+    }
+    for (int i = 0; i < nt; i++) for (int j = 0; j < np; j++) {
+        uint32_t a = uint32_t(i * (np + 1) + j), b = a + np + 1; m.quad(a, b, b + 1, a + 1);
+    }
+    return m;
+}
+
+// A flat star with eight rounded points (her clip), lying on the surface at c with normal n, one point toward up.
+MeshData starClip(V3 c, V3 n, V3 up, float rOut, float rIn, float thick, Paint p) {
+    MeshData m; V3 u = normalize(up - n * dot(up, n)), v = cross(n, u);
+    const int N = 96;
+    auto rad = [&](float a) { return rIn + (rOut - rIn) * std::pow(.5f + .5f * std::cos(8 * a), 1.8f); };
+    for (int side = 0; side < 2; side++) {
+        V3 off = n * (side ? thick : 0.f), nn = side ? n : n * -1.f;
+        uint32_t ctr = m.add(c + off, nn, p), base = uint32_t(m.v.size());
+        for (int k = 0; k < N; k++) { float a = TAU * k / N; m.add(c + off + (u * std::cos(a) + v * std::sin(a)) * rad(a), nn, p); }
+        for (int k = 0; k < N; k++) m.tri(ctr, base + uint32_t(k), base + uint32_t((k + 1) % N));
+    }
+    uint32_t base = uint32_t(m.v.size());
+    for (int k = 0; k < N; k++) {
+        float a = TAU * k / N; V3 rd = u * std::cos(a) + v * std::sin(a);
+        m.add(c + rd * rad(a), rd, p); m.add(c + n * thick + rd * rad(a), rd, p);
+    }
+    for (int k = 0; k < N; k++) { uint32_t a = base + uint32_t(2 * k), b = base + uint32_t(2 * ((k + 1) % N)); m.quad(a, b, b + 1, a + 1); }
+    return m;
+}
+
+V3 catmull(V3 a, V3 b, V3 c, V3 d, float t) {
+    float t2 = t * t, t3 = t2 * t;
+    return (b * 2 + (c - a) * t + (a * 2 - b * 5 + c * 4 - d) * t2 + (b * 3 - a - c * 3 + d) * t3) * .5f;
+}
+
+// Claudia's face frame: her eye level in bind space and metres per centimetre of a real head, the Storybook head
+// size (computed as buildHuman does for the Woman bind) in both styles. shaders/scene.hlsl paints her face (M_SKINFINE)
+// in the same frame, and the eye openings are the same ellipse (half width, half height): keep the three in sync.
+const V3 kFaceO{0, 1.6492f, .0622f};
+const float kFaceK = .012796f;
+const V2 kEyeOpen{1.48f, .58f};
+
+MeshData realHead(const Outfit& o) {
+    const V3 hc = kFaceO; const float k = kFaceK;
+    auto at = [&](float x, float y, float z) { return hc + V3{x, y, z} * k; };
+    auto rd = [&](float x, float y, float z) { return V3{x, y, z} * k; };
+    auto cut = [](SdfPrim& p) { p.subtract = true; };
+    MeshData out;
+
+    // ---------------------------------------------------------------- skin
+    SdfModel sk; sk.cell = .24f * k;
+    const Paint skin = P(o.skin, M_SKINFINE);
+    auto E = [&](float x, float y, float z, float rx, float ry, float rz, float b, Q rot = {}) -> SdfPrim& {
+        return sk.ellipsoid(at(x, y, z), rd(rx, ry, rz), HEAD, skin, b * k, rot);
+    };
+    auto C = [&](V3 a, V3 b, float ra, float rb, float bl) -> SdfPrim& {
+        return sk.capsule(at(a.x, a.y, a.z), at(b.x, b.y, b.z), ra * k, rb * k, HEAD, skin, bl * k);
+    };
+    E(0, 2.f, -.6f, 7.f, 9.8f, 9.3f, 0);                 // cranium
+    E(0, 4.2f, 3.2f, 5.8f, 5.4f, 5.9f, 1.2f);            // forehead
+    E(0, 2.15f, 7.4f, 5.f, 1.25f, 1.75f, .8f);           // a soft brow ridge
+    E(0, -4.2f, 5.6f, 3.9f, 3.4f, 3.4f, 2.f);            // mid-face
+    E(0, -6.8f, 7.6f, 2.6f, 1.8f, 1.6f, 1.6f);           // round the mouth
+    E(0, -9.f, 7.4f, 2.1f, 1.4f, 1.45f, 1.f);            // chin
+    E(0, -9.7f, 7.1f, 1.4f, .7f, 1.15f, .8f);            // its small point
+    E(0, -8.3f, 3.5f, 3.2f, 1.5f, 3.2f, 1.f);            // under the chin
+    C({0, -8.f, -1.6f}, {0, -12.5f, -2.f}, 3.8f, 3.8f, 2.f);   // neck, inside the body's own below the jaw
+    for (int s = -1; s <= 1; s += 2) {
+        float x = float(s);
+        E(x * 4.6f, -1.4f, 5.3f, 2.1f, 1.35f, 2.f, .9f);                             // high, flat cheekbones
+        C({x * 4.9f, -1.2f, 4.6f}, {x * 6.3f, -.9f, .5f}, 1.1f, .9f, .9f);             // zygomatic arch
+        E(x * 3.3f, -4.4f, 5.6f, 2.1f, 2.3f, 2.1f, 2.2f);                            // smooth cheeks under the bones
+        C({x * 4.7f, -1.6f, -.3f}, {x * 4.2f, -6.4f, 1.3f}, 1.2f, 1.15f, 1.f);          // ramus
+        C({x * 4.2f, -6.4f, 1.3f}, {x * 1.5f, -9.f, 6.6f}, 1.15f, .95f, 1.f);           // a slim, defined jaw narrowing to the chin
+    }
+    // Nose: a narrow straight bridge, a small, slightly upturned rounded tip, small nostrils.
+    C({0, 1.2f, 8.55f}, {0, -3.f, 10.55f}, .45f, .62f, .45f);
+    E(0, -3.45f, 10.6f, .8f, .72f, .8f, .35f);
+    C({0, -3.95f, 10.f}, {0, -4.65f, 9.35f}, .3f, .28f, .3f);
+    for (int s = -1; s <= 1; s += 2) {
+        float x = float(s);
+        E(x * .95f, -3.95f, 9.25f, .5f, .45f, .56f, .8f);                             // alae
+        C({x * .6f, -.5f, 8.4f}, {x * .95f, -3.3f, 9.2f}, .32f, .32f, 1.f);            // sides of the nose
+    }
+    // A small defined mouth, closed, the lower lip fuller.
+    E(0, -6.45f, 8.95f, 2.25f, .68f, .72f, .35f);
+    E(0, -7.62f, 8.72f, 1.9f, .74f, .86f, .35f);
+    for (int s = -1; s <= 1; s += 2) {
+        float x = float(s);
+        cut(E(x * 3.1f, .35f, 8.3f, 2.f, 1.45f, 1.5f, .7f));                           // orbits
+        cut(E(x * .52f, -4.4f, 9.55f, .26f, .15f, .4f, .12f));                         // nostrils
+        cut(E(x * 2.35f, -7.05f, 8.55f, .25f, .18f, .3f, .12f));                       // mouth corners
+    }
+    cut(E(0, -5.6f, 9.75f, .32f, .55f, .3f, .4f));                                     // the philtrum's groove
+    cut(E(0, -7.02f, 9.7f, 2.4f, .055f, 1.5f, .07f));                                  // between the lips
+    cut(E(0, -8.3f, 9.05f, 1.5f, .35f, .5f, .5f));                                     // under the lower lip
+    // Lids over the eyeballs (rigid, below), slightly hooded, with the almond opening cut through them (kEyeOpen; the
+    // shader paints the lash line round the same ellipse).
+    const float eyeR = 1.2f;
+    for (int s = -1; s <= 1; s += 2) {
+        float x = float(s);
+        E(x * 3.1f, .15f, 6.6f, eyeR + .18f, eyeR + .16f, eyeR + .16f, .3f);
+        C({x * 2.f, 1.05f, 7.75f}, {x * 4.3f, .95f, 7.15f}, .3f, .3f, .4f);
+    }
+    for (int s = -1; s <= 1; s += 2) cut(E(float(s) * 3.1f, .1f, 8.25f, kEyeOpen.x, kEyeOpen.y, 1.25f, .06f, Q::rz(float(s) * .07f)));
+    // Her freckles, brows, lash line, lips and flush are painted per pixel by the shader (M_SKINFINE) in this frame.
+    MeshData skinMesh = polygonize(sk);
+    appendRigid(out, skinMesh, HEAD);
+    for (int s = -1; s <= 1; s += 2) appendRigid(out, eyeball(at(float(s) * 3.1f, .15f, 6.6f), eyeR * k, o.eyes), HEAD);
+
+    // Lashes: tapered dark strips from the upper lid margin, reaching forward and curling up, dense and longer toward
+    // the outer corner; short sparse ones below.
+    MeshData lash; std::vector<V3> lashDir;
+    const Paint lashP = P(rgb(0x0d0b0c), M_HAIRFINE);
+    for (int s = -1; s <= 1; s += 2) for (int lower = 0; lower < 2; lower++) {
+        const int n = lower ? 14 : 44;
+        Rng lr(o.seed * 5u + uint32_t(s + 2) * 17u + uint32_t(lower));
+        const float ca = std::cos(s * .07f), sa = std::sin(s * .07f);
+        for (int i = 0; i < n; i++) {
+            float t = -.92f + 1.84f * (float(i) + lr.range(.2f, .8f)) / float(n), outer = t * float(s);
+            float rx = kEyeOpen.x * t, ry = (lower ? -kEyeOpen.y : kEyeOpen.y) * std::sqrt(std::max(0.f, 1 - t * t));
+            // From just in front of the eyeball inside the opening, the nearest skin is the lid margin.
+            V3 M = sdfProject(sk, at(float(s) * 3.1f + rx * ca - ry * sa, .1f + rx * sa + ry * ca, 7.95f), .02f * k);
+            V3 dir = lower ? normalize(V3{.25f * t, -.45f, .9f}) : normalize(V3{.35f * t, .22f, 1});
+            float L = (lower ? .2f : .38f + .3f * smoothstep(-.6f, .9f, outer)) * lr.range(.8f, 1.1f) * k;
+            V3 P3[3] = {M, M + dir * (L * .55f), M + dir * L + V3{0, (lower ? -.1f : .55f) * L, 0}};
+            V3 side = normalize(cross(V3{0, 1, 0}, dir)), nn = normalize(cross(side, dir));
+            uint32_t b0 = uint32_t(lash.v.size());
+            for (int j = 0; j < 3; j++) {
+                float w = mix(.045f, .01f, j / 2.f) * k;
+                lash.add(P3[j] - side * w, nn, lashP); lash.add(P3[j] + side * w, nn, lashP);
+                lashDir.push_back(dir); lashDir.push_back(dir);
+            }
+            lash.quad(b0, b0 + 1, b0 + 3, b0 + 2); lash.quad(b0 + 2, b0 + 3, b0 + 5, b0 + 4);
+        }
+    }
+    uint32_t l0 = uint32_t(out.v.size());
+    appendRigid(out, lash, HEAD);
+    for (size_t i = 0; i < lashDir.size(); i++) setStrand(out.v[l0 + i], lashDir[i]);
+
+    // The thin headset mic: a skin-tone wire from under the hair at her left ear along the cheek to a small capsule
+    // beside the corner of her mouth.
+    if (o.headsetMic) {
+        const Paint micP = P(rgb(0xd6bca2), M_GLOSSY);
+        const V3 ctl[] = {{7.2f, -1.2f, .5f}, {6.5f, -3.6f, 3.8f}, {5.6f, -5.5f, 5.9f}, {4.5f, -6.8f, 7.3f}, {3.5f, -7.4f, 8.1f}};
+        std::vector<V3> pts;
+        for (auto& c : ctl) pts.push_back(sdfProject(sk, at(c.x, c.y, c.z), .22f * k));
+        std::vector<V3> fine; std::vector<float> rr;
+        for (size_t i = 0; i + 1 < pts.size(); i++) for (int t = 0; t < 6; t++) {
+            V3 a = pts[i ? i - 1 : 0], b = pts[i], c2 = pts[i + 1], d = pts[std::min(i + 2, pts.size() - 1)];
+            fine.push_back(catmull(a, b, c2, d, t / 6.f)); rr.push_back(.085f * k);
+        }
+        fine.push_back(pts.back()); rr.push_back(.085f * k);
+        MeshData mic; mic.tube(fine, rr, micP, 6);
+        V3 dir = normalize(pts.back() - pts[pts.size() - 2]);
+        mic.sphere(M4::trs(pts.back() + dir * (.4f * k), fromTo({0, 0, 1}, dir), V3{.34f, .34f, .62f} * k), micP, 12, 8);
+        appendRigid(out, mic, HEAD);
+    }
+
+    // ---------------------------------------------------------------- hair
+    // One column for the crown and the bob (a full, rounded crown, straight sides, ends turning in toward the jaw),
+    // the heavy bangs standing off the forehead, the face opening, the blunt one-length ends at the jaw (a touch
+    // longer at the front) and the hollow round the neck under them.
+    SdfModel hm; hm.cell = .3f * k;
+    const Paint hairP = P(o.hair, M_HAIRFINE), streakP = P(o.streak, M_HAIRFINE);
+    hm.column(at(0, 2.6f, -.9f), rd(9.4f, 11.2f, 10.5f), 12.2f * k, .1f, HEAD, hairP, 0);
+    hm.ellipsoid(at(0, 5.2f, 3.3f), rd(7.6f, 7.2f, 6.9f), HEAD, hairP, 2.f * k);
+    cut(hm.box(at(0, -12.5f, 9.f), rd(6.4f, 14.95f, 8.5f), .8f * k, HEAD, hairP, .3f * k));          // the face; the bangs end at the brows
+    cut(hm.box(at(0, -15.6f, -.9f), rd(11.f, 6.2f, 12.f), .5f * k, HEAD, hairP, .3f * k, Q::rx(.05f)));  // blunt ends at the jaw
+    cut(hm.column(at(0, -3.5f, -1.2f), rd(7.4f, 5.f, 8.2f), 10.f * k, 0, HEAD, hairP, .8f * k));      // hollow round the neck
+    Rng wr(o.seed * 13u + 5u);
+    for (int i = 0; i < 12; i++) {   // the bangs part into clumps at their ends
+        float x = -5.6f + float(i) * 1.02f + wr.range(-.25f, .25f), h = wr.range(.2f, .85f);
+        cut(hm.box(at(x, 2.4f + h * .5f, 9.5f), rd(wr.range(.05f, .1f), h * .5f, 2.4f), .05f * k, HEAD, hairP, .05f * k, Q::rz(wr.range(-.15f, .15f))));
+    }
+    // The streak: one lock through the bangs on her right, from the crown sweeping down across the fringe, widening a
+    // little as it goes; its tip lies a little past the bangs toward her right brow.
+    auto onHair = [&](float x, float y, float z, float off, V3* nOut = nullptr) { return sdfProject(hm, at(x, y, z), off * k, nOut); };
+    const V3 path[] = {onHair(-.4f, 13.6f, 1.5f, 0), onHair(-.9f, 12.1f, 5.6f, 0), onHair(-1.9f, 9.5f, 8.6f, 0), onHair(-3.1f, 6.4f, 10.f, 0),
+                       onHair(-4.2f, 3.3f, 10.3f, 0)};
+    const float wid[] = {.55f, .7f, .85f, .95f, 1.f};
+    for (int i = 0; i + 1 < 5; i++) { auto& b = hm.capsule(path[i], path[i + 1], wid[i] * k, wid[i + 1] * k, HEAD, streakP, 0); b.paintOnly = true; b.priority = .01f; }
+    {
+        V3 nTip; V3 a = onHair(-4.f, 3.6f, 10.3f, -.25f, &nTip), b = a + normalize(V3{-.45f, -1, 0} - nTip * dot(V3{-.45f, -1, 0}, nTip)) * (1.6f * k);
+        hm.capsule(a, b, .42f * k, .12f * k, HEAD, streakP, .25f * k).priority = .01f;
+    }
+    V3 clipN; V3 clipC = sdfProject(hm, at(8.6f, 4.6f, 3.4f), .02f * k, &clipN);
+    MeshData hairMesh = polygonize(hm);
+    uint32_t h0 = uint32_t(out.v.size());
+    appendRigid(out, hairMesh, HEAD);
+    const V3 crown = at(0, 13.4f, -1.8f);   // strands fall from here
+    for (size_t i = h0; i < out.v.size(); i++) {
+        auto& v = out.v[i]; V3 p{v.p[0], v.p[1], v.p[2]}, n{v.n[0], v.n[1], v.n[2]}, d = p - crown, t = d - n * dot(d, n);
+        setStrand(v, length(t) > 1e-5f ? normalize(t) : V3{0, -1, 0});
+    }
+    // The clip: a small flat eight-pointed star in matte clay, high on her left above the ear.
+    appendRigid(out, starClip(clipC, clipN, {0, 1, 0}, 1.25f * k, .62f * k, .26f * k, P(o.clip, M_PAINT)), HEAD);
+    return out;
 }
 } // namespace
 
@@ -175,7 +417,7 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
     // Blunt bob with heavy bangs: added first so its subtractive cuts shape only the hair.
     // A crown cap over the skull, then a straight-sided curtain that falls vertically from
     // above the ears and is cut flat at the jaw (no inward curl, so it never reads as a helmet).
-    if (o.hairStyle == HairStyle::Bob) {
+    if (o.hairStyle == HairStyle::Bob && !o.realHead) {
         Paint hp = P(o.hair, M_HAIR);
         auto& cap = m.ellipsoid(hc + V3{0, .016f * hs, -.012f * hs}, V3{hr.x * 1.1f, hr.y * 1.06f, hr.z * 1.09f}, HEAD, hp, .01f * hs);
         cap.priority = .002f;
@@ -224,62 +466,65 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
             hem.exclusive = true; hem.priority = .004f;
         }
     }
-    // Neck.
-    m.capsule({0, j[LSHOULDER].y - .03f * hs, j[CHEST].z}, j[HEAD] + V3{0, .015f * hs, -.005f * hs}, .056f * hs, .05f * hs, CHEST, skin, .03f * hs * bl, HEAD);
+    // Neck (fine skin under a realistic head, so it matches the face in both styles).
+    m.capsule({0, j[LSHOULDER].y - .03f * hs, j[CHEST].z}, j[HEAD] + V3{0, .015f * hs, -.005f * hs}, .056f * hs, .05f * hs, CHEST,
+              o.realHead ? P(o.skin, M_SKINFINE) : skin, .03f * hs * bl, HEAD);
 
     // ---------------------------------------------------------------- head
-    m.ellipsoid(hc, hr, HEAD, skin, .03f * hs * bl).noiseAmp = K.clay * .6f;
-    // Jaw / cheeks volume (angular: narrower, defined jaw and cheekbones).
-    if (o.angular) {
-        m.ellipsoid(hc + V3{0, -hr.y * .42f, hr.z * .2f}, V3{hr.x * .74f, hr.y * .52f, hr.z * .7f}, HEAD, skin, .02f * hs * bl);
-        for (int s = -1; s <= 1; s += 2) m.ellipsoid(hc + V3{s * hr.x * .55f, -hr.y * .12f, hr.z * .62f}, V3{.026f, .02f, .03f} * (hs * headK), HEAD, skin, .02f * hs);
-        m.ellipsoid(hc + V3{0, -hr.y * .82f, hr.z * .45f}, V3{.03f, .02f, .026f} * (hs * headK), HEAD, skin, .02f * hs);  // chin
-    } else {
-        m.ellipsoid(hc + V3{0, -hr.y * .38f, hr.z * .18f}, V3{hr.x * .82f, hr.y * .55f, hr.z * .75f}, HEAD, skin, .03f * hs * bl);
-    }
-    // Nose.
-    float noseK = (K.story ? 1.4f : 1.1f) * (o.angular ? .78f : 1.f);
-    auto& nose = m.ellipsoid(hc + V3{0, -hr.y * .2f, hr.z * .97f}, V3{.016f, .015f, .018f} * (hs * noseK), HEAD, P(tone(o.skin, .98f) * V3{1, .9f, .88f}, M_SKIN), .012f * hs);
-    nose.priority = .002f;
-    // Ears.
-    for (int s = -1; s <= 1; s += 2) m.ellipsoid(hc + V3{s * hr.x * .96f, -hr.y * .08f, -hr.z * .05f}, V3{.011f, .024f, .017f} * (hs * headK), HEAD, skin, .008f * hs);
-    // Rosy cheeks (paint only).
-    for (int s = -1; s <= 1; s += 2) {
-        auto& ck = m.ellipsoid(hc + V3{s * hr.x * .52f, -hr.y * .3f, hr.z * .78f}, V3{.026f, .02f, .03f} * (hs * headK), HEAD, P(o.skin * (o.angular ? V3{1.02f, .9f, .88f} : V3{1.05f, .78f, .76f}), M_SKIN), 0);
-        ck.paintOnly = true; ck.priority = .001f;
-    }
-    if (o.freckles) {
-        Rng fr(o.seed * 31 + 7);
-        for (int k = 0; k < 26; k++) {
-            float u = fr.range(-1, 1), v = fr.range(-1, 1);
-            V3 d = normalize({u * .5f, -.12f + v * .14f, 1});
-            V3 c = hc + V3{d.x * hr.x, d.y * hr.y, d.z * hr.z};
-            auto& f = m.ellipsoid(c, V3{1, 1, 1} * (.0032f * hs * headK), HEAD, P(o.skin * V3{.9f, .76f, .66f}, M_SKIN), 0);
-            f.paintOnly = true; f.priority = .0015f;
+    if (!o.realHead) {   // the stylised head; Claudia's (realHead) is appended after polygonising
+        m.ellipsoid(hc, hr, HEAD, skin, .03f * hs * bl).noiseAmp = K.clay * .6f;
+        // Jaw / cheeks volume (angular: narrower, defined jaw and cheekbones).
+        if (o.angular) {
+            m.ellipsoid(hc + V3{0, -hr.y * .42f, hr.z * .2f}, V3{hr.x * .74f, hr.y * .52f, hr.z * .7f}, HEAD, skin, .02f * hs * bl);
+            for (int s = -1; s <= 1; s += 2) m.ellipsoid(hc + V3{s * hr.x * .55f, -hr.y * .12f, hr.z * .62f}, V3{.026f, .02f, .03f} * (hs * headK), HEAD, skin, .02f * hs);
+            m.ellipsoid(hc + V3{0, -hr.y * .82f, hr.z * .45f}, V3{.03f, .02f, .026f} * (hs * headK), HEAD, skin, .02f * hs);  // chin
+        } else {
+            m.ellipsoid(hc + V3{0, -hr.y * .38f, hr.z * .18f}, V3{hr.x * .82f, hr.y * .55f, hr.z * .75f}, HEAD, skin, .03f * hs * bl);
         }
-    }
-    // Hair.
-    Paint hairP = P(o.hair, M_HAIR);
-    if (o.hairStyle == HairStyle::Bob) {
-        if (o.hairStreak) {  // one clay streak through the bangs, on her right (-x)
-            auto& st = m.capsule(hc + V3{-hr.x * .3f, hr.y * .86f, hr.z * .55f}, hc + V3{-hr.x * .36f, hr.y * .26f, hr.z * 1.1f}, .0135f * hs, .0135f * hs, HEAD, P(o.streak, M_HAIR), 0);
-            st.paintOnly = true; st.priority = .004f;
+        // Nose.
+        float noseK = (K.story ? 1.4f : 1.1f) * (o.angular ? .78f : 1.f);
+        auto& nose = m.ellipsoid(hc + V3{0, -hr.y * .2f, hr.z * .97f}, V3{.016f, .015f, .018f} * (hs * noseK), HEAD, P(tone(o.skin, .98f) * V3{1, .9f, .88f}, M_SKIN), .012f * hs);
+        nose.priority = .002f;
+        // Ears.
+        for (int s = -1; s <= 1; s += 2) m.ellipsoid(hc + V3{s * hr.x * .96f, -hr.y * .08f, -hr.z * .05f}, V3{.011f, .024f, .017f} * (hs * headK), HEAD, skin, .008f * hs);
+        // Rosy cheeks (paint only).
+        for (int s = -1; s <= 1; s += 2) {
+            auto& ck = m.ellipsoid(hc + V3{s * hr.x * .52f, -hr.y * .3f, hr.z * .78f}, V3{.026f, .02f, .03f} * (hs * headK), HEAD, P(o.skin * (o.angular ? V3{1.02f, .9f, .88f} : V3{1.05f, .78f, .76f}), M_SKIN), 0);
+            ck.paintOnly = true; ck.priority = .001f;
         }
-    } else if (o.hairStyle != HairStyle::Bald) {
-        auto& hcap = m.ellipsoid(hc + V3{0, hr.y * .14f, -hr.z * .12f}, V3{hr.x * 1.05f, hr.y * .97f, hr.z * 1.0f}, HEAD, hairP, .01f * hs);
-        hcap.priority = .001f;
-        if (o.hairStyle == HairStyle::Long || o.hairStyle == HairStyle::Ponytail) {
-            V3 top = hc + V3{0, 0, -hr.z * .55f}, bot = hc + V3{0, -hr.y * (o.hairStyle == HairStyle::Long ? 1.9f : 1.0f), -hr.z * .75f};
-            m.capsule(top, bot, hr.x * .9f, hr.x * .7f, HEAD, hairP, .03f * hs, CHEST).priority = .001f;
+        if (o.freckles) {
+            Rng fr(o.seed * 31 + 7);
+            for (int k = 0; k < 26; k++) {
+                float u = fr.range(-1, 1), v = fr.range(-1, 1);
+                V3 d = normalize({u * .5f, -.12f + v * .14f, 1});
+                V3 c = hc + V3{d.x * hr.x, d.y * hr.y, d.z * hr.z};
+                auto& f = m.ellipsoid(c, V3{1, 1, 1} * (.0032f * hs * headK), HEAD, P(o.skin * V3{.9f, .76f, .66f}, M_SKIN), 0);
+                f.paintOnly = true; f.priority = .0015f;
+            }
         }
-        if (o.hairStyle == HairStyle::Ponytail && (j[HAIRA].z < j[HEAD].z - .05f)) m.capsule(j[HAIRA], j[HAIRB], .035f * hs, .02f * hs, HAIRA, hairP, .02f * hs, HAIRB);
-        if (o.hairStyle == HairStyle::Bun) m.ellipsoid(hc + V3{0, hr.y * .6f, -hr.z * .7f}, V3{.045f, .042f, .045f} * hs, HEAD, hairP, .02f * hs);
-        if (o.hairStyle == HairStyle::Curly) for (int k = 0; k < 9; k++) {
-            float a = k * .7f; m.ellipsoid(hc + V3{std::sin(a) * hr.x * .9f, hr.y * (.35f + .25f * std::cos(a * 1.7f)), -hr.z * (.2f + .4f * std::fabs(std::cos(a)))}, V3{.035f, .035f, .035f} * hs, HEAD, hairP, .02f * hs);
-        }
-        if (o.hairStreak) {
-            auto& st = m.capsule(hc + V3{hr.x * .5f, hr.y * .9f, hr.z * .3f}, hc + V3{hr.x * 1.0f, -hr.y * 1.2f, -hr.z * .4f}, .028f * hs, .028f * hs, HEAD, P(o.streak, M_HAIR), 0);
-            st.paintOnly = true; st.priority = .003f;
+        // Hair.
+        Paint hairP = P(o.hair, M_HAIR);
+        if (o.hairStyle == HairStyle::Bob) {
+            if (o.hairStreak) {  // one clay streak through the bangs, on her right (-x)
+                auto& st = m.capsule(hc + V3{-hr.x * .3f, hr.y * .86f, hr.z * .55f}, hc + V3{-hr.x * .36f, hr.y * .26f, hr.z * 1.1f}, .0135f * hs, .0135f * hs, HEAD, P(o.streak, M_HAIR), 0);
+                st.paintOnly = true; st.priority = .004f;
+            }
+        } else if (o.hairStyle != HairStyle::Bald) {
+            auto& hcap = m.ellipsoid(hc + V3{0, hr.y * .14f, -hr.z * .12f}, V3{hr.x * 1.05f, hr.y * .97f, hr.z * 1.0f}, HEAD, hairP, .01f * hs);
+            hcap.priority = .001f;
+            if (o.hairStyle == HairStyle::Long || o.hairStyle == HairStyle::Ponytail) {
+                V3 top = hc + V3{0, 0, -hr.z * .55f}, bot = hc + V3{0, -hr.y * (o.hairStyle == HairStyle::Long ? 1.9f : 1.0f), -hr.z * .75f};
+                m.capsule(top, bot, hr.x * .9f, hr.x * .7f, HEAD, hairP, .03f * hs, CHEST).priority = .001f;
+            }
+            if (o.hairStyle == HairStyle::Ponytail && (j[HAIRA].z < j[HEAD].z - .05f)) m.capsule(j[HAIRA], j[HAIRB], .035f * hs, .02f * hs, HAIRA, hairP, .02f * hs, HAIRB);
+            if (o.hairStyle == HairStyle::Bun) m.ellipsoid(hc + V3{0, hr.y * .6f, -hr.z * .7f}, V3{.045f, .042f, .045f} * hs, HEAD, hairP, .02f * hs);
+            if (o.hairStyle == HairStyle::Curly) for (int k = 0; k < 9; k++) {
+                float a = k * .7f; m.ellipsoid(hc + V3{std::sin(a) * hr.x * .9f, hr.y * (.35f + .25f * std::cos(a * 1.7f)), -hr.z * (.2f + .4f * std::fabs(std::cos(a)))}, V3{.035f, .035f, .035f} * hs, HEAD, hairP, .02f * hs);
+            }
+            if (o.hairStreak) {
+                auto& st = m.capsule(hc + V3{hr.x * .5f, hr.y * .9f, hr.z * .3f}, hc + V3{hr.x * 1.0f, -hr.y * 1.2f, -hr.z * .4f}, .028f * hs, .028f * hs, HEAD, P(o.streak, M_HAIR), 0);
+                st.paintOnly = true; st.priority = .003f;
+            }
         }
     }
     // Beard (Santa).
@@ -395,21 +640,28 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
 
     if (o.aiSweater) m.painter = aiSweaterPainter(j, hs);
     MeshData mesh = polygonize(m);
-    float eyeR = (K.story ? .0165f : .0135f) * hs * headK;
-    addEyes(mesh, hc, hr, o.eyes, eyeR, K.story, .36f, .01f);
-    // Brows and mouth.
-    for (int s = -1; s <= 1; s += 2) {
-        V3 b0 = hc + V3{s * hr.x * .16f, hr.y * .24f, hr.z * .95f}, b1 = hc + V3{s * hr.x * .52f, hr.y * .27f, hr.z * .8f};
-        addTube(mesh, {b0, mix(b0, b1, .5f) + V3{0, .006f * hs, .004f * hs}, b1}, .0045f * hs * headK, P(tone(o.hair, .7f), M_HAIR), HEAD);
-    }
-    if (!o.beard) {
-        std::vector<V3> mouth;
-        for (int k = 0; k <= 6; k++) {
-            float u = (k / 6.f) * 2 - 1;
-            V3 d = normalize({u * (o.angular ? .22f : .28f), -.5f + .09f * u * u, 1});
-            mouth.push_back(hc + V3{d.x * hr.x, d.y * hr.y, d.z * hr.z} * (o.angular ? 1.07f : 1.012f));
+    if (!o.realHead) {   // the stylised face's eyes, brows and mouth
+        float eyeR = (K.story ? .0165f : .0135f) * hs * headK;
+        addEyes(mesh, hc, hr, o.eyes, eyeR, K.story, .36f, .01f);
+        // Brows and mouth.
+        for (int s = -1; s <= 1; s += 2) {
+            V3 b0 = hc + V3{s * hr.x * .16f, hr.y * .24f, hr.z * .95f}, b1 = hc + V3{s * hr.x * .52f, hr.y * .27f, hr.z * .8f};
+            addTube(mesh, {b0, mix(b0, b1, .5f) + V3{0, .006f * hs, .004f * hs}, b1}, .0045f * hs * headK, P(tone(o.hair, .7f), M_HAIR), HEAD);
         }
-        addTube(mesh, mouth, .0042f * hs * headK, P(rgb(0x7a2a2a), M_SKIN), HEAD);
+        if (!o.beard) {
+            std::vector<V3> mouth;
+            for (int k = 0; k <= 6; k++) {
+                float u = (k / 6.f) * 2 - 1;
+                V3 d = normalize({u * (o.angular ? .22f : .28f), -.5f + .09f * u * u, 1});
+                mouth.push_back(hc + V3{d.x * hr.x, d.y * hr.y, d.z * hr.z} * (o.angular ? 1.07f : 1.012f));
+            }
+            addTube(mesh, mouth, .0042f * hs * headK, P(rgb(0x7a2a2a), M_SKIN), HEAD);
+        }
+    } else {
+        MeshData head = realHead(o);   // the same size and frame in both styles (kFaceO)
+        uint32_t base = uint32_t(mesh.v.size());
+        mesh.v.insert(mesh.v.end(), head.v.begin(), head.v.end());
+        for (auto i : head.i) mesh.i.push_back(base + i);
     }
     // Hat bobble (cone hats) and star clip.
     if (o.hatKind == Hat::Santa || o.hatKind == Hat::Elf) {
@@ -418,7 +670,7 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
         MeshData bob; bob.sphere(M4::trs(tip, {}, V3{1, 1, 1} * (.036f * hs * headK)), P(santa ? o.pompom : rgb(0xd9b13b), santa ? M_COTTON : M_GOLD), 12, 8);
         appendRigid(mesh, bob, HEAD);
     }
-    if (o.starClip) {
+    if (o.starClip && !o.realHead) {
         // Small flat eight-pointed star clip above the left (+x) ear.
         MeshData star; V3 c = hc + V3{hr.x * 1.2f, hr.y * .42f, hr.z * .05f};
         Q face = fromTo({0, 0, 1}, normalize({1, .15f, .2f}));
@@ -474,10 +726,11 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
     return {std::move(mesh), j, hs};
 }
 
-Outfit claudiaOutfit() {
+Outfit claudiaOutfit(unsigned streak) {
     Outfit o;
-    o.skin = rgb(0xf2d6c6); o.hair = rgb(0x1b1a22); o.eyes = rgb(0x7b91a6);
-    o.hairStyle = HairStyle::Bob; o.hairStreak = true; o.streak = rgb(0xD97757); o.starClip = true;
+    o.skin = rgb(0xf0c8b5); o.hair = rgb(0x121116); o.eyes = rgb(0x7891af);
+    o.hairStyle = HairStyle::Bob; o.hairStreak = true; o.streak = streak ? rgb(0x17853a) : rgb(0xc01a22); o.starClip = true;
+    o.realHead = true; o.headsetMic = true;
     o.hatKind = Hat::None; o.scarfOn = false; o.mittensOn = false; o.coatButtons = false;
     o.sweater = true; o.aiSweater = true; o.coat = kPlum;
     o.lower = Lower::Leggings; o.trousers = rgb(0x141416); o.boots = rgb(0x1b1919);
@@ -485,8 +738,10 @@ Outfit claudiaOutfit() {
     return o;
 }
 
-ModelMesh buildClaudia(Style style, int garment, const Bind* bindIn) {
-    if (garment == 0) return buildHuman(Body::Woman, claudiaOutfit(), style, bindIn);
+unsigned claudiaStreak(uint32_t seed) { return shuffleKey(seed ^ 0x5354524bu) & 1u; }
+
+ModelMesh buildClaudia(Style style, int garment, const Bind* bindIn, unsigned streak) {
+    if (garment == 0) return buildHuman(Body::Woman, claudiaOutfit(streak), style, bindIn);
     StyleK K = styleK(style);
     Bind j = bindIn ? *bindIn : humanBind(Body::Woman);
     const float hs = (j[HEAD].y - j[LSOLE].y) / 1.54f;

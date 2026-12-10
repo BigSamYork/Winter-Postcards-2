@@ -40,7 +40,7 @@ struct DrawItem {
 struct PointLight { V3 pos; float radius = 10; V3 color; float flicker = 0; };
 constexpr int kMaxLights = 48;  // must match the light arrays in shaders/scene.hlsl
 
-struct Particle { V3 pos; float size = .1f; V3 color{1, 1, 1}; float alpha = 1; int kind = 0; }; // kind: 0 soft, 1 glow (additive), 2 flame, 3 smoke
+struct Particle { V3 pos; float size = .1f; V3 color{1, 1, 1}; float alpha = 1; int kind = 0; }; // kind: 0 soft, 1 glow (additive), 2 flame, 3 smoke, 4 waterfall spray
 
 struct SkyDesc {
     V3 zenith{.08f, .14f, .32f}, horizon{.55f, .62f, .75f}, groundHaze{.6f, .65f, .7f};
