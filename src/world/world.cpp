@@ -141,6 +141,7 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     const SetEnv& E = S.env;
     f.sky = E.sky; f.fog = E.fog; f.sunDir = normalize(E.sunDir); f.sunColor = E.sunColor; f.skyAmbient = E.skyAmb; f.groundAmbient = E.groundAmb;
     f.rimColor = E.rim; f.reflections = E.reflections; f.waterLevel = E.waterLevel; f.backdrop = E.backdrop;
+    f.backdrop.focal = f.lens.focal; f.backdrop.horizon = f.lens.horizon;
     f.lights.clear();
     for (auto& l : S.lights) f.lights.push_back({l.pos, l.radius, l.color, l.flicker});
 

@@ -11,7 +11,7 @@ struct alignas(16) SceneCB {
     float lightPos[kMaxLights][4], lightCol[kMaxLights][4];
     float counts[4];
     float skyZenith[4], skyHorizon[4], skyHaze[4], skySunDir[4], skySunCol[4], skyMoonDir[4], skyAurora[4], skyMisc[4];
-    float backdropA[4], backdropB[4];   // photo backdrop: x0, y0, scale, on; rgb gain (tint x exposure / post exposure)
+    float backdropA[4], backdropB[4], backdropC[4];   // photo backdrop: x0, y0, scale, on; rgb gain, sun; card focal, horizon
 };
 struct alignas(16) PostCB { float texel[4], grade0[4], grade1[4], lift[4], gain[4], dof[4], frame[4]; };
 struct GpuInstance { float r[3][4]; float tint[4]; float mat[4]; };
@@ -294,6 +294,7 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
         const auto& bd = f.backdrop;
         cb.backdropA[0] = bd.x0; cb.backdropA[1] = bd.y0; cb.backdropA[2] = bd.scale; cb.backdropA[3] = backdropSRV ? 1.f : 0.f;
         put4(cb.backdropB, bd.tint * (bd.exposure / std::max(f.post.exposure, 1e-3f)), bd.sun);
+        cb.backdropC[0] = bd.focal > 0 ? bd.focal : f.lens.focal; cb.backdropC[1] = bd.focal > 0 ? bd.horizon : f.lens.horizon;
         gpu->upload(sceneCB.Get(), &cb, sizeof cb);
     };
 
@@ -303,8 +304,9 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
     ID3D11SamplerState* samps[3] = {cmpSampler.Get(), linSampler.Get(), wrapSampler.Get()};
     c->PSSetSamplers(0, 3, samps);
     c->PSSetShaderResources(0, 3, nullSRV);
-    ID3D11ShaderResourceView* texSRV[4] = {matTex.albedo.Get(), matTex.surface.Get(), backdropSRV, treeCardsTexture(*gpu)};
-    c->PSSetShaderResources(3, 4, texSRV);
+    ID3D11ShaderResourceView* texSRV[5] = {matTex.albedo.Get(), matTex.surface.Get(), backdropSRV, treeCardsTexture(*gpu),
+                                           f.backdrop.id > 0 ? backdropAnimTexture(*gpu, f.backdrop.id) : nullptr};
+    c->PSSetShaderResources(3, 5, texSRV);
 
     // ---- shadow cascades (casters only)
     std::vector<char> visMask;

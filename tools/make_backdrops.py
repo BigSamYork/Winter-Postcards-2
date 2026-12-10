@@ -22,6 +22,14 @@ OUT = os.path.join(ROOT, 'textures', 'backdrops')
 BACKDROPS = {
     'mcdonald': dict(src='mcdonald_feb.jpg', crop=(0, 0, 3840, 900), width=2560, sky_tol=.075, sky_rows=60, smooth=7),
     'arctic': dict(src='arctic_clouds3.jpg', crop=(0, 0, 3840, 1360), width=2560, sky=False),
+    # The Lower Falls from Lookout Point in winter: the whole card but the spur in front (photo-first, like the
+    # original's plates). The falls and the river are animated by the sky shader.
+    'yellowstone': dict(src='yellowstone_lookout.jpg', crop=(0, 0, 3840, 1800), width=2560, sky=False,
+                        falls=[[(1838, 902), (2078, 898), (2072, 1100), (2066, 1330), (2105, 1420), (1840, 1425), (1826, 1100)],
+                               [(1960, 862), (2140, 858), (2140, 902), (1960, 906)]],
+                        river=[[(1880, 1420), (1965, 1428), (1905, 1480), (1892, 1545), (1852, 1632), (1822, 1722), (1762, 1822),
+                                (1702, 1932), (1582, 1965), (1518, 1902), (1578, 1802), (1618, 1702), (1638, 1602),
+                                (1628, 1522), (1718, 1482), (1828, 1442)]]),
 }
 
 
@@ -56,6 +64,15 @@ def skyline_mask(img, sky_tol, sky_rows, smooth):
     return Image.fromarray((m * 255).astype(np.uint8), 'L')
 
 
+def poly_mask(size, polys, scale, crop, feather):
+    from PIL import ImageDraw
+    m = Image.new('L', size, 0)
+    d = ImageDraw.Draw(m)
+    for p in polys:
+        d.polygon([((x - crop[0]) * scale, (y - crop[1]) * scale) for x, y in p], fill=255)
+    return m.filter(ImageFilter.GaussianBlur(feather)) if feather else m
+
+
 def make(name, cfg):
     src = Image.open(os.path.join(SRC, cfg['src'])).convert('RGB')
     img = src.crop(cfg['crop'])
@@ -63,11 +80,15 @@ def make(name, cfg):
     h = round(img.height * w / img.width)
     img = img.resize((w, h), Image.LANCZOS)
     if cfg.get('sky', True):
-        mask = skyline_mask(img, cfg['sky_tol'], cfg['sky_rows'], cfg['smooth'])
+        cover = skyline_mask(img, cfg['sky_tol'], cfg['sky_rows'], cfg['smooth']).filter(ImageFilter.GaussianBlur(.6))
     else:
-        mask = Image.new('L', img.size, 255)
+        cover = Image.new('L', img.size, 255)
+    # Animated water (the sky shader flows the photograph there): green the river, blue the falls.
+    s = w / (cfg['crop'][2] - cfg['crop'][0])   # output pixels per source pixel
+    river = poly_mask(img.size, cfg.get('river', []), s, cfg['crop'], 4)
+    falls = poly_mask(img.size, cfg.get('falls', []), s, cfg['crop'], 3)
     img.save(os.path.join(OUT, name + '_c.jpg'), quality=88, optimize=True)
-    mask.filter(ImageFilter.GaussianBlur(.6)).save(os.path.join(OUT, name + '_m.jpg'), quality=92)
+    Image.merge('RGB', (cover, river, falls)).save(os.path.join(OUT, name + '_m.jpg'), quality=92, subsampling=0)
     print(f'{name}: {w}x{h}')
 
 

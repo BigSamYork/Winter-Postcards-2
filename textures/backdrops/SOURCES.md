@@ -11,3 +11,4 @@ other licence is accepted, because the backdrops are committed here and embedded
 |---|---|---|---|---|
 | `mcdonald` | 22 Glacier (Lake McDonald) | [Lake McDonald 2.17.16](https://commons.wikimedia.org/wiki/File:Lake_McDonald_2_17_16_(26221614832).jpg) | Glacier National Park (NPS) | Public domain (US government work) |
 | `arctic` | 23 Arctic shore | [Clouds and ice on the Chukchi Sea](https://commons.wikimedia.org/wiki/File:Clouds_and_ice_on_the_Chukchi_Sea_(51358345735).jpg) | US Fish and Wildlife Service, Alaska | Public domain (US government work) |
+| `yellowstone` | 1 Yellowstone Falls | [View of Lower Falls in the snow from Lookout Point (1)](https://commons.wikimedia.org/wiki/File:View_of_Lower_Falls_in_the_snow_from_Lookout_Point_(1)_(52559753864).jpg) | Yellowstone National Park (NPS) | Public domain (US government work) |

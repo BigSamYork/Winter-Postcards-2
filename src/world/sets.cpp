@@ -1108,111 +1108,124 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         };
         auto Hc = [=](float x, float z) { return H(x, z) - sink(x, z); };
         k.stat.grid(-40, -16, 12, 1, 130, 43, H, paint);
-        k.stat.grid(-220, -320, 220, -14, 352, 204, Hc, paint);
-        k.stat.grid(-620, -900, 620, -318, 496, 291, Hc, paint);
-        k.stat.grid(-1400, -2000, 1400, -898, 350, 220, Hc, paint);
-        k.stat.grid(-9000, -9000, 9000, -1996, 300, 140, H, paint);
-        {   // The channel corridor: 0.75 m across, 1 m along, following the river from 238 m to 1102 m.
-            MeshData ch; const float d0 = 238, du = .75f; const int nu = 160, nd = 864;
-            for (int j = 0; j <= nd; j++) {
-                float d = d0 + j, c = cx(d);
-                for (int q = 0; q <= nu; q++) { float x = c - 60 + q * du; ch.add({x, H(x, -d), -d}, {0, 1, 0}, Paint{}); }
-            }
-            auto P3 = [&](int j, int q) { j = std::clamp(j, 0, nd); q = std::clamp(q, 0, nu); auto& v = ch.v[size_t(j * (nu + 1) + q)]; return V3{v.p[0], v.p[1], v.p[2]}; };
-            for (int j = 0; j <= nd; j++) for (int q = 0; q <= nu; q++) {
-                V3 n = normalize(cross(P3(j - 1, q) - P3(j + 1, q), P3(j, q + 1) - P3(j, q - 1)));
-                if (n.y < 0) n = -n;
-                auto& v = ch.v[size_t(j * (nu + 1) + q)];
-                Paint p = paint(v.p[0], v.p[1], v.p[2], n);
-                v.n[0] = n.x; v.n[1] = n.y; v.n[2] = n.z;
-                v.c[0] = toSrgb8(p.color.x); v.c[1] = toSrgb8(p.color.y); v.c[2] = toSrgb8(p.color.z); v.c[3] = p.mat;
-                if (p.mat == M_TUFF) setRockWet(v, wetAt(v.p[0], v.p[1], -v.p[2]));
-            }
-            for (int j = 0; j < nd; j++) for (int q = 0; q < nu; q++) { uint32_t a = uint32_t(j * (nu + 1) + q), b = a + nu + 1; ch.quad(a, b, b + 1, a + 1); }
-            k.stat.append(ch, M4{});
-        }
-        {   // The river's surface in two reaches, below the falls and above the brink, reaching 7 m under each bank.
-            // Its flow (setWaterFlow): downstream along the traced centreline, fastest mid-channel and where the fans
-            // pinch it (the rapids, with their whitewater); white below the falls and pushed out from the foot of the
-            // curtain across the plunge pool; a white line along the shore; above the brink the river quickens
-            // into the smooth green tongue that pours over the lip.
-            const V2 foot{cx(756), -756.f};
-            for (int reach = 0; reach < 2; reach++) {
-                const float a = reach ? lipD : 240.f, b = reach ? 1100.f : lipD;
-                const int nd = int(b - a), nu = 28;
-                const uint32_t base = uint32_t(water.v.size());
+        // Photo-first (session 9, the user: photorealistic backgrounds compared with the real places): beyond the spur
+        // the card is the National Park Service's winter photograph of the Lower Falls from Lookout Point (public
+        // domain), its falls and river animated by the sky shader as the original animated its plates. The 3D gorge
+        // below (sessions 4-8) is kept behind kGorge3D.
+        constexpr bool kGorge3D = false;
+        if (!kGorge3D) {
+            e.backdrop = {3, 0, 0, .5f, 1.f, {1, 1, 1}, 0};
+            e.sunColor = V3{1.f, 1.f, 1.05f} * 1.1f; e.skyAmb = {.5f, .54f, .62f}; e.groundAmb = {.42f, .42f, .46f};
+            e.sky.horizon = {.8f, .82f, .86f}; e.sky.zenith = {.62f, .66f, .74f}; e.sky.groundHaze = {.78f, .8f, .84f};
+            e.exposure = 1.f; e.climate = .5f; e.saturation = .85f;
+            // (The photograph has its own spray cloud; a 3D one in front of it read as a ball of cotton wool.)
+        } else {
+            k.stat.grid(-220, -320, 220, -14, 352, 204, Hc, paint);
+            k.stat.grid(-620, -900, 620, -318, 496, 291, Hc, paint);
+            k.stat.grid(-1400, -2000, 1400, -898, 350, 220, Hc, paint);
+            k.stat.grid(-9000, -9000, 9000, -1996, 300, 140, H, paint);
+            {   // The channel corridor: 0.75 m across, 1 m along, following the river from 238 m to 1102 m.
+                MeshData ch; const float d0 = 238, du = .75f; const int nu = 160, nd = 864;
                 for (int j = 0; j <= nd; j++) {
-                    float d = mix(a, b, j / float(nd)), c = cx(d), wl = waterAt(reach ? std::max(d, lipD + .01f) : std::min(d, lipD - .01f));
-                    float swL = shore(d, -1), swR = shore(d, 1);
-                    float tx = (cx(d - 2) - cx(d + 2)) / 4, tl = std::sqrt(tx * tx + 1);
-                    V2 dir{tx / tl, 1 / tl};
-                    float pinch = clamp(2 * halfW(d) / std::max(swL + swR, 1.f), .8f, 1.9f);
-                    for (int q = 0; q <= nu; q++) {
-                        float s2 = q / float(nu) * 2 - 1, sw = s2 < 0 ? swL : swR, x = c + s2 * (sw + 7), z = -d;
-                        float af = std::min(std::fabs(x - c) / std::max(sw, 1.f), 1.f);
-                        float speed = (reach ? mix(2.2f, 5.5f, smoothstep(lipD + 70, lipD, d)) : 2.6f * pinch) * (1 - .75f * af * af)
-                                      * (.85f + .3f * (.5f + .5f * noise2(x * .05f, d * .05f, 256)));
-                        V2 vel{dir.x * speed, dir.y * speed};
-                        // Rapids (as the photographs, the river below the falls is white water more than it is green):
-                        // large reaches of rough water, inside them streaks along the current and standing waves
-                        // across it.
-                        float riffle = smoothstep(.25f, .7f, .5f + .5f * noise2(x * .09f, d * .035f, 257));
-                        float streak = .5f + .5f * noise2((x - c) * .3f, d * .03f, 258), waves = .5f + .5f * noise2((x - c) * .07f, d * .25f, 259);
-                        float rough = smoothstep(.35f, .75f, .6f * streak + .4f * waves);
-                        float foam = .15f + .8f * riffle * rough * (.6f + .4f * smoothstep(1.05f, 1.45f, pinch)) + .6f * rough * smoothstep(1.1f, 1.55f, pinch)
-                                     + .55f * smoothstep(.78f, 1.f, af);
-                        if (!reach) {
-                            foam += .95f * std::exp(-(lipD - d) / 150.f);
-                            V2 r{x - foot.x, z - foot.y}; float rl = std::max(std::sqrt(r.x * r.x + r.y * r.y), 1.f), pool = smoothstep(60, 15, rl);
-                            vel = V2{mix(vel.x, r.x / rl * 4.5f, pool), mix(vel.y, r.y / rl * 4.5f, pool)};
-                            foam = std::max(foam, pool);
-                        } else foam *= .1f + .6f * smoothstep(lipD + 4, lipD + 30, d);   // the tongue above the brink runs glassy
-                        uint32_t vi = water.add({x, wl, z}, {0, 1, 0}, Paint{rgb(0x34544a), M_WATER});
-                        setWaterFlow(water.v[vi], vel, std::min(foam, 1.f), std::max(0.f, wl - H(x, z)));
+                    float d = d0 + j, c = cx(d);
+                    for (int q = 0; q <= nu; q++) { float x = c - 60 + q * du; ch.add({x, H(x, -d), -d}, {0, 1, 0}, Paint{}); }
+                }
+                auto P3 = [&](int j, int q) { j = std::clamp(j, 0, nd); q = std::clamp(q, 0, nu); auto& v = ch.v[size_t(j * (nu + 1) + q)]; return V3{v.p[0], v.p[1], v.p[2]}; };
+                for (int j = 0; j <= nd; j++) for (int q = 0; q <= nu; q++) {
+                    V3 n = normalize(cross(P3(j - 1, q) - P3(j + 1, q), P3(j, q + 1) - P3(j, q - 1)));
+                    if (n.y < 0) n = -n;
+                    auto& v = ch.v[size_t(j * (nu + 1) + q)];
+                    Paint p = paint(v.p[0], v.p[1], v.p[2], n);
+                    v.n[0] = n.x; v.n[1] = n.y; v.n[2] = n.z;
+                    v.c[0] = toSrgb8(p.color.x); v.c[1] = toSrgb8(p.color.y); v.c[2] = toSrgb8(p.color.z); v.c[3] = p.mat;
+                    if (p.mat == M_TUFF) setRockWet(v, wetAt(v.p[0], v.p[1], -v.p[2]));
+                }
+                for (int j = 0; j < nd; j++) for (int q = 0; q < nu; q++) { uint32_t a = uint32_t(j * (nu + 1) + q), b = a + nu + 1; ch.quad(a, b, b + 1, a + 1); }
+                k.stat.append(ch, M4{});
+            }
+            {   // The river's surface in two reaches, below the falls and above the brink, reaching 7 m under each bank.
+                // Its flow (setWaterFlow): downstream along the traced centreline, fastest mid-channel and where the fans
+                // pinch it (the rapids, with their whitewater); white below the falls and pushed out from the foot of the
+                // curtain across the plunge pool; a white line along the shore; above the brink the river quickens
+                // into the smooth green tongue that pours over the lip.
+                const V2 foot{cx(756), -756.f};
+                for (int reach = 0; reach < 2; reach++) {
+                    const float a = reach ? lipD : 240.f, b = reach ? 1100.f : lipD;
+                    const int nd = int(b - a), nu = 28;
+                    const uint32_t base = uint32_t(water.v.size());
+                    for (int j = 0; j <= nd; j++) {
+                        float d = mix(a, b, j / float(nd)), c = cx(d), wl = waterAt(reach ? std::max(d, lipD + .01f) : std::min(d, lipD - .01f));
+                        float swL = shore(d, -1), swR = shore(d, 1);
+                        float tx = (cx(d - 2) - cx(d + 2)) / 4, tl = std::sqrt(tx * tx + 1);
+                        V2 dir{tx / tl, 1 / tl};
+                        float pinch = clamp(2 * halfW(d) / std::max(swL + swR, 1.f), .8f, 1.9f);
+                        for (int q = 0; q <= nu; q++) {
+                            float s2 = q / float(nu) * 2 - 1, sw = s2 < 0 ? swL : swR, x = c + s2 * (sw + 7), z = -d;
+                            float af = std::min(std::fabs(x - c) / std::max(sw, 1.f), 1.f);
+                            float speed = (reach ? mix(2.2f, 5.5f, smoothstep(lipD + 70, lipD, d)) : 2.6f * pinch) * (1 - .75f * af * af)
+                                          * (.85f + .3f * (.5f + .5f * noise2(x * .05f, d * .05f, 256)));
+                            V2 vel{dir.x * speed, dir.y * speed};
+                            // Rapids (as the photographs, the river below the falls is white water more than it is green):
+                            // large reaches of rough water, inside them streaks along the current and standing waves
+                            // across it.
+                            float riffle = smoothstep(.25f, .7f, .5f + .5f * noise2(x * .09f, d * .035f, 257));
+                            float streak = .5f + .5f * noise2((x - c) * .3f, d * .03f, 258), waves = .5f + .5f * noise2((x - c) * .07f, d * .25f, 259);
+                            float rough = smoothstep(.35f, .75f, .6f * streak + .4f * waves);
+                            float foam = .15f + .8f * riffle * rough * (.6f + .4f * smoothstep(1.05f, 1.45f, pinch)) + .6f * rough * smoothstep(1.1f, 1.55f, pinch)
+                                         + .55f * smoothstep(.78f, 1.f, af);
+                            if (!reach) {
+                                foam += .95f * std::exp(-(lipD - d) / 150.f);
+                                V2 r{x - foot.x, z - foot.y}; float rl = std::max(std::sqrt(r.x * r.x + r.y * r.y), 1.f), pool = smoothstep(60, 15, rl);
+                                vel = V2{mix(vel.x, r.x / rl * 4.5f, pool), mix(vel.y, r.y / rl * 4.5f, pool)};
+                                foam = std::max(foam, pool);
+                            } else foam *= .1f + .6f * smoothstep(lipD + 4, lipD + 30, d);   // the tongue above the brink runs glassy
+                            uint32_t vi = water.add({x, wl, z}, {0, 1, 0}, Paint{rgb(0x34544a), M_WATER});
+                            setWaterFlow(water.v[vi], vel, std::min(foam, 1.f), std::max(0.f, wl - H(x, z)));
+                        }
+                    }
+                    for (int j = 0; j < nd; j++) for (int q = 0; q < nu; q++) {
+                        uint32_t i0 = base + uint32_t(j * (nu + 1) + q), i1 = i0 + nu + 1; water.quad(i0, i1, i1 + 1, i0 + 1);
                     }
                 }
-                for (int j = 0; j < nd; j++) for (int q = 0; q < nu; q++) {
-                    uint32_t i0 = base + uint32_t(j * (nu + 1) + q), i1 = i0 + nu + 1; water.quad(i0, i1, i1 + 1, i0 + 1);
+            }
+            // The Lower Falls: a curtain from the lip to the plunge pool, set in the notch, and its spray cloud.
+            {
+                V3 base{cx(764), floorAt(700) - .5f, -764};
+                float fallH = floorAt(800) + .5f - base.y;
+                k.add(plungeFalls(s, 101, 30, 44, fallH, rgb(0x2e302a)), M4::translate(base));
+                V3 dn{cx(700) - cx(756), 0, 56};
+                out->spray.push_back({{cx(756), waterAt(756), -756}, 44, fallH, normalize(dn)});
+            }
+            {   // Spruce on the talus down to the water, mostly on the east bank (as the photographs).
+                Rng r(7);
+                const GpuMesh* sp[3][3]; for (int v = 0; v < 3; v++) for (int dl = 0; dl < 3; dl++) sp[v][dl] = k.spruceMesh(v, 0, .3f, dl);
+                for (int n = 0, tries = 0; n < 500 && tries < 20000; tries++) {
+                    float d = r.range(250, 715), side = r.uni() < .75f ? 1.f : -1.f, x = cx(d) + side * (shore(d, side) + r.range(3, 45));
+                    float y = H(x, -d), wl = waterAt(d);
+                    float gx = H(x + 1.5f, -d) - H(x - 1.5f, -d), gz = H(x, -d - 1.5f) - H(x, -d + 1.5f);
+                    if (std::sqrt(gx * gx + gz * gz) / 3 > .95f || y < wl + 1.5f || y > wl + 70) continue;
+                    float sc = r.range(.7f, 1.4f);
+                    SetInst i; i.mesh = sp[r.below(3)][k.lod({x, y, -d}, sc * 10)];
+                    i.m = M4::trs({x, y - .3f, -d}, Q::ry(r.range(0, TAU)), {sc, sc * r.range(.9f, 1.2f), sc});
+                    i.var = r.uni(); i.tint = V3{.58f, .68f, .62f} * r.range(.8f, 1.05f); k.inst.push_back(i);
+                    n++;
                 }
             }
-        }
-        // The Lower Falls: a curtain from the lip to the plunge pool, set in the notch, and its spray cloud.
-        {
-            V3 base{cx(764), floorAt(700) - .5f, -764};
-            float fallH = floorAt(800) + .5f - base.y;
-            k.add(plungeFalls(s, 101, 30, 44, fallH, rgb(0x2e302a)), M4::translate(base));
-            V3 dn{cx(700) - cx(756), 0, 56};
-            out->spray.push_back({{cx(756), waterAt(756), -756}, 44, fallH, normalize(dn)});
-        }
-        {   // Spruce on the talus down to the water, mostly on the east bank (as the photographs).
-            Rng r(7);
-            const GpuMesh* sp[3][3]; for (int v = 0; v < 3; v++) for (int dl = 0; dl < 3; dl++) sp[v][dl] = k.spruceMesh(v, 0, .3f, dl);
-            for (int n = 0, tries = 0; n < 500 && tries < 20000; tries++) {
-                float d = r.range(250, 715), side = r.uni() < .75f ? 1.f : -1.f, x = cx(d) + side * (shore(d, side) + r.range(3, 45));
-                float y = H(x, -d), wl = waterAt(d);
-                float gx = H(x + 1.5f, -d) - H(x - 1.5f, -d), gz = H(x, -d - 1.5f) - H(x, -d + 1.5f);
-                if (std::sqrt(gx * gx + gz * gz) / 3 > .95f || y < wl + 1.5f || y > wl + 70) continue;
-                float sc = r.range(.7f, 1.4f);
-                SetInst i; i.mesh = sp[r.below(3)][k.lod({x, y, -d}, sc * 10)];
-                i.m = M4::trs({x, y - .3f, -d}, Q::ry(r.range(0, TAU)), {sc, sc * r.range(.9f, 1.2f), sc});
-                i.var = r.uni(); i.tint = V3{.58f, .68f, .62f} * r.range(.8f, 1.05f); k.inst.push_back(i);
-                n++;
-            }
-        }
-        // Dark spruce forest on both rims, thinning down the upper slopes.
-        {
-            Rng r(1);
-            const GpuMesh* sp[3][3]; for (int v = 0; v < 3; v++) for (int dl = 0; dl < 3; dl++) sp[v][dl] = k.spruceMesh(v, 0, .3f, dl);
-            for (int n = 0, tries = 0; n < 4200 && tries < 90000; tries++) {
-                float d = r.range(60, 1800), x = r.range(-1, 1) * (40 + d * .68f);
-                float y = H(x, -d), top = plateau(x, d, x < cx(d) ? -1.f : 1.f);
-                float gx = H(x + 2, -d) - H(x - 2, -d), gz = H(x, -d - 2) - H(x, -d + 2);
-                float slope = std::sqrt(gx * gx + gz * gz) / 4;
-                if (y < top - 45 || slope > (y > top - 6 ? .9f : .6f)) continue;
-                float sc = r.range(1.0f, 1.7f);
-                SetInst i; i.mesh = sp[r.below(3)][k.lod({x, y, -d}, sc * 10)]; i.m = M4::trs({x, y - .4f, -d}, Q::ry(r.range(0, TAU)), {sc, sc * r.range(.9f, 1.15f), sc});
-                i.var = r.uni(); i.tint = V3{.62f, .72f, .66f} * r.range(.8f, 1.05f); k.inst.push_back(i);
-                n++;
+            // Dark spruce forest on both rims, thinning down the upper slopes.
+            {
+                Rng r(1);
+                const GpuMesh* sp[3][3]; for (int v = 0; v < 3; v++) for (int dl = 0; dl < 3; dl++) sp[v][dl] = k.spruceMesh(v, 0, .3f, dl);
+                for (int n = 0, tries = 0; n < 4200 && tries < 90000; tries++) {
+                    float d = r.range(60, 1800), x = r.range(-1, 1) * (40 + d * .68f);
+                    float y = H(x, -d), top = plateau(x, d, x < cx(d) ? -1.f : 1.f);
+                    float gx = H(x + 2, -d) - H(x - 2, -d), gz = H(x, -d - 2) - H(x, -d + 2);
+                    float slope = std::sqrt(gx * gx + gz * gz) / 4;
+                    if (y < top - 45 || slope > (y > top - 6 ? .9f : .6f)) continue;
+                    float sc = r.range(1.0f, 1.7f);
+                    SetInst i; i.mesh = sp[r.below(3)][k.lod({x, y, -d}, sc * 10)]; i.m = M4::trs({x, y - .4f, -d}, Q::ry(r.range(0, TAU)), {sc, sc * r.range(.9f, 1.15f), sc});
+                    i.var = r.uni(); i.tint = V3{.62f, .72f, .66f} * r.range(.8f, 1.05f); k.inst.push_back(i);
+                    n++;
+                }
             }
         }
         // The decorated tree at the left edge of the picture, rooted on the spur by the snow edge (5-9 m out);

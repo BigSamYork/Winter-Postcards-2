@@ -27,7 +27,8 @@ cbuffer Scene : register(b0) {
     float4 skyAurora;   // rgb, cloudShade
     float4 skyMisc;     // meteor, _, _, _
     float4 backdropA;   // photo backdrop (src/render/backdrop.hpp): card px of its top-left, card px per photo px, on
-    float4 backdropB;   // rgb gain on the inverse-tonemapped photo
+    float4 backdropB;   // rgb gain on the inverse-tonemapped photo, sun over it
+    float4 backdropC;   // the card's lens: focal, horizon (close-ups turn the camera; the photograph stays on the card)
 };
 
 StructuredBuffer<float4> bones : register(t0);
@@ -40,6 +41,8 @@ Texture2DArray<float4> matSurf : register(t4);
 Texture2D<float4> backdropTex : register(t5);
 // Trees cut out of photographs (M_PHOTOTREE): colour and coverage; a card's layer is its object-space z.
 Texture2DArray<float4> treeTex : register(t6);
+// The backdrop's moving water: r river, g falls (src/render/backdrop.hpp).
+Texture2D<float4> backdropAnim : register(t7);
 SamplerComparisonState shadowCmp : register(s0);
 SamplerState linearClamp : register(s1);
 SamplerState wrapAniso : register(s2);
@@ -1016,17 +1019,40 @@ float3 invAces(float3 y) {
     return (-b - sqrt(max(b * b - 4 * a * c, 0))) / (2 * a);
 }
 
+// The photograph carried along `dir` (texture uv per pixel), `len` pixels per cycle at `rate` cycles a second: two
+// copies half a cycle apart, each faded out as it jumps back, so the pixels run without ever drifting far.
+float3 backdropFlow(float2 uv, float2 dir, float len, float rate, float2 dx, float2 dy) {
+    float c = TIME * rate, p0 = frac(c), p1 = frac(c + .5), w0 = 1 - abs(2 * p0 - 1);
+    float3 a = backdropTex.SampleGrad(linearClamp, uv - dir * len * (p0 - .5), dx, dy).rgb;
+    float3 b = backdropTex.SampleGrad(linearClamp, uv - dir * len * (p1 - .5), dx, dy).rgb;
+    return lerp(b, a, w0);
+}
+
 float4 PS_Sky(SkyOut i) : SV_Target {
     float4 p = mul(invViewProj, float4(i.ndc, 0.0001, 1)); p.xyz /= p.w;
     float3 d = normalize(p.xyz - camPos.xyz);
     float3 col = skyColor(d);
     // The photograph, seen through the card's lens by direction, so the planar reflection mirrors it too.
     if (backdropA.w > .5 && d.z < -.02) {
-        float2 card = float2(640 + lensP.x * d.x / -d.z, lensP.y - lensP.x * d.y / -d.z);
+        float2 card = float2(640 + backdropC.x * d.x / -d.z, backdropC.y - backdropC.x * d.y / -d.z);
         float W, H; backdropTex.GetDimensions(W, H);
         float2 uv = (card - backdropA.xy) / (backdropA.z * float2(W, H));
         if (all(uv > 0) && all(uv < 1)) {
-            float4 ph = backdropTex.Sample(linearClamp, uv);
+            float2 dx = ddx(uv), dy = ddy(uv), texel = 1 / float2(W, H);
+            float4 ph = backdropTex.SampleGrad(linearClamp, uv, dx, dy);
+            // Moving water, as Winter Postcards 1 moved it: the photograph itself flows. The falls pour down their
+            // streaks; the river runs downstream and ripples.
+            float2 an = backdropAnim.SampleGrad(linearClamp, uv, dx, dy).rg;
+            if (an.x + an.y > .004) {
+                float t = TIME, cardPx = 1 / backdropA.z;   // texture pixels per card pixel
+                float2 cuv = card / float2(1280, 600);
+                float2 rip = float2(.94 * sin(1.13 * t + 331 * cuv.y + 1.5 * sin(29 * cuv.x)), .33 * cos(.79 * t + 36 * cuv.x + 211 * cuv.y));
+                float2 ruv = uv + rip * cardPx * texel * an.x;
+                float3 river = backdropFlow(ruv, normalize(float2(-.45, 1)) * texel, 12, .8, dx, dy);
+                float3 falls = backdropFlow(uv, float2(0, 1) * texel, 30, 1.1, dx, dy);
+                ph.rgb = lerp(ph.rgb, river, an.x);
+                ph.rgb = lerp(ph.rgb, falls, an.y);
+            }
             float3 photo = invAces(ph.rgb) * backdropB.rgb;
             // The set's sun over the photograph (it lights the 3D set, so it should show where it is).
             float cs = dot(d, normalize(skySunDir.xyz));

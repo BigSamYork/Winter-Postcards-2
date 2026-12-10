@@ -17,6 +17,7 @@ const char* const kBackdrops[] = {
     nullptr,
     "mcdonald",   // 1  plate 22: Lake McDonald and the range, GlacierNPS, public domain
     "arctic",     // 2  plate 23: clouds and pack ice on the Chukchi Sea, USFWS Alaska, public domain
+    "yellowstone",   // 3  plate 1: the Lower Falls from Lookout Point in snow, YellowstoneNPS, public domain
 };
 
 struct Image { UINT w = 0, h = 0; std::vector<uint8_t> rgba; };
@@ -56,13 +57,19 @@ uint8_t fromLin(float c) {
     return uint8_t(std::lround(std::fmin(std::fmax(c, 0.f), 1.f) * 255));
 }
 
-ComPtr<ID3D11ShaderResourceView> build(Gpu& g, int id) {
-    Image col, msk;
-    if (!loadPart(id, false, col)) return nullptr;
-    bool hasMask = loadPart(id, true, msk) && msk.w == col.w && msk.h == col.h;
-    for (size_t p = 0; p < size_t(col.w) * col.h; p++) col.rgba[p * 4 + 3] = hasMask ? msk.rgba[p * 4 + 1] : 255;
-    // Mip chain (2x2 box in linear light, clamped at odd edges), so the half-size reflection pass does not alias.
-    std::vector<Image> chain{col};
+ComPtr<ID3D11ShaderResourceView> makeTexture(Gpu& g, std::vector<Image> chain, DXGI_FORMAT fmt) {
+    D3D11_TEXTURE2D_DESC td{}; td.Width = chain[0].w; td.Height = chain[0].h; td.MipLevels = UINT(chain.size()); td.ArraySize = 1;
+    td.Format = fmt; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    std::vector<D3D11_SUBRESOURCE_DATA> init;
+    for (auto& m : chain) init.push_back({m.rgba.data(), m.w * 4, 0});
+    ComPtr<ID3D11Texture2D> tex; if (FAILED(g.dev->CreateTexture2D(&td, init.data(), &tex))) return nullptr;
+    ComPtr<ID3D11ShaderResourceView> srv; if (FAILED(g.dev->CreateShaderResourceView(tex.Get(), nullptr, &srv))) return nullptr;
+    return srv;
+}
+
+// Mip chain by 2x2 box filtering (clamped at odd edges); rgb in linear light when srgb.
+std::vector<Image> mipChain(Image top, bool srgb) {
+    std::vector<Image> chain{std::move(top)};
     while (chain.back().w > 1 || chain.back().h > 1) {
         const Image& a = chain.back(); Image b; b.w = std::max(a.w / 2, 1u); b.h = std::max(a.h / 2, 1u);
         b.rgba.resize(size_t(b.w) * b.h * 4);
@@ -70,30 +77,45 @@ ComPtr<ID3D11ShaderResourceView> build(Gpu& g, int id) {
             UINT x0 = std::min(2 * x, a.w - 1), x1 = std::min(2 * x + 1, a.w - 1), y0 = std::min(2 * y, a.h - 1), y1 = std::min(2 * y + 1, a.h - 1);
             const uint8_t* q[4] = {&a.rgba[(size_t(y0) * a.w + x0) * 4], &a.rgba[(size_t(y0) * a.w + x1) * 4], &a.rgba[(size_t(y1) * a.w + x0) * 4], &a.rgba[(size_t(y1) * a.w + x1) * 4]};
             uint8_t* o = &b.rgba[(size_t(y) * b.w + x) * 4];
-            for (int ch = 0; ch < 3; ch++) o[ch] = fromLin((toLin(q[0][ch]) + toLin(q[1][ch]) + toLin(q[2][ch]) + toLin(q[3][ch])) * .25f);
-            o[3] = uint8_t((q[0][3] + q[1][3] + q[2][3] + q[3][3] + 2) / 4);
+            for (int ch = 0; ch < 4; ch++)
+                o[ch] = srgb && ch < 3 ? fromLin((toLin(q[0][ch]) + toLin(q[1][ch]) + toLin(q[2][ch]) + toLin(q[3][ch])) * .25f)
+                                       : uint8_t((q[0][ch] + q[1][ch] + q[2][ch] + q[3][ch] + 2) / 4);
         }
         chain.push_back(std::move(b));
     }
-    D3D11_TEXTURE2D_DESC td{}; td.Width = col.w; td.Height = col.h; td.MipLevels = UINT(chain.size()); td.ArraySize = 1;
-    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    std::vector<D3D11_SUBRESOURCE_DATA> init;
-    for (auto& m : chain) init.push_back({m.rgba.data(), m.w * 4, 0});
-    ComPtr<ID3D11Texture2D> tex; if (FAILED(g.dev->CreateTexture2D(&td, init.data(), &tex))) return nullptr;
-    ComPtr<ID3D11ShaderResourceView> srv; if (FAILED(g.dev->CreateShaderResourceView(tex.Get(), nullptr, &srv))) return nullptr;
-    return srv;
+    return chain;
 }
-} // namespace
 
-ID3D11ShaderResourceView* backdropTexture(Gpu& g, int id) {
-    if (id <= 0) return nullptr;
+struct Backdrop { ComPtr<ID3D11ShaderResourceView> colour, anim; };
+
+// Colour with the coverage (mask red) in alpha; the water mask (green river, blue falls) as its own texture.
+Backdrop build(Gpu& g, int id) {
+    Backdrop out;
+    Image col, msk;
+    if (!loadPart(id, false, col)) return out;
+    bool hasMask = loadPart(id, true, msk) && msk.w == col.w && msk.h == col.h;
+    Image anim; anim.w = col.w; anim.h = col.h; anim.rgba.assign(col.rgba.size(), 0);
+    for (size_t p = 0; p < size_t(col.w) * col.h; p++) {
+        col.rgba[p * 4 + 3] = hasMask ? msk.rgba[p * 4] : 255;
+        if (hasMask) { anim.rgba[p * 4] = msk.rgba[p * 4 + 1]; anim.rgba[p * 4 + 1] = msk.rgba[p * 4 + 2]; }
+    }
+    out.colour = makeTexture(g, mipChain(std::move(col), true), DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+    out.anim = makeTexture(g, mipChain(std::move(anim), false), DXGI_FORMAT_R8G8B8A8_UNORM);
+    return out;
+}
+
+Backdrop& cached(Gpu& g, int id) {
     static std::mutex lock;
-    static std::map<int, ComPtr<ID3D11ShaderResourceView>> cache;
+    static std::map<int, Backdrop> cache;
     std::lock_guard<std::mutex> hold(lock);
     auto it = cache.find(id);
     if (it == cache.end()) it = cache.emplace(id, build(g, id)).first;
-    return it->second.Get();
+    return it->second;
 }
+} // namespace
+
+ID3D11ShaderResourceView* backdropTexture(Gpu& g, int id) { return id > 0 ? cached(g, id).colour.Get() : nullptr; }
+ID3D11ShaderResourceView* backdropAnimTexture(Gpu& g, int id) { return id > 0 ? cached(g, id).anim.Get() : nullptr; }
 
 namespace {
 // tools/make_trees.py prints the tip and width of each card.
