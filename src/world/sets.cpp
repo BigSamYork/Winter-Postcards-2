@@ -1569,7 +1569,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             bool snow = y > top - .6f && polyDist(edge, x, z) > .8f;
             return snow ? Paint{SNOW * .9f, M_SNOW} : Paint{mix(rgb(0x372a22), rgb(0x5a4838), .5f + .5f * noise2(x * .2f, z * .2f, 146)), M_CLIFF};
         });
-        water.grid(-600, -152, 600, -5, 60, 40, [sea](float, float) { return sea; }, [](float, float, float, V3) { return Paint{rgb(0x0a1430), M_WATER}; });
+        water.grid(-1600, -3000, 1600, -5, 80, 120, [sea](float, float) { return sea; }, [](float, float, float, V3) { return Paint{rgb(0x0a1430), M_WATER}; });
         e.reflections = true; e.waterLevel = sea;
         M4 lt = M4::trs(base, Q::ry(.3f), {ls, ls, ls});
         k.add(lighthouse(s, &k.lights, &lt), lt);

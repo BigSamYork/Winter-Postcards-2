@@ -568,7 +568,7 @@ Surf material(PSIn i, float3 V) {
                 if (o < 2) fT += f2 * (o == 0 ? .6 : .4);
             }
             float rough = saturate(length(vel) / 3);           // faster water is choppier
-            s.n = normalize(N + float3(nxy.x, 0, nxy.y) * (.18 + .22 * rough) * (mini ? 1.3 : 1));
+            s.n = normalize(N + float3(nxy.x, 0, nxy.y) * (.07 + .12 * rough) * (mini ? 1.3 : 1));
             float3 Vv = normalize(camPos.xyz - wp);
             float cosv = max(Vv.y, .12);
             float2 bedXZ = wp.xz - Vv.xz / cosv * depth * .75 + nxy * depth * .12;
@@ -583,25 +583,53 @@ Surf material(PSIn i, float3 V) {
             cover = lerp(cover, smoothstep(.22, .85, foamAmt), saturate((px - .15) / .5));
             s.foam = cover;
             s.albedo = lerp(s.albedo, float3(.88, .91, .93), cover);
+            // Long exposure, as the photographs' rivers are: the ripple layer smeared along the current into soft,
+            // milky streaks that run with it, brighter where the water runs fast.
+            float sp = length(vel);
+            if (sp > .05 && tex) {
+                float2 fd = vel / sp, fn = float2(-fd.y, fd.x);
+                float wa = .4 * sc, wl2 = 7 * sc;
+                float2 q = float2(dot(wp.xz, fn) / wa, dot(wp.xz, fd) / wl2 - t * sp * .06);
+                float2 qx = float2(dot(gWdx.xz, fn) / wa, dot(gWdx.xz, fd) / wl2), qy = float2(dot(gWdy.xz, fn) / wa, dot(gWdy.xz, fd) / wl2);
+                float a = matSurf.SampleGrad(wrapAniso, float3(q, T_WATER), qx, qy).z;
+                float b = matSurf.SampleGrad(wrapAniso, float3(q * float2(.53, .61) + .29, T_WATER), qx * .53, qy * .61).z;
+                float silk = smoothstep(.25, .85, a * .6 + b * .4) * (.35 + .65 * saturate(sp / 2.5));
+                s.albedo = lerp(s.albedo, float3(.62, .74, .76), saturate(silk * .55 + .12 * saturate(sp / 2)) * (1 - cover));
+                s.foam = max(s.foam, silk * .35);
+            }
             s.n = normalize(lerp(s.n, N, cover * .5));
             s.specMax = 25;   // sun glitter: bright, but within the half-float target
             s.rough = lerp(.07, .7, cover); s.wrap = .4 * cover; s.sss = .5 * cover; s.sssColor = float3(.6, .8, .85); s.glint = .3 * cover;
             if (i.mat.y > 0) s.emit += s.albedo * i.mat.y * .6;   // the canyon's night glow (instead of the generic one)
         } else {
-            // Lakes and the sea: the GIMP ripple layer at two scales drifting slowly with the wind, over a slow swell;
-            // far off the mips average it out and the water lies glassy. Without textures, animated value noise.
-            float3 g = vnoiseD(float3(wp.x * .12 + t * .03, t * .05, wp.z * .12 - t * .04)).xyz;
-            if (tex) {
-                float sc = mini ? 1.6 : 1;
-                float2 n1, n2; float f1, f2;
-                flowLayer(wp, float2(.18, -.08), 2.4 * sc, 3.2, 0, true, n1, f1);
-                flowLayer(wp, float2(.1, -.05), 9 * sc, 6.5, .5, true, n2, f2);
-                float2 nxy = n1 * .6 + n2 * .5;
-                s.n = normalize(N + float3(nxy.x + g.x * .3, 0, nxy.y + g.z * .3) * .11);
-            } else {
-                g = vnoiseD(float3(wp.x * 1.5 + t * .3, t * .4, wp.z * 1.5 - t * .9)).xyz + .5 * vnoiseD(float3(wp.x * 4 - t, t, wp.z * 5 + t * 2)).xyz;
-                s.n = normalize(N + float3(g.x, 0, g.z) * .06);
+            // Lakes and the sea, as the photographs show them: long, low swells running in toward the shore and fine
+            // wind ripples stretched across the view. Perspective packs them into horizontal bands, and their slopes
+            // along the view stretch the reflection into streaks. Each wave fades out once it is finer than a few
+            // pixels, so the far water lies glassy instead of averaging into mottle.
+            float fp = max(length(gWdx), length(gWdy)) + 1e-4;
+            float sc = mini ? 1.5 : 1;
+            float2 sl = 0;
+            const float4 W[4] = { float4(.12, 1, 9.0, .030), float4(-.38, 1, 5.3, .028), float4(.55, 1, 3.1, .024), float4(-.2, 1, 1.7, .02) };
+            const float TAU = 6.2831853;
+            [unroll] for (int k = 0; k < 4; k++) {
+                float2 d = normalize(W[k].xy); float lam = W[k].z * sc, kk = TAU / lam;
+                float ph = kk * dot(d, wp.xz) - sqrt(9.8 * kk) * t * .6 + k * 1.7;
+                sl += d * (W[k].w * cos(ph) * saturate(lam / (fp * 6) - 1));
             }
+            if (tex) {
+                float tile = 1.4 * sc;
+                float2 u0 = float2(wp.x / (tile * 3), -wp.z / tile) + float2(.013, .021) * t;
+                float2 u1 = float2(wp.x / (tile * 2.2), -wp.z / (tile * .8)) + float2(-.017, .029) * t + .37;
+                float2 dx0 = float2(gWdx.x / (tile * 3), -gWdx.z / tile), dy0 = float2(gWdy.x / (tile * 3), -gWdy.z / tile);
+                float2 n0 = matSurf.SampleGrad(wrapAniso, float3(u0, T_WATER), dx0, dy0).xy * 2 - 1;
+                float2 n1 = matSurf.SampleGrad(wrapAniso, float3(u1, T_WATER), dx0 * 1.36, dy0 * 1.25).xy * 2 - 1;
+                sl += (n0 + n1) * .035 * saturate(tile * .25 / (fp * 4) - .5);
+            } else {
+                float4 g = vnoiseD(float3(wp.x * 1.2 + t * .3, t * .4, wp.z * 4 - t * .9));
+                sl += g.xz * .02;
+            }
+            s.n = normalize(N - float3(sl.x, 0, sl.y) * (mini ? 1.3 : 1));
+            s.rough = .02;
         }
     } else if (m == 8 || m == 9) { // wood / bark
         s.rough = .8;
@@ -848,7 +876,8 @@ float4 shadeSurface(PSIn i, bool front) {
         bool river = m == 7 && i.wkind.x > .5;
         float3 refl;
         if (lensP.w > .5 && fogParams.w < .5) {
-            float2 uv = i.pos.xy * screen.zw + N.xz * (m == 7 ? (river ? .035 : .02) : .006);
+            float2 bend = m == 7 ? (river ? N.xz * .035 : float2(N.x * .012, N.z * .07)) : N.xz * .006;
+            float2 uv = i.pos.xy * screen.zw + bend;
             refl = reflectionTex.SampleLevel(linearClamp, uv, m == 6 ? 0.8 : 0).rgb;
         } else {
             float3 r = reflect(-V, N); refl = lerp(skyHorizon.rgb, skyZenith.rgb, saturate(r.y * 2)) * 1.2;
@@ -857,7 +886,13 @@ float4 shadeSurface(PSIn i, bool front) {
         }
         fres *= 1 - s.foam;   // foam does not mirror
         float3 body = lightSurface(s, i.wpos, V, sh);
-        col = lerp(body, refl, fres * (m == 7 ? .95 : .65));
+        if (m == 7 && !river) {
+            // Still water is almost all reflection at these low angles (a photograph shows it nearly as bright as the
+            // sky above the horizon); beneath it only a dark body lit by the sky, not the sun.
+            float fw = (0.02 + 0.98 * pow(1 - nv, 3)) * (1 - s.foam);
+            float3 deep = s.albedo * (skyAmb.rgb * .6 + groundAmb.rgb * .2) + s.emit;
+            col = lerp(deep, refl, saturate(fw * 1.05));
+        } else col = lerp(body, refl, fres * (m == 7 ? .95 : .65));
         float3 L = normalize(sunDir.xyz), H = normalize(L + V);
         col += sunColor.rgb * pow(saturate(dot(N, H)), 400) * 2 * sh * (1 - s.foam);
     } else col = lightSurface(s, i.wpos, V, sh);
