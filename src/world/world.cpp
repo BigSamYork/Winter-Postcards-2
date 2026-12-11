@@ -145,7 +145,7 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.time = t; ci.seed = in.seed; ci.bearStart = in.bearStart; ci.yetiStart = in.yetiStart;
     ChoreoOut& co = lastChoreo; choreograph(ci, co);
 
-    f.lens = co.lens; f.style = in.style; f.time = t; f.stepTime = float(t);
+    f.lens = co.lens; f.style = in.style; f.time = t; f.stepTime = float(t); f.fluidTime = float(in.time);
     if (S.camPitch != 0 || S.camPos.y != 0) { f.lens.pitch = S.camPitch; f.lens.pos = S.camPos; }
     const SetEnv& E = S.env;
     f.sky = E.sky; f.fog = E.fog; f.sunDir = normalize(E.sunDir); f.sunColor = E.sunColor; f.skyAmbient = E.skyAmb; f.groundAmbient = E.groundAmb;
@@ -167,8 +167,37 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
             f.sky.aurora = (k % 5 == 0 ? 0.f : gate) * (.67f + .23f * float(std::sin(in.evening * .37)) + .1f * float(std::sin(in.evening * 1.58)));
         } else f.sky.aurora = .77f + .22f * float(std::sin(in.evening * .081));
     }
-    bool meteorPlate = in.plate == 5 || in.plate == 14 || in.plate == 17 || in.plate == 19 || in.plate == 21;
-    f.sky.meteor = meteorPlate && in.seed % 3 == 0 ? float((t - (9. + in.seed % 8)) / .96) : -1.f;
+    // Random realistic shooting stars across ALL nighttime scenes (deterministic per seed + time slot).
+    f.sky.meteor = -1.f;
+    if (E.night || E.sky.stars >= 0.10f) {
+        constexpr double kMeteorWindow = 18.0;
+        int slot = int(std::floor(std::max(0.0, in.time) / kMeteorWindow));
+        uint32_t mh = shuffleKey(in.seed ^ uint32_t(slot + 1) * 0x6c8e9cf5u ^ uint32_t(in.plate) * 0x27d4eb2du);
+        if ((mh % 100u) < 44u) {
+            double onset = slot * kMeteorWindow + 2.5 + hash01(mh ^ 0x11u) * 12.5;
+            double dur = 0.55 + hash01(mh ^ 0x22u) * 0.45;
+            double prog = (in.time - onset) / dur;
+            if (prog >= 0.0 && prog < 1.0 && f.lens.horizon > 40.f) {
+                // Compute start/end rays directly in card sky pixels so the meteor is guaranteed visible
+                // inside the night sky band for every lens (horizon 153..375 px).
+                float dirX = (mh & 256u) ? 1.f : -1.f;
+                float px0 = mix(160.f, 1120.f, hash01(mh ^ 0x33u));
+                float py0 = mix(14.f, f.lens.horizon * 0.42f, hash01(mh ^ 0x44u));
+                float dpx = dirX * mix(220.f, 440.f, hash01(mh ^ 0x55u));
+                if (px0 + dpx > 1220.f || px0 + dpx < 60.f) dpx = -dpx;
+                float dpy = mix(f.lens.horizon * 0.16f, f.lens.horizon * 0.36f, hash01(mh ^ 0x66u));
+                float py1 = std::min(f.lens.horizon * 0.80f, py0 + dpy);
+                auto skyRay = [&](float px, float py) {
+                    return normalize(V3{(px - 640.f) / f.lens.focal, (f.lens.horizon - py) / f.lens.focal, -1.f});
+                };
+                f.sky.meteor = float(prog);
+                f.sky.meteorStart = skyRay(px0, py0);
+                f.sky.meteorEnd = skyRay(px0 + dpx, py1);
+                f.sky.meteorBright = mix(1.15f, 1.85f, hash01(mh ^ 0x77u));
+                f.sky.meteorTint = hash01(mh ^ 0x88u);
+            }
+        }
+    }
 
     // Static set.
     Instance si; si.variation = 0;
@@ -200,7 +229,7 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
         auto puff = [&](V3 off, float size, float alpha, float lit) {
             V3 p = m.foot + side * off.x + V3{0, off.y, 0} + m.drift * off.z;
             Particle s; s.pos = p + normalize(lensEye - p) * size * .8f; s.size = size; s.kind = 4;
-            s.color = (mini ? V3{1.f, 1.f, 1.03f} : V3{.92f, .95f, 1.f}) * lit; s.alpha = alpha;
+            s.color = (mini ? V3{.96f, .97f, 1.f} : V3{.88f, .92f, .97f}) * lit; s.alpha = alpha * m.opacity;
             f.particles.push_back(s);
         };
         Rng r(4127);

@@ -33,7 +33,11 @@ enum Mat : uint8_t {
     M_SKINFINE = 43,    // realistic skin (Claudia's face): subsurface, pores; the same in both styles
     M_PHOTOTREE = 44,   // a tree cut out of a photograph (textures/trees), on a camera-facing card: object x -.5..5,
                         // y 0..1 is the card; vertex colour red (x 255) is the layer. Alpha-tested (GpuMesh::cutout).
-    M_SIGN = 45         // painted wooden signboard (textures/signs, RCDATA 900+): flow.xy = uv, flow.z * 255 = layer
+    M_SIGN = 45,        // painted wooden signboard (textures/signs, RCDATA 900+): flow.xy = uv, flow.z * 255 = layer
+    M_HORSECOAT = 46,   // horse coat (short directional glossy hair texture, layer 26)
+    M_REINDEERFUR = 47, // reindeer winter pelage (coarse clumped fur texture, layer 27)
+    M_BLINKLAMP = 48,   // festive Christmas bulb that twinkles, blinks and flashes in the shader
+    M_ANIMALHAIR = 49   // real animal hair (horse mane & tail): anisotropic strand shading along setStrand's direction
 };
 
 struct Vertex {
@@ -51,9 +55,11 @@ struct Paint { V3 color{1, 1, 1}; uint8_t mat = M_INSTANCE; }; // color in linea
 // for instances without a bone palette). b[1] is the kind:
 //   1 flowing surface: w = velocity x, z (m/s, 128 + 16 v), foam 0..1, depth 0..4 m
 //   2 falling curtain: w = across -1..1, drop 0..1 (lip to foot), aeration bias 0..1; b[2] = height (m)
+//   3 open ocean waves: w[0] = shore distance (0..25 m), w[1] = floe/ice-edge foam 0..1
 // Kind 0 (every other vertex) is still water. Keep in sync with shaders/scene.hlsl (waterData).
 void setWaterFlow(Vertex& v, V2 velocity, float foam, float depth);
 void setFallsCurtain(Vertex& v, float across, float drop, float aeration, float height);
+void setOceanWave(Vertex& v, float shoreDist, float floeFoam);
 // Spray-soaked canyon rock (M_TUFF in static sets, kind 0): w[1] = wetness 0..1 (no snow, dark and glossy).
 void setRockWet(Vertex& v, float wet);
 // Hair strand direction (unit, bind space) for M_HAIRFINE on a vertex rigid to one bone (w[1..3] = 0): kept in the

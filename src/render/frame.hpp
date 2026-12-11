@@ -49,6 +49,8 @@ struct SkyDesc {
     float stars = 0, aurora = 0, clouds = .3f, cloudShade = .5f;
     V3 auroraColor{.2f, 1.f, .5f};
     float meteor = -1;
+    V3 meteorStart{-.3f, .55f, -1.f}, meteorEnd{.25f, .38f, -1.f};
+    float meteorBright = 1.f, meteorTint = 0.f;
     float milkyWay = 0;   // 0..1 Milky Way band (desert / salt-flat skies)
 };
 
@@ -88,6 +90,7 @@ struct FrameDesc {
     Style style = Style::Storybook;
     double time = 0;        // scene clock (seconds)
     float stepTime = 0;     // time used for stop-motion stepping noise
+    float fluidTime = 0;    // continuous unstepped clock (waterfall, ocean waves)
     V3 sunDir{-.6f, .7f, .4f};  // direction toward the key light
     V3 sunColor{2.4f, 2.2f, 2.0f};
     V3 skyAmbient{.35f, .42f, .55f}, groundAmbient{.30f, .30f, .32f};

@@ -359,31 +359,123 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         e.sky.sunDir = normalize({.345f, .16f, -1}); e.sky.sunColor = {2.6f, 1.7f, 1.2f}; e.sky.sunSize = .9f; e.sky.sunGlow = .55f; e.sky.clouds = .15f; e.sky.cloudShade = .5f;
         e.fog = {{.74f, .76f, .84f}, .0018f, .015f, 30}; e.exposure = .82f; e.bloom = .6f;
         e.reflections = true; e.waterLevel = -.24f;
-        // Near snow bank (sastrugi) where the bears walk, ending in a wet rim above the open lead.
-        auto bankEdge = [](float x) { return -11.2f - 1.2f * std::sin(x * .21f) - .6f * std::sin(x * .53f + 1.f); };
-        k.stat.grid(-40, -16, 40, 3, 120, 76, k.flat([&](float x, float z) {
-            float edge = bankEdge(x);
-            float sastrugi = .07f * std::sin(x * 1.1f + z * .35f + 2 * noise2(x * .3f, z * .3f, 3)) * smoothstep(-3, -6, z);
-            float base = .06f * fbm2(x * .2f, z * .2f, 3, 5) + sastrugi;
-            float drop = smoothstep(edge + .9f, edge - .4f, z);
-            return mix(base, -.5f, drop);
-        }), [&](float x, float y, float z, V3 n) {
-            float edge = bankEdge(x);
-            if (z < edge + .25f && z > edge - .7f) return Paint{rgb(0x8fb4c4), M_ICE};  // wet rim
-            return n.y < .6f ? Paint{rgb(0xb8d4e4), M_ICE} : Paint{SNOW, M_SNOW};
-        });
-        // Open lead (dark water) and floes beyond.
-        water.grid(-400, -60, 400, -8, 40, 26, [](float, float) { return -.24f; }, [](float, float, float, V3) { return Paint{rgb(0x1a2236), M_WATER}; });
-        Rng r(23);
-        for (int n = 0; n < 55; n++) {
-            float z = -mix(24.f, 60.f, r.uni()), x = r.range(-90, 90), R = r.range(2.5f, 9.f);
-            // Keep the open lead clear in view: the whale surfaces between z -23 and -18.
-            if (z + R > -24.f && std::fabs(x) - R < 18.f) continue;
-            k.add(iceFloe(s, 230u + uint32_t(n), R, .35f), M4::trs({x, -.3f, z}, Q::ry(r.range(0, 6))));
+        // Near snow bank (sastrugi) conformal to bankEdge(x) so the ice shelf has an organic curve with zero
+        // grid stair-stepping, ending in a bevelled icy overhang and wet blue-grey shelf face into the ocean.
+        auto bankEdge = [](float x) {
+            return -11.2f - 1.2f * std::sin(x * .21f) - .6f * std::sin(x * .53f + 1.f)
+                   - .32f * std::sin(x * 1.15f + .4f) - .16f * std::cos(x * 2.4f);
+        };
+        {
+            const int nx = 180, nz = 84;
+            const float x0 = -46.f, x1 = 46.f;
+            auto hFlat = k.flat([&](float x, float z) {
+                float sastrugi = .065f * std::sin(x * 1.1f + z * .35f + 2 * noise2(x * .3f, z * .3f, 3)) * smoothstep(-3, -6, z);
+                return .055f * fbm2(x * .2f, z * .2f, 3, 5) + sastrugi;
+            });
+            auto sampleBank = [&](int ix, int iz, V3& pos, Paint& pt) {
+                float fx = ix / float(nx), fz = iz / float(nz);
+                float x = mix(x0, x1, fx);
+                float edge = bankEdge(x);
+                // fz in [0, 0.84]: snowy terrace from z = +3 to z = edge; [0.84, 1.0]: bevelled icy shelf lip down to y = -0.80.
+                float z, y;
+                if (fz <= 0.84f) {
+                    float u = fz / 0.84f;
+                    z = mix(3.f, edge, u);
+                    float lip = .035f * std::exp(-std::pow((u - 0.94f) / 0.06f, 2.f));
+                    y = hFlat(x, z) + lip;
+                    float edgeSnow = smoothstep(0.92f, 1.0f, u);
+                    pt = edgeSnow > 0.45f ? Paint{mix(SNOW, rgb(0xb8d4e4), (edgeSnow - .45f) * 1.4f), M_SNOW} : Paint{SNOW, M_SNOW};
+                } else {
+                    float u = (fz - 0.84f) / 0.16f;
+                    float shelfOut = 0.72f * u;
+                    z = edge - shelfOut;
+                    float topY = hFlat(x, edge) + .02f;
+                    // Rounded snow-ice lip curving down into translucent wet blue-grey ice below water level.
+                    float drop = u * u * (3.f - 2.f * u);
+                    y = mix(topY, -.78f, drop) + .025f * noise2(x * 1.9f, u * 4.f, 23);
+                    if (u < 0.24f) pt = Paint{mix(SNOW * .96f, rgb(0xa8cce0), u / .24f), M_SNOW};
+                    else {
+                        float wet = smoothstep(0.24f, 0.72f, u);
+                        pt = Paint{mix(rgb(0x88b8cc), rgb(0x365e74), wet), M_ICE};
+                    }
+                }
+                pos = {x, y, z};
+            };
+            std::vector<V3> pts(size_t((nx + 1) * (nz + 1)));
+            std::vector<Paint> pnts(pts.size());
+            for (int iz = 0; iz <= nz; iz++) for (int ix = 0; ix <= nx; ix++) {
+                size_t idx = size_t(iz * (nx + 1) + ix);
+                sampleBank(ix, iz, pts[idx], pnts[idx]);
+            }
+            uint32_t base = uint32_t(k.stat.v.size());
+            for (int iz = 0; iz <= nz; iz++) for (int ix = 0; ix <= nx; ix++) {
+                int iL = std::max(0, ix - 1), iR = std::min(nx, ix + 1);
+                int jD = std::max(0, iz - 1), jU = std::min(nz, iz + 1);
+                V3 dx = pts[size_t(iz * (nx + 1) + iR)] - pts[size_t(iz * (nx + 1) + iL)];
+                V3 dz = pts[size_t(jU * (nx + 1) + ix)] - pts[size_t(jD * (nx + 1) + ix)];
+                V3 n = normalize(cross(dz, dx));
+                if (n.y < 0 && iz <= int(nz * 0.84f)) n = n * -1.f;
+                size_t idx = size_t(iz * (nx + 1) + ix);
+                k.stat.add(pts[idx], n, pnts[idx]);
+            }
+            for (int iz = 0; iz < nz; iz++) for (int ix = 0; ix < nx; ix++) {
+                uint32_t a = base + uint32_t(iz * (nx + 1) + ix), b = a + uint32_t(nx + 1);
+                k.stat.quad(a, a + 1, b + 1, b);
+            }
         }
-        // The sky and the pack ice to the horizon: the US Fish and Wildlife Service's photograph of clouds and ice on
-        // the Chukchi Sea (public domain), its horizon on the lens horizon, warmed toward the low sun, which is drawn
-        // over it. The 3D water, floes and bank meet its far ice field about 60 m out.
+        // Low pancake/slush ice rafts floating naturally along the shelf edge + distant pack-ice floes flanking the
+        // open ocean lead (keeping whale corridor z -24..-18 and center vista clear so waves run to the horizon).
+        struct FloeRec { float x, z, r; };
+        std::vector<FloeRec> floes;
+        Rng r(23);
+        for (int n = 0; n < 38; n++) {
+            float x = r.range(-36, 36);
+            float z = bankEdge(x) - r.range(0.55f, 3.2f);
+            float R = r.range(0.55f, 1.55f);
+            float thick = r.range(0.06f, 0.11f);
+            k.add(iceFloe(s, 2300u + uint32_t(n), R, thick, 0.85f), M4::trs({x, -.24f - thick * .45f, z}, Q::ry(r.range(0, 6))));
+            floes.push_back({x, z, R});
+        }
+        for (int n = 0; n < 34; n++) {
+            float z = -mix(28.f, 120.f, r.uni()), x = r.range(-120, 120), R = r.range(2.2f, 7.5f);
+            // Keep central open ocean vistas & whale surfacing corridor clear so ocean waves run cleanly to horizon.
+            if (std::fabs(x) - R < 24.f && z > -55.f) continue;
+            if (std::fabs(x) - R < 14.f) continue;
+            k.add(iceFloe(s, 230u + uint32_t(n), R, .38f), M4::trs({x, -.28f, z}, Q::ry(r.range(0, 6))));
+            floes.push_back({x, z, R});
+        }
+        // Live 3D Arctic Ocean extending all the way to the horizon (z = -8 to -3000) with non-linear Z spacing so
+        // near/mid-field Gerstner waves have fine vertex resolution while far swells reach the horizon smoothly.
+        {
+            const int nx = 144, nz = 96;
+            uint32_t base = uint32_t(water.v.size());
+            for (int iz = 0; iz <= nz; iz++) {
+                float fz = iz / float(nz);
+                float z = -8.f - 2992.f * std::pow(fz, 2.85f);
+                float halfSpan = 38.f + (-z) * 0.96f;
+                for (int ix = 0; ix <= nx; ix++) {
+                    float fx = ix / float(nx) * 2.f - 1.f;
+                    float x = fx * halfSpan;
+                    float shoreD = std::max(0.f, bankEdge(x) - z);
+                    float floeFoam = 0.f;
+                    if (-z < 140.f) {
+                        for (const auto& fl : floes) {
+                            float dd = std::hypot(x - fl.x, z - fl.z) - fl.r;
+                            if (dd < 2.5f) floeFoam = std::max(floeFoam, sat(1.f - std::max(dd, 0.f) / 1.8f));
+                        }
+                    }
+                    uint32_t vid = water.add({x, -.24f, z}, {0, 1, 0}, {rgb(0x16283e), M_WATER});
+                    setOceanWave(water.v[vid], shoreD, floeFoam);
+                }
+            }
+            for (int iz = 0; iz < nz; iz++) for (int ix = 0; ix < nx; ix++) {
+                uint32_t a = base + uint32_t(iz * (nx + 1) + ix), b = a + uint32_t(nx + 1);
+                water.quad(a, a + 1, b + 1, b);
+            }
+        }
+        // The sky above the horizon: the US Fish and Wildlife Service's Chukchi Sea sky/clouds photograph (public
+        // domain), aligned to the lens horizon (row 243) so the live 3D ocean waves below cover to the horizon and
+        // mirror the sunlit Arctic sky above.
         e.backdrop = {2, 0, 243 - 1240 * 2560.f / 3840 * .5f, .5f, 1.f, {1.08f, .98f, .95f}, 1.f};
         out->actionCenter = lens.ground(640, 494);
         break;
@@ -1351,7 +1443,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             e.sunColor = V3{1.f, 1.f, 1.05f} * 1.1f; e.skyAmb = {.5f, .54f, .62f}; e.groundAmb = {.42f, .42f, .46f};
             e.sky.horizon = {.8f, .82f, .86f}; e.sky.zenith = {.62f, .66f, .74f}; e.sky.groundHaze = {.78f, .8f, .84f};
             e.exposure = 1.f; e.climate = .5f; e.saturation = .85f;
-            // (The photograph has its own spray cloud; a 3D one in front of it read as a ball of cotton wool.)
+            // Photo-aligned swirling plunge-pool mist at the foot of the Lower Falls (card px ~650, 474) to softly
+            // mask the motion transition from vertical plunging water to downstream river flow without reading opaque.
+            out->spray.push_back({lens.at(650, 474, 220), 14.5f, 18.f, normalize(V3{-.34f, .24f, .91f}), .11f});
         } else {
             k.stat.grid(-220, -320, 220, -14, 352, 204, Hc, paint);
             k.stat.grid(-620, -900, 620, -318, 496, 291, Hc, paint);
