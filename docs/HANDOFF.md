@@ -1,8 +1,55 @@
-# HANDOFF: Winter Postcards 2 (session 9 → next session)
+# HANDOFF: Winter Postcards 2 (session 10 → next session)
 
 Read this first, then `PLAN.md`. Everything listed as done below was compiled, run and inspected.
 `README.md` (build, keys, tools) and `docs/ARCHITECTURE.md` (how a frame is made) are now the stable overview.
 This file holds the working state.
+
+## Session 10, Agent A (places, sign text, Trempealeau buildings, backdrops, depot, tracks, tree cards)
+Branch `session-10-sets`, rebased cleanly onto Agent B's merged `session-9` (`261a3c6`).
+- **A1 — Sign lettering:** `tools/make_signs.py` generates 20 crisp 768 × 256 RGBA PNG signboards in `textures/signs/`
+  using Windows' built-in Georgia font (no font files committed), embedded as RCDATA 900–919 and bound as `signTex`
+  on `t8` (`src/render/backdrop.cpp`, `src/render/renderer.cpp`). New material `M_SIGN = 45` (`mesh.hpp`, `scene.hlsl`)
+  uses the alpha gold-leaf mask for gleaming painted gold in Storybook and warm hand-painted wood in Miniature.
+  `MeshData::signFace` encodes `(u, v, layer)` in `b[1..3]` (skinned actor meshes) or `w[0..2]` (rigid static meshes).
+  - **Plate 21:** all 12 Driftless Region town names (`TREMPEALEAU`, `STRUM`, `OSSEO`, `WHITEHALL`, `PIGEON FALLS`,
+    `WINONA`, `ARCADIA`, `BLAIR`, `ETTRICK`, `GALESVILLE`, `ALMA`, `PRAIRIE DU CHIEN`), picked per visit by
+    `H(0xc39d5a17) % 12` in `World::compose`.
+  - **Plates 24, 25, 26:** `EVERGREEN` station sign, `CUTTER LANE` and `SLED HILL` signboards (board geometry
+    re-centred on `j[17].z`, hanging icicles on bones 1–12 and corner frost/berries on 13–16 matching upstream
+    `signboard()`), plus `CANDLE & CLOVE` (market stall), `SOLSTICE MILL` (windmill), and `No. 24` / `EVERGREEN
+    VALLEY RAILWAY` / `PARLOUR` boards on the Express train. Shifted one plate-26 lit spruce slightly right so
+    `CUTTER LANE` is completely unobstructed.
+  - Evidence: `studies/r1/s10/signs/_signs_v3.jpg` (close-ups in both styles and multiple plate-21 seeds).
+- **A2 — Downtown Trempealeau's buildings (plate 21):** rebuilt `sets.cpp` case 21 from the local reference photos
+  (never committed): the **1888 Hankey Building** (deep red brick, aged limestone belt courses, mullioned storefront,
+  round-arched upper window with amber fanlight under a stone pediment, and the projecting octagonal corner turret
+  with conical shingled roof, finial, and eaves lights), the **1895 Masonic Building** (two-story red brick hall +
+  low one-story annex with dark hunter-green storefront/cornice and maroon awnings, its raised front parapet hiding
+  Peek's legs as she peeks over at px 902), and the white clapboard **Trempealeau Hotel** with forest-green trim and
+  peaked false-front gable. Widened backdrop 5 (`trempealeau`) to `x0 = 0, scale = 0.64` so no vertical backdrop edge
+  appears above the lower Hankey cornice. Evidence: `studies/r1/s10/trempealeau/_p21_v2.jpg`.
+- **A3 — Photographic backdrops for all remaining landscape plates:** 8 new public-domain / CC0 backdrops added to
+  `tools/fetch-backdrops.ps1`, `tools/make_backdrops.py` (added bottom-connected `flood_sky_mask` for cloudy/gradient
+  skies), `textures/backdrops/SOURCES.md`, `src/player.rc` (506–513 / 606–613), `backdrop.cpp` and `sets.cpp`:
+  `zion_overlook` (plate 5), `grand_canyon` (plate 16), `joshua_tree` (plate 18), `death_valley` (plate 19),
+  `rainier_peak` (plates 11 & 25), `robson_ridge` (plates 2, 17, 24 & 29), `superior_shore` (plates 14 & 20), and
+  `alpine_crest` (plates 4, 10, 26, 28, 30 & 31). Removed the replaced procedural mountain/canyon grids and rebuilt
+  plate 12's bare American elm with an arching 7-limb vase crown and fine weeping twigs.
+  Evidence: `studies/r1/s10/backdrops/_s10_places_a.jpg`, `_s10_places_b.jpg`, `_s10_tweaks.jpg`.
+- **A4 — Remaining set work:**
+  - **Depot decorations (`src/art/actors.cpp`):** implemented Village models 36 (16-segment light cable), 37 (12 sockets
+    and red/gold/green teardrop bulbs), and 38 (4 ruby/honey/teal/ivory blown-glass baubles and finials with brass caps
+    and bands) matching upstream `Depot/depot.hpp`.
+  - **Snow tracks (`src/world/world.cpp`):** plate 26 Cutter (twin steel-runner ruts with raised snow lips and rhythmic
+    horse hoof prints along `ground(640, 494)`) and Sled (both diagonal toboggan lanes from `SledHill/hill.hpp` with
+    packed slat beds, skeg grooves, snow lips, and flanking uphill boot prints).
+  - **Tree cards:** added 6 new CC0 / Yellowstone NPS PD winter tree cards (`pine_yosemite_r/l`, `spruce_norris_a/b`,
+    `spruce_dark_l/r`; 11 cards from 5 photographs, `textures/trees/SOURCES.md`, RCDATA 705–710 / 805–810), expanded
+    `Kit::cardTree` pick buffer to 16, and added soft Gaussian snow-vertex contact blob shadows under photo-tree cards.
+- **Checks:** clean rebuild from scratch (0 warnings, `fxc /WX`), both 41-card sheets (`studies/r1/sheet10-s0|s1`),
+  match-cut transition batch (`studies/r1/s10/matchcut`, all 4 anchor categories still land cleanly on target),
+  `route 42` (0 rule violations), `motion-study.md` unchanged, player `/w` and `/c` smoke test, and Windows Defender
+  scan clean.
 
 ## 0000000. Session 9 summary (Defender, characters, the whale, water, photographic backdrops)
 Branch `session-9` (not pushed, no PR yet). The user's requests: photorealistic backgrounds compared with the real

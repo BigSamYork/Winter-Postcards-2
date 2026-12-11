@@ -143,26 +143,21 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 - [x] Start-up: shaders precompiled at build time (44 s → 2–4 s, session 8)
 - [x] Claudia: realistic face and hair in both styles, red/green streak per visit, "AI" sweater (session 8)
 - [x] First release on GitHub: the Windows player .exe (session 8)
-- [ ] Remaining weak spots: plate 12's elm, 11/25's mountain slopes, depot decorations (Village 36–38), snow
-      tracks, faces and hands (Claudia's hands too)
+- [ ] Remaining weak spots: ~~plate 12's elm, 11/25's mountain slopes, depot decorations (Village 36–38), snow
+      tracks~~ (done, session 10 Agent A); still open: faces and hands (Claudia's hands too — Agent B)
 - [x] Photographic backdrops from public-domain photographs (session 9): 1 (photo-first, animated falls and river),
       6–9/15 (Zion), 21 (Trempealeau hybrid: the river and taller bluffs), 22 (Lake McDonald), 23 (Chukchi Sea)
-- [x] Background trees are real trees cut out of CC0 photographs (session 9)
-- [ ] Backdrops still to do: 5 (overlook), 20 (Superior: little sky shows past the shore trees), 2/29, 4/26, 11/25,
-      12, 14, 16–19, 24, 31; plate 21's shop fronts modelled on the real ones (the Hankey and Masonic buildings)
-- [ ] **Signs need text** (the user, session 9: "the signs need text on them. The text can be re-used from Winter
-      Postcards #1"). Today they are blank boards with gold blocks for letters. The signs, from the original
-      (`Village/village.hpp` `signboard`, `docs/spec/scenes.md`):
-      - Plate 26: the cutter sign (Village model `CutterSign`, ground(1002,455), yaw −.08) and the sled sign
-        (`SledSign`, ground(285,456)).
-      - Plate 24: the station sign (`StationSign`, ground(221,446)).
-      - Plate 21: the store sign (400,436), one of 12 town names per visit (`H(0xc39d5a17) % 12`, a 4 × 3 atlas).
-      The original's lettering is raster art: "original fictional names in raster lettering rendered locally with
-      Georgia" (its `credits/Village-Credits.txt`), in asset 152 (the town-sign atlas, 896 × 288) and the sign
-      models' textures. The shallow reference clone has no assets over 512 KB, so fetch the original's
-      `Artwork`/assets (or read the names off its release build) to copy the wording. The user wrote the original, so
-      reusing its text and designs is theirs to allow. Render the lettering into our own textures (no font files
-      committed: rasterise with DirectWrite at build or start time, or bake it in GIMP), mapped onto the boards.
+- [x] Background trees are real trees cut out of CC0 photographs (session 9; expanded to 11 cards from 5 PD/CC0
+      photographs with soft terrain blob shadows in session 10)
+- [x] Backdrops still to do (session 10, Agent A): 5 (Zion overlook), 16 (Grand Canyon winter sunset), 18 (Joshua Tree
+      dusk), 19 (Death Valley range), 11/25 (Mount Rainier), 2/17/24/29 (Mount Robson), 14/20 (Lake Superior Pictured
+      Rocks headland), 4/10/26/28/30/31 (alpine crest); plate 12 bare American elm crown rebuilt; plate 21's shop
+      fronts rebuilt after the 1888 Hankey Building, 1895 Masonic Building, and Trempealeau Hotel
+- [x] **Signs need text** (session 10, Agent A): `tools/make_signs.py` renders 20 RGBA sign textures (RCDATA 900–919,
+      `M_SIGN` on `t8`, no font files committed) reusing Winter Postcards 1's wording — plate 21's 12 Driftless town
+      names picked per visit (`H(0xc39d5a17) % 12`), plate 24 `EVERGREEN` station & Evergreen Express train boards,
+      plate 26 `CUTTER LANE` and `SLED HILL` boards (with icicles on bones 1–12), and plate 25 `CANDLE & CLOVE` and
+      `SOLSTICE MILL` boards. Evidence: `studies/r1/s10/signs/_signs_v3.jpg`.
 
 ### Phase J — Christmas scene transitions (session 9: requested; spec `docs/spec/transitions.md`)
 The user's specification, kept verbatim in `docs/spec/transitions.md`, is the design. It applies only to the 3.2 s

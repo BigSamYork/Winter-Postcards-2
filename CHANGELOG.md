@@ -2,6 +2,35 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 10
+- **Painted sign lettering (Agent A):** all signs carry Winter Postcards 1's wording (`tools/make_signs.py`, 20 RGBA
+  textures embedded as RCDATA 900–919, `M_SIGN` material 45 on `t8`, gleaming painted gold in Storybook and warm
+  hand-painted wood in Miniature):
+  - Plate 21 storefront sign: all 12 Driftless Region town names (`TREMPEALEAU`, `STRUM`, `OSSEO`, `WHITEHALL`,
+    `PIGEON FALLS`, `WINONA`, `ARCADIA`, `BLAIR`, `ETTRICK`, `GALESVILLE`, `ALMA`, `PRAIRIE DU CHIEN`), chosen per
+    visit via `H(0xc39d5a17) % 12`.
+  - Plate 24 `EVERGREEN` station sign (`NORTH FORK LINE / WINTER HALT • FLAG STOP`), plus `No. 24`, `EVERGREEN
+    VALLEY RAILWAY` and `PARLOUR` railway boards on the locomotive, tender and coach.
+  - Plate 26 `CUTTER LANE` and `SLED HILL` signboards (board geometry re-centred to `j[17].z`, hanging icicles on
+    bones 1–12 and corner frost/berries on 13–16 matching upstream `signboard()`).
+  - Plate 25 `CANDLE & CLOVE` market stall headboard and `SOLSTICE MILL` windmill board.
+- **Downtown Trempealeau's buildings rebuilt (plate 21, Agent A):** the foreground shopfront is now the 1888 Hankey
+  Building (red brick, aged limestone belt courses, mullioned storefront, round-arched upper window under a stone
+  pediment, and the octagonal corner turret with conical roof and finial), followed by the 1895 Masonic Building
+  (red brick, dark hunter-green storefront and bracketed cornice, maroon awnings, with Peek looking over the low
+  one-story annex parapet) and the white clapboard Trempealeau Hotel with green trim and peaked false-front gable.
+- **Photographic backdrops for all remaining landscape plates (Agent A):** 8 new public-domain / CC0 backdrops
+  (`textures/backdrops/SOURCES.md`): Zion snow walls on plate 5 (overlook), Grand Canyon winter-solstice sunset on
+  plate 16, Joshua Tree twilight hills on plate 18, Death Valley low desert range under the Milky Way on plate 19,
+  Mount Rainier closing Mountain Avenue / Lantern Market on plates 11 & 25, Mount Robson on plates 2, 17, 24 & 29,
+  Lake Superior's Pictured Rocks headland on plates 14 & 20, and a snow-dusted alpine crest on plates 4, 10, 26, 28,
+  30 & 31. Plate 12's bare American elm rebuilt with a full arching vase crown and fine weeping twigs.
+- **Depot decorations, snow tracks, and tree cards (Agent A):** Village models 36–38 implemented in `actors.cpp`
+  (depot light cable, 12 red/gold/green bulbs, 4 ruby/honey/teal/ivory blown-glass ornaments); plate 26 Cutter
+  (runner ruts + horse hoof prints) and Sled (dual toboggan slat beds, skeg grooves, snow lips and flanking boot
+  prints) snow tracks added; 6 new public-domain / CC0 winter tree cards (11 total across 5 photographs) plus soft
+  terrain contact blob shadows beneath photo-tree cards.
+
 ### Session 9 (photographic backdrops, real trees, water, the whale, the cubs' vests)
 - **Photographic backgrounds** from public-domain photographs (`textures/backdrops/SOURCES.md`), seen through each
   card's lens behind the 3D set, mirrored by water and graded to the plate's light:
