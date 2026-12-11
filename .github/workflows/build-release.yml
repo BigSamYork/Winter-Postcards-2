@@ -67,7 +67,7 @@ jobs:
 
   build-macos:
     needs: [build-shaders]
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -166,7 +166,7 @@ jobs:
 
   publish-release:
     needs: [build-windows, build-macos, build-linux]
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -181,8 +181,8 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "Winter Postcards 2 ($TAG)" --notes "Cross-platform release builds for Windows (x64), macOS (Universal arm64 + x86_64), and Linux (x86_64)."
           fi
-          gh release upload "$TAG" \
-            artifacts/windows-x64/WinterPostcards.exe \
-            artifacts/macos-universal/WinterPostcards-macOS-Universal.zip \
-            artifacts/linux-x86_64/WinterPostcards-Linux-x86_64.tar.gz \
-            --clobber
+          FILES=()
+          [ -f artifacts/windows-x64/WinterPostcards.exe ] && FILES+=(artifacts/windows-x64/WinterPostcards.exe)
+          [ -f artifacts/macos-universal/WinterPostcards-macOS-Universal.zip ] && FILES+=(artifacts/macos-universal/WinterPostcards-macOS-Universal.zip)
+          [ -f artifacts/linux-x86_64/WinterPostcards-Linux-x86_64.tar.gz ] && FILES+=(artifacts/linux-x86_64/WinterPostcards-Linux-x86_64.tar.gz)
+          gh release upload "$TAG" "${FILES[@]}" --clobber
