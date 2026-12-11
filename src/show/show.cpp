@@ -6,7 +6,7 @@ const char* title(Story s) {
     static const char* names[] = {"Winter postcard", "Polar night", "Reindeer crossing", "Snowball meadow", "Mountain visitor", "Santa's walk", "Santa's flight",
                                   "Peppermint market", "A wreath for the door", "Evergreen Express", "Horse-drawn cutter", "Sledding hill", "A quiet Nativity", "Snowy owl",
                                   "Wishing tree snowman", "Ribbon Rink", "Glacier Elves", "Lantern walk", "Rooftop visitor", "The parcel courier", "Lantern pond",
-                                  "Lantern Village", "Skating on Superior Shore"};
+                                  "Lantern Village", "Skating on Superior Shore", "Downhill skiing", "Santa's Workshop"};
     return names[int(s)];
 }
 
@@ -23,6 +23,8 @@ Lens lensFor(int plate, Story story) {
     case 29: l = {245, 1030, 1.96f}; break;
     case 30: l = {194, 920, 2.26f}; break;
     case 31: l = {375, 930, 1.85f}; break;
+    case 32: l = {225, 960, 2.35f}; break;
+    case 33: l = {248, 920, 1.92f}; break;
     case 13: case 22: l = {170, 1050, 2.25f}; break;
     default: l = {190, 1020, 2.14f}; break;
     }
@@ -44,7 +46,7 @@ Visits visits(Story story, int plate, uint32_t seed) {
         return v;
     }
     if (plate == 4 && story == Story::Deer) { v.cast = Guest::Yeti; return v; }
-    if (story == Story::Rink || story == Story::Sleigh || story == Story::Peek) return v;
+    if (story == Story::Rink || story == Story::Sleigh || story == Story::Peek || story == Story::SkiHill || story == Story::Workshop) return v;
     auto ticket = shuffleKey(seed ^ 0x379df781u); auto place = shuffleKey(seed ^ 0x79e23b5du);
     if ((place % 100) < 38) {
         bool left = (place & 256) != 0;
@@ -85,7 +87,7 @@ const std::vector<Card>& deckCards() {
         std::vector<Card> d = {{Story::Bears, 23}, {Story::Deer, 4}, {Story::Snowballs, 29}, {Story::Santa, 11}, {Story::Rink, 13}, {Story::Elves, 22}, {Story::Express, 24},
                                {Story::Market, 25}, {Story::Wreath, 28}, {Story::Cutter, 26}, {Story::Sled, 26}, {Story::Snowman, 4}, {Story::Nativity, 4}, {Story::Gifts, 11},
                                {Story::Sleigh, 5}, {Story::Owl, 14}, {Story::Lantern, 11}, {Story::Pond, 30}, {Story::Village, 31}, {Story::ShoreSkate, 20}, {Story::Yeti, 29},
-                               {Story::Bears, 29}, {Story::Peek, 21}};
+                               {Story::Bears, 29}, {Story::Peek, 21}, {Story::SkiHill, 32}, {Story::Workshop, 33}};
         for (int plate : {1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 17, 18, 19, 20, 21}) d.push_back({Story::Quiet, plate});
         return d;
     }();

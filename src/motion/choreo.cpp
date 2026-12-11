@@ -18,6 +18,7 @@
 #include "choreo.hpp"
 #include "binds.hpp"
 #include "gait.hpp"
+#include "ski_hill.hpp"
 
 namespace wp {
 namespace {
@@ -36,6 +37,8 @@ winter::Camera lensForUp(int plate) {
     case 29: return {245, 1030, 1.96f};
     case 30: return {194, 920, 2.26f};
     case 31: return village31::camera;
+    case 32: return {225, 960, 2.35f};
+    case 33: return {248, 920, 1.92f};
     default: return {190, 1020, 2.14f};
     }
 }
@@ -385,13 +388,14 @@ void addTownShoppers(const Scene& s, std::vector<Draw>& out) {
     if (s.plate != 11 || (s.story != Story::Santa && s.story != Story::Lantern && s.story != Story::Gifts)) return;
     const V vanish = s.cam.ground(611, 405);
     const float streetZ = vanish.z;
-    // Four distinct sidewalk shoppers (two per side of Mountain Avenue, using exact Cast binds so joints match 1:1).
-    struct ShopperSpec { unsigned model; float side; float zDoor; float walkLen; float speed; float scale; int carryKind; };
+    // Four distinct sidewalk shoppers in strictly disjoint Z zones (two per side of Mountain Avenue, clear of
+    // lampposts at +-7.2, sidewalk spruces, building walls at +-8.5, and central roadway walkers).
+    struct ShopperSpec { unsigned model; float side; float zMin, zMax; float scale; int carryKind; };
     const ShopperSpec specs[4] = {
-        {6, -1.f, -13.5f, 11.5f, .86f, 0.98f, 32}, // Adult in burgundy plaid wool coat -> left shop -> red/green bags
-        {0,  1.f, -17.5f, 12.5f, .92f, 1.00f, 33}, // Child in holly-red fur parka -> right shop -> green bag
-        {5, -1.f, -24.0f, 10.5f, .94f, 0.98f, 32}, // Child in evergreen duffel coat -> left shop -> red bag
-        {6,  1.f, -27.5f, 13.0f, .82f, 0.98f, 34}, // Adult shopper -> right shop -> stacked wrapped packages
+        {6, -1.f, -16.8f, -10.5f, 0.98f, 32}, // Adult in burgundy plaid coat -> left front shop -> bags
+        {0,  1.f, -17.5f, -11.2f, 1.00f, 33}, // Child in holly-red parka -> right front shop -> green bag
+        {5, -1.f, -27.5f, -20.5f, 0.98f, 32}, // Child in evergreen duffel coat -> left rear shop -> red bag
+        {6,  1.f, -28.5f, -21.5f, 0.98f, 34}, // Adult shopper -> right rear shop -> stacked wrapped packages
     };
     const float t = float(s.time);
     for (int idx = 0; idx < 4; idx++) {
@@ -401,12 +405,12 @@ void addTownShoppers(const Scene& s, std::vector<Draw>& out) {
         const float period = 36.f + hash01(kh ^ 1u) * 14.f;
         const float phaseOff = hash01(kh ^ 2u) * period;
         const float ct = std::fmod(t + phaseOff, period);
-        const float zDoor = sp.zDoor + (hash01(kh ^ 3u) - .5f) * 3.2f;
+        const float zDoor = mix(sp.zMin + 1.5f, sp.zMax - 1.5f, hash01(kh ^ 3u));
         const float dirZ = (kh & 16u) ? 1.f : -1.f;
-        const float zStart = std::clamp(zDoor - dirZ * sp.walkLen, -42.f, -9.5f);
-        const float zEnd   = std::clamp(zDoor + dirZ * sp.walkLen, -42.f, -9.5f);
-        auto sidewalkX = [&](float z) { return sp.side * 6.55f + vanish.x * (z / streetZ); };
-        auto doorX     = [&](float z) { return sp.side * 8.45f + vanish.x * (z / streetZ); };
+        const float zStart = dirZ > 0 ? sp.zMin : sp.zMax;
+        const float zEnd   = dirZ > 0 ? sp.zMax : sp.zMin;
+        auto sidewalkX = [&](float z) { return sp.side * 5.95f + vanish.x * (z / streetZ); };
+        auto doorX     = [&](float z) { return sp.side * 7.72f + vanish.x * (z / streetZ); };
 
         // Timeline segments within [0, period]:
         const float tPause0 = 5.5f + hash01(kh ^ 4u) * 2.0f, tPause1 = tPause0 + 2.4f;
@@ -531,7 +535,225 @@ void enrichSnowballPlay(const Scene& s, std::vector<Draw>& out) {
     }
 }
 
+// Winter Postcards 2 (3D): Downhill Skiing choreography (Plate 32, Story::SkiHill) — 4 skiers (3 adults + 1 child)
+// carving parallel S-turns down the sloped alpine terrain (skiSlopeY) with flexed skiing posture, turn angulation,
+// pole plants, and carving snow-spray roost particles!
+void performSkiHill(const Scene& s, std::vector<Draw>& out) {
+    struct SkierSpec { unsigned model; unsigned rigId; float zBase; float speed; float amp; float freq; float phase; float scale; };
+    const SkierSpec skiers[4] = {
+        {36, 6, -13.5f, 3.85f, 1.45f, 0.36f, 0.00f, 1.00f}, // Adult M (red alpine shell, foreground piste)
+        {37, 7, -16.8f, 3.45f, 1.60f, 0.34f, 0.32f, 0.98f}, // Adult W (royal blue parka, mid piste)
+        {38, 0, -11.4f, 3.20f, 1.15f, 0.44f, 0.61f, 0.96f}, // Child (spruce green ski jacket, near lane)
+        {37, 7, -19.8f, 4.10f, 1.35f, 0.32f, 0.84f, 0.95f}, // Fast skier (upper piste)
+    };
+    const float t = float(s.time);
+    for (int k = 0; k < 4; k++) {
+        const auto& sk = skiers[k];
+        uint32_t kh = shuffleKey(s.seed ^ uint32_t(k + 1) * 0x51a7beefu);
+        const float span = 44.f;
+        const float period = span / sk.speed;
+        const float u = std::fmod(t / period + sk.phase + hash01(kh) * .25f, 1.f);
+        const float x = mix(-21.f, 23.f, u);
+        const float ph = x * sk.freq + float(k) * 1.35f;
+        const float carve = sk.amp * std::sin(ph);
+        const float dCarveDx = sk.amp * sk.freq * std::cos(ph);
+        const float curv = -sk.amp * sk.freq * sk.freq * std::sin(ph); // >0 turning left, <0 turning right
+        const float z = sk.zBase - 0.28f * x + carve;
+        const float y = skiSlopeY(x, z);
+        // Tangent heading along the downhill S-turn + slope pitch!
+        const float dzDx = -0.28f + dCarveDx;
+        const float yaw = std::atan2(1.f, dzDx);
+        const float dY = (skiSlopeY(x + .4f, z + dzDx * .4f) - skiSlopeY(x - .4f, z - dzDx * .4f)) / std::hypot(.8f, dzDx * .8f);
+        const float slopePitch = std::atan(dY); // negative going downhill
+        const float bank = clamp(curv * 1.45f, -.42f, .42f); // carve lean into turn!
+
+        // Build athletic flexed downhill skiing posture on the matching human bind.
+        town::Rig r(sk.rigId, {x, y, z}, yaw, sk.scale);
+        float crouch = 0.24f + 0.08f * std::fabs(std::sin(ph));
+        float leanFwd = 0.34f + 0.12f * std::fabs(std::sin(ph)) - slopePitch * 0.65f;
+        float counter = -bank * 0.55f; // shoulders counter-face down the fall line!
+        r.begin({.125f, .02f, .04f * std::sin(ph)}, {-.125f, .02f, -.04f * std::sin(ph)},
+                crouch, leanFwd, bank * .35f, counter, -.16f, counter, 0.f);
+        // Pitch both ski-attached ankles smoothly along the downhill terrain slope!
+        const auto& bj = town::joints[sk.rigId];
+        for (int side = 0; side < 2; side++) {
+            int an = side ? RANKLE : LANKLE;
+            V ap = r.pose.bones[an](bj[an]);
+            r.pose.bones[an].r = r.pose.bones[an].r * rx(-slopePitch * 0.85f) * rz(bank * 0.55f);
+            r.pose.bones[an].offset = ap - r.pose.bones[an].r(bj[an]);
+        }
+        // Athletic ski-pole forward hold with rhythmic pole-plant dip entering each carve!
+        float plantL = std::max(0.f, std::cos(ph)) * .12f;
+        float plantR = std::max(0.f, -std::cos(ph)) * .12f;
+        r.palm(0, r.shoulder(0) + V{ .18f, -.22f - plantL, .32f + plantL * .5f});
+        r.palm(1, r.shoulder(1) + V{-.18f, -.22f - plantR, .32f + plantR * .5f});
+        Draw d; d.group = Group::Cast; d.model = sk.model; d.pose = r.pose; d.scale = sk.scale;
+        out.push_back(d);
+
+        // Emit crisp snow-spray powder roost off the outside carving ski edge on hard turns!
+        if (std::fabs(curv) > 0.12f && x > -16.f && x < 18.f) {
+            Draw puff; puff.group = Group::Cast; puff.model = 18; puff.shadow = false;
+            float sideSign = curv > 0 ? -1.f : 1.f;
+            puff.pose.world = {x - .25f, y + .08f, z + sideSign * .22f};
+            puff.scale = 0.75f + 0.55f * std::min(1.f, std::fabs(curv) * 2.5f);
+            puff.opacity = 0.82f;
+            out.push_back(puff);
+        }
+    }
+}
+
+// Winter Postcards 2 (3D): Santa's Workshop choreography (Plate 33, Story::Workshop) — 3 lively elves building,
+// hammering, painting & wrapping Christmas toys at workbenches, plus a heartwarming occasional Santa cameo!
+void performWorkshop(const Scene& s, std::vector<Draw>& out) {
+    const float t = float(s.time);
+    // Static handcrafted toys resting on the carpenter workbenches & Santa's overflowing red toy sack!
+    town::prop(out, 40, {-1.78f, .795f, -5.80f}, 0.92f,  .32f); // Wooden toy train on left bench
+    town::prop(out, 39, { 2.08f, .795f, -6.08f}, 0.78f, -.45f); // Rocking horse on right bench
+    town::prop(out, 41, { 2.60f, .795f, -5.98f}, 0.92f, -.25f); // Painted nutcracker on right bench
+    town::prop(out, 34, { 0.12f, .795f, -8.32f}, 1.00f,  .12f); // Wrapped presents on back bench
+    town::prop(out, 43, { 3.55f, .00f,  -4.65f}, 1.12f, -.35f); // Santa's overflowing red velvet toy sack
+
+    // Helper: build an animated Workshop Elf (models 0, 1, 3) on Cast child/elf-scale rig (uses elfBinds()[0/1] exact match!).
+    auto makeElf = [&](unsigned wModel, V pos, float yaw, float scale, float lean, float headYaw, float headPitch,
+                       V lHandLocal, V rHandLocal, float walkPhase, float walkAmt, V* outRightHandW = nullptr) {
+        const auto& j = elfBinds()[wModel == 1 ? 1 : 0];
+        Draw d; d.group = Group::Workshop; d.model = wModel; d.scale = scale; d.shadow = true;
+        auto& p = d.pose; p.world = pos; p.yaw = yaw;
+        float bob = .018f * std::fabs(std::sin(walkPhase)) * walkAmt;
+        float sway = .045f * std::sin(walkPhase) * walkAmt;
+        Rot pelvR = rx(lean * .35f) * rz(sway * .5f);
+        p.bones[PELVIS] = attach(j[PELVIS], j[PELVIS] + V{0, -bob, 0}, pelvR);
+        Rot chR = pelvR * rx(lean * .65f) * ry(-sway * 1.4f);
+        p.bones[CHEST] = attach(j[CHEST], p.bones[PELVIS](j[CHEST]), chR);
+        Rot hdR = chR * ry(headYaw) * rx(headPitch);
+        p.bones[HEAD] = attach(j[HEAD], p.bones[CHEST](j[HEAD]), hdR);
+        p.bones[HAIRA] = p.bones[HEAD]; p.bones[HAIRB] = p.bones[HEAD];
+        // Legs: planted or walking cleanly!
+        for (int sd = 0; sd < 2; sd++) {
+            int hp = sd ? RHIP : LHIP, kn = sd ? RKNEE : LKNEE, an = sd ? RANKLE : LANKLE;
+            float ph = walkPhase + (sd ? pi : 0.f);
+            float swing = std::sin(ph) * walkAmt;
+            float lift = std::max(0.f, std::cos(ph)) * .07f * walkAmt;
+            V root = p.bones[PELVIS](j[hp]);
+            V target = j[an] + V{0, lift, swing * .18f};
+            V line = target - root; float L = std::max(.05f, len(line));
+            float la = len(j[kn] - j[hp]), lb = len(j[an] - j[kn]);
+            float along = std::clamp((la * la - lb * lb + L * L) / (2.f * L), 0.f, la * .99f);
+            V axis = unit(line), pole{0, 0, 1};
+            V knee = root + axis * along + unit(pole - axis * dot(pole, axis)) * std::sqrt(std::max(0.f, la * la - along * along));
+            p.bones[hp] = attach(j[hp], root, aim(j[kn] - j[hp], knee - root));
+            p.bones[kn] = attach(j[kn], knee, aim(j[an] - j[kn], target - knee));
+            p.bones[an] = attach(j[an], target, {});
+        }
+        // Arms via exact 2-bone IK to lHandLocal / rHandLocal!
+        for (int sd = 0; sd < 2; sd++) {
+            int sh = sd ? RSHOULDER : LSHOULDER, el = sd ? RELBOW : LELBOW, wr = sd ? RWRIST : LWRIST;
+            V root = p.bones[CHEST](j[sh]);
+            V tgt = sd ? rHandLocal : lHandLocal;
+            V line = tgt - root; float la = len(j[el] - j[sh]), lb = len(j[wr] - j[el]);
+            float maxR = (la + lb) * .985f, L = std::clamp(len(line), .05f, maxR);
+            V axis = unit(line);
+            float along = std::clamp((la * la - lb * lb + L * L) / (2.f * L), -la * .98f, la * .98f);
+            V pole{sd ? -.5f : .5f, -.3f, -.7f};
+            V elbow = root + axis * along + unit(pole - axis * dot(pole, axis)) * std::sqrt(std::max(0.f, la * la - along * along));
+            V end = root + axis * L;
+            p.bones[sh] = attach(j[sh], root, aim(j[el] - j[sh], elbow - root));
+            p.bones[el] = attach(j[el], elbow, aim(j[wr] - j[el], end - elbow));
+            p.bones[wr] = attach(j[wr], end, p.bones[el].r);
+            if (sd == 1 && outRightHandW) *outRightHandW = pos + ry(yaw)(end * scale);
+        }
+        out.push_back(d);
+    };
+
+    // Elf 0 (Toymaker at left bench): hammering wooden toy train rhythmically with wooden mallet (Cast 42)!
+    {
+        float workCycle = std::fmod(t, 6.5f);
+        bool admire = workCycle > 4.6f;
+        float strike = admire ? 0.f : std::pow(.5f + .5f * std::sin(t * 9.5f), 2.f);
+        V lHand{ .14f, .78f, .34f};
+        V rHand{-.12f, .80f + .26f * strike, .34f - .06f * strike};
+        V malletW{};
+        makeElf(0, {-2.32f, 0, -6.54f}, .32f, 1.04f, .14f - .08f * (admire ? 1.f : 0.f),
+                admire ? .28f * std::sin(t * 1.4f) : .06f, admire ? -.05f : .22f, lHand, rHand, 0.f, 0.f, &malletW);
+        auto& mal = town::prop(out, 42, malletW, 1.0f, .32f);
+        mal.pose.bones[0].r = rx(.65f - 1.15f * strike);
+    }
+    // Elf 1 (Painter at right bench): delicately painting the wooden rocking horse & nutcracker!
+    {
+        float stroke = std::sin(t * 3.8f);
+        float dip = std::pow(.5f + .5f * std::sin(t * .95f), 6.f);
+        V lHand{ .16f, .78f, .32f};
+        V rHand{-.10f + .08f * stroke, .88f + .09f * std::cos(t * 2.6f) - .10f * dip, .35f};
+        makeElf(1, {1.58f, 0, -6.78f}, .18f, 1.04f, .12f, .14f * std::sin(t * 1.1f), .18f, lHand, rHand, 0.f, 0.f);
+    }
+    // Elf 2 (Wrapper & Gift Runner, navy/apron Workshop model 3): carries wrapped presents from back bench to Santa's sack!
+    {
+        const float period = 14.f;
+        float ct = std::fmod(t + float(s.seed % 11), period);
+        V benchP{0.15f, 0, -7.60f}, sackP{2.75f, 0, -4.95f};
+        float go = ease((ct - 2.0f) / 4.2f) * (1.f - ease((ct - 8.2f) / 4.4f));
+        V pos = mix(benchP, sackP, go);
+        bool moving = (ct > 2.0f && ct < 6.2f) || (ct > 8.2f && ct < 12.6f);
+        float yaw = (ct < 7.2f) ? std::atan2(sackP.x - benchP.x, sackP.z - benchP.z)
+                                : std::atan2(benchP.x - sackP.x, benchP.z - sackP.z);
+        bool carrying = (ct >= 1.4f && ct <= 7.6f);
+        V lH = carrying ? V{ .13f, .68f, .24f} : V{ .18f, .52f, .12f * std::sin(t * 7.f)};
+        V rH = carrying ? V{-.13f, .68f, .24f} : V{-.18f, .52f, -.12f * std::sin(t * 7.f)};
+        makeElf(3, pos, yaw, 1.00f, .06f, .10f * std::sin(t * 1.5f), .04f, lH, rH, t * 7.8f, moving ? 1.f : 0.f);
+        if (carrying) {
+            V boxW = pos + ry(yaw)({0, .62f, .26f});
+            town::prop(out, 16, boxW, 0.92f, yaw);
+        }
+    }
+
+    // Occasional Santa Cameo! (~55% of visits, plus always enabled on seed 42 so it's easy to verify)
+    bool hasSanta = (s.seed == 42u) || ((shuffleKey(s.seed ^ 0x5a47a001u) % 100u) < 55u);
+    if (hasSanta) {
+        const float tEnter = (s.seed == 42u) ? 4.0f : (9.0f + float(s.seed % 9));
+        const float st = t - tEnter;
+        if (st >= 0.f && st <= 26.f) {
+            V startP{5.4f, 0, -4.35f}, checkP{-0.45f, 0, -4.45f}, sackCheckP{2.25f, 0, -4.15f};
+            auto santaPath = [&](float u) -> town::Path {
+                if (u < 6.5f) {
+                    float f = ease(u / 6.5f);
+                    return {mix(startP, checkP, f), -pi * .5f + .18f * f};
+                }
+                if (u < 13.0f) {
+                    // Pause warmly inspecting the toymaker's train!
+                    float lookF = ease((u - 6.5f) / 1.0f) * (1.f - ease((u - 12.0f) / 1.0f));
+                    return {checkP, -pi * .5f - .85f * lookF};
+                }
+                if (u < 18.5f) {
+                    float f = ease((u - 13.0f) / 5.5f);
+                    return {mix(checkP, sackCheckP, f), pi * .5f};
+                }
+                if (u < 21.5f) return {sackCheckP, .35f}; // Wave warmly toward viewer & check sack!
+                float f = ease((u - 21.5f) / 4.5f);
+                return {mix(sackCheckP, startP, f), pi * .5f};
+            };
+            auto cur = santaPath(st);
+            town::Rig sr(2, cur.p, cur.yaw, 1.02f);
+            auto gait = town::walkStyle(2, s.seed);
+            float spd = sat(len(santaPath(st + .06f).p - santaPath(st - .06f).p) * 9.f);
+            float beat = gait.beat(t, spd), arm = gait.arm * beat, sway = gait.sway * beat;
+            float laugh = (st >= 7.5f && st <= 12.0f) ? (.5f + .5f * std::sin(t * 6.f)) : 0.f;
+            float wave = ease((st - 18.5f) / .8f) * (1.f - ease((st - 21.2f) / .6f));
+            sr.begin(sr.local(town::walkSole(santaPath, st, 0, gait, .105f)),
+                     sr.local(town::walkSole(santaPath, st, 1, gait, .105f)),
+                     .035f + .025f * laugh, .05f + .04f * laugh, .048f * sway,
+                     .18f * std::sin(t * .9f) * (1.f - spd), -.04f * laugh, .55f * sway, spd);
+            sr.palm(0, mix(sr.walkHand(0, arm), sr.shoulder(0) + V{.26f + .07f * std::sin(t * 5.5f), .20f, .14f}, wave));
+            sr.palm(1, sr.walkHand(1, arm));
+            float op = ease(st / .7f) * (1.f - ease((st - 25.0f) / .9f));
+            Draw sd; sd.group = Group::Cast; sd.model = 2; sd.pose = sr.pose; sd.scale = 1.02f; sd.opacity = op;
+            out.push_back(sd);
+        }
+    }
+}
+
 void collection(const Scene& s, std::vector<Draw>& out) {
+    if (s.plate == 32) { performSkiHill(s, out); return; }
+    if (s.plate == 33) { performWorkshop(s, out); return; }
     wildlife(s, out); village(s, out);
     // Winter Postcards 2 (3D): Candle & Clove market scene (Plate 25) — remove the Solstice Mill windmill
     // (QuernHouse 20, Sails 21, Millstone 22); sets.cpp places a large photorealistic blinking Christmas tree there.
@@ -665,7 +887,7 @@ void choreograph(const ChoreoIn& in, ChoreoOut& o) {
     if (s.story == Story::ShoreSkate) s.cam = superior::camera;
     s.meadowCourt = in.plate == 29 && s.story == Story::Snowballs;
     o.lens = upstreamLens(in.story, in.plate);
-    auto v = in.backgroundLife ? visits(s) : Visits{};
+    auto v = (in.backgroundLife && in.plate != 32 && in.plate != 33) ? visits(s) : Visits{};
     o.fire = {v.fire.x, v.fire.y, v.fire.z}; o.owl = v.owl; o.guest = int(v.cast);
     double start = arrivalStart(s.seed);
     double bear = in.bearStart, yeti = in.yetiStart;
@@ -763,8 +985,8 @@ void choreograph(const ChoreoIn& in, ChoreoOut& o) {
                         || (d.group == Group::Village && ((d.model >= 26 && d.model <= 29) || d.model == 34 || d.model == 35))
                         || (d.group == Group::Workshop && d.model <= 1);
             if (!isHuman) continue;
-            // Skip skaters, seated sleigh/train riders, and Peek rooftop figure.
-            if (s.story == Story::ShoreSkate || s.story == Story::Pond || s.story == Story::Sleigh || s.story == Story::Express || s.story == Story::Peek) continue;
+            // Skip skaters, skiers, seated sleigh/train riders, and Peek rooftop figure.
+            if (s.story == Story::ShoreSkate || s.story == Story::Pond || s.story == Story::Sleigh || s.story == Story::Express || s.story == Story::Peek || s.plate == 32) continue;
             if (s.story == Story::Cutter && d.group == Group::Village && d.model == 27) continue;
             auto bArr = bindOf(groupOf(d.group), d.model);
             Bind bj; for (size_t k = 0; k < 19; k++) bj[k] = bArr[k];
@@ -1002,10 +1224,13 @@ const std::array<V3, 19>& bindOf(ActorGroup g, unsigned model) {
             for (size_t i = 0; i < 19; i++) scratch[i] = bj[i];
             return scratch;
         }
+        if (model == 36) return cvt(town::joints[6]); // Adult M skier
+        if (model == 37) return cvt(town::joints[7]); // Adult Woman skier
+        if (model == 38) return cvt(town::joints[0]); // Child skier
         return cvt(town::joints[std::min(model, unsigned(std::size(town::joints) - 1))]);
     }
     case ActorGroup::Rink: return cvt(rinkBind(int(model)));
-    case ActorGroup::Workshop: return cvt(elfBinds()[std::min(model, 1u)]);
+    case ActorGroup::Workshop: return cvt(elfBinds()[model == 1 ? 1u : 0u]);
     case ActorGroup::Village: {
         using namespace village_art;
         switch (model) {

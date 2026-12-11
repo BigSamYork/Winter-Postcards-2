@@ -13,7 +13,7 @@
 
 namespace wp {
 
-enum class Story { Quiet, Bears, Deer, Snowballs, Yeti, Santa, Sleigh, Market, Wreath, Express, Cutter, Sled, Nativity, Owl, Snowman, Rink, Elves, Lantern, Peek, Gifts, Pond, Village, ShoreSkate, Count };
+enum class Story { Quiet, Bears, Deer, Snowballs, Yeti, Santa, Sleigh, Market, Wreath, Express, Cutter, Sled, Nativity, Owl, Snowman, Rink, Elves, Lantern, Peek, Gifts, Pond, Village, ShoreSkate, SkiHill, Workshop, Count };
 enum class Guest { None, Bears, Deer, Yeti, Elves, Nativity, Cutter, Sled };
 
 const char* title(Story s);

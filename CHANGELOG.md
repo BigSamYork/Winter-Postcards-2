@@ -2,6 +2,65 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 11
+- **Polar Bear scene (Plate 23):** live 3D Gerstner ocean waves extending all the way to the horizon (`z = -3000 m`),
+  conformal curved ice-shelf edge with blue-green undercut face, low pancake/slush ice rafts and animated wave-lap foam,
+  plus playful cub motions (springy snow-pounce hops, play-bows, sibling/Mom glances and wagging tails).
+- **Smooth Yellowstone waterfall & mist (Plate 1):** replaced the jumpy 2-phase photo shift in `PS_Sky` with smooth
+  3-phase Hann-windowed multi-octave advection driven by unstepped `fluidTime`, monotonic scrolling `T_FALLS` /
+  `T_WATER` filaments, curved river flow, and a wispy translucent plunge-pool mist cloud masking the falls-to-river seam.
+- **Random realistic shooting stars across ALL nighttime scenes:** probabilistic recurring meteors with varied lens-framed
+  trajectories, incandescent bolide head, ionization trail and terminal flare across every night plate.
+- **Blinking & flashing Christmas lights (`M_BLINKLAMP = 48`):** shader-driven sparkling twinkles, alternating festive
+  flashes and vertical chase waves across holiday trees and garlands.
+- **Claudia's realistic skirt & warm mittens (all instances):** replaced Claudia's solid capsule skirt (`Cast` 28) with a
+  hollow, softly pleated A-line winter cloth skirt with smooth 4-bone thigh/pelvis skinning (`buildClaudia`), and
+  equipped every instance of Claudia with sculpted warm winter knit mittens (`realMittens`) with festive red/green cuffs.
+- **Realistic Horse & Reindeer + Coat Textures (`horse_coat`, `reindeer_fur`, `M_ANIMALHAIR`):** rebuilt the horse
+  (`Village` 9/30) with an anatomical equine head, curved tulip ears, bridle/bit rings, layered flowing real-hair mane
+  locks & cascading tail (`setStrand`), and seamless dappled bay coat texture (layer 26). Completed a reindeer anatomy
+  study (`studies/r1/s11/reindeer-study.md`) and rebuilt `Beast::Hind`/`Calf` with a velvety furred pale muzzle, shaggy
+  creamy winter ruff, broad cleft snowshoe hooves + dewclaws, sweeping palmated antlers with brow shovel, and coarse
+  winter pelage texture (layer 27).
+- **Nativity scene (Plate 4 & guests):** relocated the lamb clear of Plate 4's foreground tree (`-124 cm` trunk /
+  `-12 cm` boughs clearance, 0 tree hits) and added a realistic background **Donkey** (`Beast::Donkey`, `Cast` 31) with
+  dorsal cross, long upright ears, and calm breathing/nodding/tail-swish idle motion.
+- **Human walking gait study & distinct gaits:** documented biomechanical walking study (`studies/r1/s11/gait-study.md`)
+  and added `src/motion/gait.hpp` (`applyBiomechanicalGait`) giving children distinct energetic gaits vs. adult gait
+  archetypes (brisk, leisurely, trudger, loaded, Santa, elf) with heel-strike/toe-off ankle rocker on lifted feet and
+  pelvic-thoracic counter-rotation while keeping 0.0 cm ground contact.
+- **Snowman building & facial expressions:** separated Lantern Village snowman decorations (`Cast` 30) onto bones `6–12`
+  so snowballs roll 100% plain and the kids actively attach the green garland, 3 coal buttons, eyes, carrot nose, and
+  9-piece coal smile after stacking. Rebuilt Plate 4's animated snowman (`Cast` 14) with an articulated head (bone 3)
+  for slow left/right turn & tilt, 9 small coal mouth pieces smiling randomly from a flat face (`bones 4–10`), and
+  natural randomized blinking eyelids (`bones 11–12`).
+- **Town shoppers entering stores (Plate 11):** added randomized sidewalk shoppers who stroll, window-shop, step into
+  glowing shop doorways, and emerge carrying festive red/green holiday shopping bags (`Cast` 32/33) and stacked wrapped
+  packages (`Cast` 34) while keeping positive clearance (`+4.31 m` on Stories 5/17, `+0.14 m` on Story 19).
+- **More ugly Christmas sweaters, festive coats & snowball fighters:** added procedural ugly Christmas sweater patterns
+  (Fair-Isle, Trees & Snowflakes, Candy Cane, Holly & Bells, Argyle) and textured winter coats (fur-trimmed parkas,
+  quilted puffers, tartan plaid wool, duffel toggles) across the cast, including natural holly-red and spruce-green
+  winter parkas and livelier playful motions for the snowball fighters.
+- **Scene overhauls:**
+  - **Superior Shore (Plate 20):** added snow-laden decorated foreground Christmas trees, blinking/flashing shore lights,
+    and Glacier Elves decorating the background shore tree.
+  - **Candle & Clove (Plate 25):** removed the Solstice Mill windmill and placed a 5.5 m photorealistic decorated
+    Christmas tree (`heroChristmasTree`) with sparkling blinking lights and gift piles in its place.
+  - **Wreath Cabin (Plates 28/10):** rebuilt the cabin with cobblestone foundation, varied saddle-notched logs with
+    recessed mortar chinking, overhanging snow eaves with rafter tails and icicles, wrought-iron porch lantern, lintel
+    garland, and paneled red door; dressed the Wreath Hanger (`Village` 35) in a racing-red snowmobile coat, baggy black
+    snow pants, and amber ski goggles.
+  - **Lighthouse (Plate 14):** integrated Winter Postcards 1's Split Rock Lighthouse & cliff cutout (`lighthouse_wp1`,
+    backdrop 14) with a 1-pixel conformal live 3D reflective Lake Superior ocean, pulsing beacon, aurora, shooting stars,
+    and a much larger, closer snowy owl.
+- **Two new postcard scenes (deck expanded 41 → 43 cards):**
+  - **Plate 32 (`Story::SkiHill`, "Downhill skiing"):** continuous sloped alpine terrain (`skiSlopeY`), 4 skiers with
+    alpine skis, poles, goggles, and baggy snow pants carving parallel S-turns with snow-spray powder bursts, slalom
+    gates, and an alpine warming lodge.
+  - **Plate 33 (`Story::Workshop`, "Santa's Workshop"):** cozy timber North Pole toy workshop with fireplace & stockings,
+    frosted winter picture window, decorated indoor tree, 3 elves hammering a toy train, painting a rocking horse &
+    nutcracker, and carrying presents to Santa's toy sack, plus an occasional jolly Santa cameo.
+
 ### Session 10
 - **Painted sign lettering (Agent A):** all signs carry Winter Postcards 1's wording (`tools/make_signs.py`, 20 RGBA
   textures embedded as RCDATA 900–919, `M_SIGN` material 45 on `t8`, gleaming painted gold in Storybook and warm
