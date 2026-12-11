@@ -68,6 +68,10 @@
 430 RCDATA "../textures/workshop_wall_s.jpg"
 331 RCDATA "../textures/bench_wood_a.jpg"
 431 RCDATA "../textures/bench_wood_s.jpg"
+332 RCDATA "../textures/limestone_ashlar_a.jpg"
+432 RCDATA "../textures/limestone_ashlar_s.jpg"
+333 RCDATA "../textures/rundle_stone_a.jpg"
+433 RCDATA "../textures/rundle_stone_s.jpg"
 // Photographic backdrops (src/render/backdrop.cpp kBackdrops; colour 500 + id, mask 600 + id).
 501 RCDATA "../textures/backdrops/mcdonald_c.jpg"
 601 RCDATA "../textures/backdrops/mcdonald_m.jpg"

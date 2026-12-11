@@ -2,6 +2,7 @@
 // anchored with the original lens (lens.ground(px,py)), so choreography that was
 // staged against a photograph lands on the right spot of the new set.
 #include "world.hpp"
+#include "banff_layout.hpp"
 #include "../motion/ski_hill.hpp"
 #include "../art/actors.hpp"
 #include "../core/random.hpp"
@@ -331,6 +332,115 @@ bool inPoly(V2 p, const std::vector<V2>& poly) {
     for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++)
         if ((poly[i].y > p.y) != (poly[j].y > p.y) && p.x < (poly[j].x - poly[i].x) * (p.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x) in = !in;
     return in;
+}
+
+// Smooth triangular architectural pediment / alpine gable prism (zero jagged stair-steps!),
+// centred at (cx, yBase, zCenter) with base width 2*halfW along x, height H along y, and thickness thick along z.
+void addTriPediment(MeshData& m, float cx, float yBase, float zCenter, float halfW, float H, float thick,
+                    Paint faceP, Paint rakeP, bool snowCap = true) {
+    const float zf = zCenter + thick * .5f, zb = zCenter - thick * .5f;
+    // Front & back triangular faces.
+    uint32_t fl = m.add({cx - halfW, yBase, zf}, {0, 0, 1}, faceP);
+    uint32_t fr = m.add({cx + halfW, yBase, zf}, {0, 0, 1}, faceP);
+    uint32_t ft = m.add({cx, yBase + H, zf}, {0, 0, 1}, faceP);
+    m.tri(fl, fr, ft);
+    uint32_t bl = m.add({cx - halfW, yBase, zb}, {0, 0, -1}, faceP);
+    uint32_t br = m.add({cx + halfW, yBase, zb}, {0, 0, -1}, faceP);
+    uint32_t bt = m.add({cx, yBase + H, zb}, {0, 0, -1}, faceP);
+    m.tri(br, bl, bt);
+    // Smooth angled raking cornice fascia boards & optional snow drift along both slopes!
+    float slopeLen = std::sqrt(halfW * halfW + H * H) + .12f;
+    float ang = std::atan2(H, halfW);
+    for (int sd = -1; sd <= 1; sd += 2) {
+        V3 mid{cx + sd * halfW * .5f, yBase + H * .5f + .03f, zCenter + .03f};
+        M4 rm = M4::trs(mid, Q::rz(-sd * ang));
+        m.box(rm, {slopeLen * .5f, .065f, thick * .5f + .06f}, rakeP);
+        if (snowCap) {
+            V3 sm = mid + V3{sd * .02f, .095f, .01f};
+            m.roundBox(M4::trs(sm, Q::rz(-sd * ang)), {slopeLen * .5f + .02f, .048f, thick * .5f + .05f}, .032f, P(SNOW, M_SNOW), 2);
+        }
+    }
+}
+
+// Recessed photorealistic multi-pane architectural window (replaces flat neon-yellow sticker boxes!).
+// Placed on a +z-facing wall at z = zWall; builds projecting stone sill, timber frame, dark interior recess,
+// muted graduated warm tungsten interior glow with curtain header, crisp muntin grid, and optional shutters.
+void addArchWindow(MeshData& m, float cx, float cy, float zWall, float hw, float hh,
+                   V3 frameCol, Paint sillP, Paint lintelP, V3 glowCol, int panesX, int panesY,
+                   bool shutters = false, V3 shutterCol = {}, bool roundArch = false) {
+    // Projecting outer trim surround (4 casing strips framing a recessed interior cavity).
+    const float fw = .065f, fd = .055f;
+    m.box(M4::translate({cx - hw - fw * .5f, cy, zWall + fd * .5f}), {fw * .5f, hh + fw, fd * .5f}, P(frameCol, M_BENCHWOOD));
+    m.box(M4::translate({cx + hw + fw * .5f, cy, zWall + fd * .5f}), {fw * .5f, hh + fw, fd * .5f}, P(frameCol, M_BENCHWOOD));
+    if (!roundArch)
+        m.box(M4::translate({cx, cy + hh + fw * .5f, zWall + fd * .5f}), {hw + fw, fw * .5f, fd * .5f}, P(frameCol, M_BENCHWOOD));
+    m.box(M4::translate({cx, cy - hh - fw * .5f, zWall + fd * .5f}), {hw + fw, fw * .5f, fd * .5f}, P(frameCol, M_BENCHWOOD));
+
+    // Recessed warm amber interior glass (lower lit zone + slightly darker curtain/ceiling upper band so it reads with room depth!).
+    m.box(M4::translate({cx, cy - hh * .12f, zWall + .018f}), {hw, hh * .86f, .012f}, P(glowCol, M_WINDOW));
+    m.box(M4::translate({cx, cy + hh * .66f, zWall + .024f}), {hw, hh * .32f, .012f}, P(glowCol * .52f, M_WINDOW));
+    // Subtle dark drapery hints at top corners of the room.
+    for (int sd = -1; sd <= 1; sd += 2)
+        m.box(M4::translate({cx + sd * (hw * .78f), cy + hh * .15f, zWall + .030f}), {hw * .20f, hh * .78f, .008f}, P(frameCol * .45f, M_CLOTH));
+
+    // Crisp timber meeting rail & muntin bars.
+    for (int r = 1; r < panesY; r++) {
+        float y = mix(cy - hh, cy + hh, r / float(panesY));
+        bool mid = (r * 2 == panesY);
+        m.box(M4::translate({cx, y, zWall + .046f}), {hw + .01f, mid ? .026f : .014f, .018f}, P(frameCol, M_BENCHWOOD));
+    }
+    for (int c = 1; c < panesX; c++) {
+        float x = mix(cx - hw, cx + hw, c / float(panesX));
+        m.box(M4::translate({x, cy, zWall + .044f}), {.014f, hh + .01f, .016f}, P(frameCol, M_BENCHWOOD));
+    }
+
+    // Dressed stone sill projecting forward with crisp snow lip.
+    m.box(M4::translate({cx, cy - hh - fw - .045f, zWall + .095f}), {hw + fw + .07f, .052f, .10f}, sillP);
+    m.roundBox(M4::translate({cx, cy - hh - fw + .018f, zWall + .115f}), {hw + fw + .04f, .026f, .065f}, .018f, P(SNOW, M_SNOW), 1);
+
+    if (roundArch) {
+        // Semicircular fanlight arch with radial dressed cut-limestone voussoir blocks & central keystone!
+        const int nV = 11;
+        const float rIn = hw, rOut = hw + .17f;
+        // Fanlight glazed semicircle & radial mullions.
+        for (int k = 0; k < 8; k++) {
+            float a0 = PI * (k / 8.f), a1 = PI * ((k + 1) / 8.f);
+            uint32_t c0 = m.add({cx, cy + hh, zWall + .022f}, {0, 0, 1}, P(glowCol * .62f, M_WINDOW));
+            uint32_t v0 = m.add({cx + std::cos(a0) * rIn, cy + hh + std::sin(a0) * rIn, zWall + .022f}, {0, 0, 1}, P(glowCol * .50f, M_WINDOW));
+            uint32_t v1 = m.add({cx + std::cos(a1) * rIn, cy + hh + std::sin(a1) * rIn, zWall + .022f}, {0, 0, 1}, P(glowCol * .50f, M_WINDOW));
+            m.tri(c0, v0, v1);
+        }
+        m.box(M4::translate({cx, cy + hh, zWall + .048f}), {hw + .02f, .028f, .022f}, P(frameCol, M_BENCHWOOD));
+        for (int k = 1; k < 4; k++) {
+            float a = PI * (k / 4.f);
+            V3 dir{std::cos(a), std::sin(a), 0};
+            m.box(M4::trs({cx + dir.x * rIn * .5f, cy + hh + dir.y * rIn * .5f, zWall + .046f}, Q::rz(a)), {rIn * .5f, .014f, .016f}, P(frameCol, M_BENCHWOOD));
+        }
+        for (int k = 0; k < nV; k++) {
+            float a = PI * ((k + .5f) / float(nV));
+            bool key = (k == nV / 2);
+            float rm = (rIn + rOut) * .5f + (key ? .03f : 0.f);
+            float bw = (rOut - rIn) * .5f + (key ? .035f : 0.f);
+            float arcW = (PI * rm / nV) * .46f;
+            V3 vp{cx + std::cos(a) * rm, cy + hh + std::sin(a) * rm, zWall + (key ? .095f : .072f)};
+            m.box(M4::trs(vp, Q::rz(a)), {bw, arcW, key ? .095f : .072f}, lintelP);
+        }
+    } else {
+        // Dressed stone lintel + subtle central keystone.
+        m.box(M4::translate({cx, cy + hh + fw + .06f, zWall + .075f}), {hw + fw + .06f, .068f, .085f}, lintelP);
+        m.box(M4::translate({cx, cy + hh + fw + .075f, zWall + .095f}), {.085f, .095f, .095f}, lintelP);
+    }
+
+    if (shutters) {
+        const float sw = std::min(.30f, hw * .68f);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            float sx = cx + sd * (hw + fw + sw * .5f + .02f);
+            m.box(M4::translate({sx, cy, zWall + .042f}), {sw * .5f, hh + .02f, .024f}, P(shutterCol, M_PAINT));
+            // Horizontal louver slats for crisp shutter detail.
+            for (int sl = -3; sl <= 3; sl++)
+                m.box(M4::translate({sx, cy + sl * (hh * .24f), zWall + .062f}), {sw * .40f, .018f, .012f}, P(shutterCol * .72f, M_PAINT));
+        }
+    }
 }
 
 // A log cabin (front faces +z), optionally with porch light.
@@ -771,13 +881,14 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         out->actionCenter = k.G(879, 542);
         break;
     }
-    // ------------------------------------------------------------------ 11 Mountain Avenue / 25 Lantern Market (night avenue)
-    // As the Banff photographs: facades outlined in warm bulbs, glowing shop fronts, lamps, lit spruces on the
-    // sidewalks, the dark mountain closing the avenue. Plate 11's roadway is wet asphalt, plate 25's packed snow.
+    // ------------------------------------------------------------------ 11 Mountain Avenue / 25 Lantern Market (downtown Banff Avenue)
+    // Authentic downtown Banff Avenue (100-300 blocks looking toward Cascade Mountain): coursed Rundle stone plinths
+    // and piers, heavy dark cedar timber framing & knee braces, steep snow-laden alpine chalet cross-gables, historic
+    // red-brick & dressed-limestone heritage blocks, recessed warm shopfront display windows with interior gifts/trees,
+    // hanging wrought-iron shop signs, and TRUE recessed entry vestibules aligned with choreo.cpp's animated swinging doors!
     case 11: case 25: {
-        envWarmNight(e); e.sky.stars = .35f; e.exposure = 1.35f;
+        envWarmNight(e); e.sky.stars = .35f; e.exposure = 1.32f;
         e.sky.horizon = {.02f, .03f, .07f}; e.sky.zenith = {.003f, .006f, .02f};
-        // Street converging to x~611 px at rows 405-410; cross street at row 591.
         V3 vanish = k.G(611, std::max(lens.horizon + 8.f, 405.f));
         float streetZ = vanish.z;
         const bool asphalt = plate == 11;
@@ -789,45 +900,291 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                           return Paint{mix(rgb(0x2c2c32), rgb(0xb8bcc8), clamp(slush, 0, 1)), slush > .5f ? M_SNOW : M_PAVING};
                       }
                       if (dx < 6.5f) return Paint{rgb(0xc8ccd6), M_SNOW};
-                      return Paint{dx < 9.5f ? rgb(0x9a9aa2) : SNOW, dx < 9.5f ? M_PAVING : M_SNOW};  // cleared sidewalk
+                      return Paint{dx < 9.5f ? rgb(0x88868c) : SNOW, dx < 9.5f ? M_PAVING : M_SNOW};  // cleared Banff stone sidewalk
                   });
-        // Shops lining both sides of the avenue. The cross street (row 591) stays open where the walkers leave the
-        // picture: a shop spanning it keeps only its parts outside a 4 m gap (all of this is beyond the frame edges,
-        // so the visible facades are unchanged).
-        Rng r(11);
-        const uint32_t walls[] = {0xe8dcc4, 0xb85a3a, 0x6a8a9a, 0xd8c070, 0x8a5a7a, 0xc8b8a0, 0x7a4a3a};
-        const float crossZ = k.G(640, 591).z, crossHalf = 2;
-        for (int side = -1; side <= 1; side += 2) {
-            float z = -2;
-            for (int n = 0; n < 12; n++) {
-                BuildingOpts o; o.w = r.range(6, 9); o.d = 7; o.h = 3.2f; o.floors = 2 + (r.uni() < .4f); o.shopfront = true; o.wall = rgb(walls[r.below(7)]);
-                o.wallMat = M_PLASTER; o.brick = r.uni() < .3f; o.roof = rgb(0x3a3436); o.seed = 1100u + uint32_t(n * 2 + side); o.awning = (n & 1) ? rgb(0xb3262c) : rgb(0x2f6a3c);
-                o.outline = true; o.garland = r.uni() < .45f; o.flatRoof = r.uni() < .4f;
-                float x = side * (8.5f + o.d * .5f) + vanish.x * (z / streetZ);
-                auto place = [&](float front, float w) {
-                    BuildingOpts p = o; p.w = w;
-                    M4 t = M4::trs({x, 0, front - w * .5f}, Q::ry(-side * PI / 2));
-                    k.add(building(s, p, &k.lights, &t), t);
-                };
-                float nearEnd = crossZ + crossHalf, farEnd = crossZ - crossHalf;
-                if (z - o.w >= nearEnd || z <= farEnd) place(z, o.w);
-                else {
-                    if (z - nearEnd >= 3) place(z, z - nearEnd);
-                    if (farEnd - (z - o.w) >= 3) place(farEnd, farEnd - (z - o.w));
+
+        const float crossZ = k.G(640, 591).z;
+        const auto shops = banffAvenueLayout(crossZ);
+        const bool mn = mini;
+
+        // Build one photorealistic downtown Banff Avenue storefront (local front face at z = +d/2, facing street).
+        auto buildBanffStore = [&](const BanffShop& sh, const M4& worldT) -> MeshData {
+            MeshData m; Rng r(sh.seed);
+            const float w = sh.width, d = 7.4f, gfH = 3.45f, ufH = 2.95f;
+            const float H = gfH + ufH * float(sh.floors - 1);
+            const float zf = d * .5f;
+            const float zMid = sh.zFront - w * .5f;
+            const float doorLX = float(sh.side) * (sh.doorZ - zMid);
+            const float doorHW = 0.54f, doorH = 2.22f, recD = 0.88f;
+
+            // Authentic Banff Avenue material palette: Rundle charcoal stone, seasoned dark cedar, heritage brick,
+            // dressed buff limestone, warm alpine plaster, deep forest green & burgundy canvas awnings!
+            const V3 rundle   = rgb(0x646870);
+            const V3 cedar    = rgb(0x4a301f);
+            const V3 darkWood = rgb(0x301f15);
+            const V3 lime     = rgb(0xc8bca6);
+            const V3 slateRf  = rgb(0x2c3238);
+            const V3 stucco   = (sh.seed & 1u) ? rgb(0xdacbb4) : rgb(0xcabca6);
+            const V3 hBrick   = (sh.seed & 2u) ? rgb(0x743125) : rgb(0x622c24);
+            const V3 cedarWall= (sh.seed & 1u) ? rgb(0x7a5032) : rgb(0x664228);
+            const V3 awningC  = (sh.index % 3 == 0) ? rgb(0x6e2026) : (sh.index % 3 == 1) ? rgb(0x1f4a32) : rgb(0x28384c);
+            const V3 warmShop = rgb(0xd88e42);
+            const V3 warmRoom = rgb(0xc4803a);
+
+            // 1. Rear solid core of building (behind the 0.88 m front vestibule & recessed display-window zone).
+            const float coreD = d - recD;
+            const Paint upperWallP = (sh.arch == 1) ? P(hBrick, M_BRICK)
+                                   : (sh.arch == 2) ? P(cedarWall, M_BENCHWOOD)
+                                                    : P(stucco, M_WORKSHOPWALL);
+            m.box(M4::translate({0, H * .5f, -recD * .5f}), {w * .5f, H * .5f, coreD * .5f}, upperWallP);
+            // Upper stories (y >= gfH) extend flush to the front facade z = +zf!
+            const float upH = H - gfH;
+            m.box(M4::translate({0, gfH + upH * .5f, zf - recD * .5f}), {w * .5f, upH * .5f, recD * .5f}, upperWallP);
+
+            // 2. Ground-floor Rundle Stone & heavy cedar timber storefront with TRUE recessed entry doorway!
+            //    Left & right flanking wall bays around the doorway opening [doorLX - doorHW, doorLX + doorHW].
+            auto addShopFrontBay = [&](float x0, float x1) {
+                float bw = x1 - x0;
+                if (bw < .25f) return;
+                float bx = (x0 + x1) * .5f;
+                // Rundle stone lower stallriser wall (y = 0..0.72 m) & transom bulkhead (y = 2.68..gfH).
+                m.box(M4::translate({bx, .36f, zf - recD * .5f}), {bw * .5f, .36f, recD * .5f}, P(rundle, M_RUNDLESTONE));
+                m.box(M4::translate({bx, .75f, zf + .03f}), {bw * .5f + .02f, .05f, .10f}, P(lime, M_LIMESTONE));
+                m.box(M4::translate({bx, 3.06f, zf - recD * .5f}), {bw * .5f, .39f, recD * .5f}, P(darkWood, M_BENCHWOOD));
+                // Rundle stone end piers on outer sides of bay.
+                if (bw >= 1.4f) {
+                    float winW = bw - .46f;
+                    // Recessed 0.34 m deep warm boutique display window box!
+                    const float zGlass = zf - .34f;
+                    // Interior warm lit display back-wall + side reveals + display shelf!
+                    m.box(M4::translate({bx, 1.72f, zGlass}), {winW * .5f, .92f, .02f}, P(warmShop * .56f, M_WINDOW));
+                    m.box(M4::translate({bx, 2.38f, zGlass + .02f}), {winW * .5f, .24f, .02f}, P(warmShop * .36f, M_WINDOW));
+                    m.box(M4::translate({bx, .82f, zf - .18f}), {winW * .5f, .04f, .18f}, P(cedar, M_BENCHWOOD));
+                    // 3D interior boutique display silhouettes (warm gift boxes & mini spruce visible inside the window!).
+                    m.roundBox(M4::trs({bx - winW * .22f, 1.02f, zf - .19f}, Q::ry(.25f)), {.14f, .14f, .12f}, .015f, P(rgb(0x9e1c22), M_PAINT), 1);
+                    m.roundBox(M4::trs({bx - winW * .04f, .98f, zf - .17f}, Q::ry(-.3f)), {.12f, .10f, .11f}, .015f, P(rgb(0x1e5c34), M_PAINT), 1);
+                    m.cone(M4::translate({bx + winW * .20f, .86f, zf - .20f}), .22f, .78f, P(rgb(0x1b4c2a), M_NEEDLES), 8);
+                    // Crisp dark cedar storefront mullions & transom rail at front plane.
+                    const int nBays = std::max(2, int(winW / 1.05f));
+                    for (int bi = 0; bi <= nBays; bi++) {
+                        float mx = mix(bx - winW * .5f, bx + winW * .5f, bi / float(nBays));
+                        m.box(M4::translate({mx, 1.72f, zf - .04f}), {.032f, .94f, .045f}, P(darkWood, M_BENCHWOOD));
+                    }
+                    m.box(M4::translate({bx, 2.26f, zf - .04f}), {winW * .5f + .02f, .035f, .045f}, P(darkWood, M_BENCHWOOD));
+                    m.box(M4::translate({bx, 2.66f, zf - .02f}), {winW * .5f + .04f, .045f, .055f}, P(cedar, M_BENCHWOOD));
+                    // Sloped canvas or cedar-timber Banff snow-shed awning over wide display windows!
+                    if (sh.arch == 1 || sh.arch == 3) {
+                        m.roundBox(M4::trs({bx, 2.86f, zf + .44f}, Q::rx(.38f)), {winW * .52f, .04f, .48f}, .02f, P(awningC, M_CLOTH), 1);
+                        m.roundBox(M4::trs({bx, 2.93f, zf + .42f}, Q::rx(.38f)), {winW * .50f, .028f, .44f}, .02f, P(SNOW * .92f, M_SNOW), 1);
+                        // Scalloped front valance bar.
+                        m.box(M4::translate({bx, 2.65f, zf + .87f}), {winW * .52f, .09f, .016f}, P(awningC, M_CLOTH));
+                    } else {
+                        // Heavy cedar timber snow-shed canopy with diagonal timber brackets (classic Banff chalet!).
+                        m.roundBox(M4::trs({bx, 2.94f, zf + .46f}, Q::rx(.34f)), {winW * .54f, .055f, .52f}, .02f, P(slateRf, M_ROOF), 1);
+                        m.roundBox(M4::trs({bx, 3.04f, zf + .44f}, Q::rx(.34f)), {winW * .52f, .045f, .48f}, .028f, P(SNOW, M_SNOW), 2);
+                        for (int sd = -1; sd <= 1; sd += 2)
+                            m.box(M4::trs({bx + sd * (winW * .42f), 2.66f, zf + .30f}, Q::rx(-.72f)), {.045f, .055f, .34f}, P(cedar, M_BENCHWOOD));
+                    }
+                    k.lights.push_back({worldT.point({bx, 1.85f, zf + 1.0f}), V3{1.15f, .72f, .34f} * .45f, 5.2f, .05f});
+                } else {
+                    // Narrow side wall pier in coursed Rundle stone!
+                    m.box(M4::translate({bx, gfH * .5f, zf - recD * .5f}), {bw * .5f, gfH * .5f, recD * .5f}, P(rundle, M_RUNDLESTONE));
                 }
-                z -= o.w + r.range(.2f, 1.2f);
+            };
+
+            if (sh.hasDoor) {
+                addShopFrontBay(-w * .5f, doorLX - doorHW);
+                addShopFrontBay(doorLX + doorHW, w * .5f);
+                // TRUE 0.88 m deep recessed entry vestibule at doorLX! (NO wall blocking y = 0..doorH!)
+                // Header beam & warm glowing transom window above the open doorway (y = doorH..gfH).
+                m.box(M4::translate({doorLX, 2.84f, zf - recD * .5f}), {doorHW + .06f, .62f, recD * .5f}, P(darkWood, M_BENCHWOOD));
+                m.box(M4::translate({doorLX, 2.48f, zf - .16f}), {doorHW - .06f, .20f, .02f}, P(warmShop * .62f, M_WINDOW));
+                m.box(M4::translate({doorLX, 2.48f, zf - .12f}), {.02f, .20f, .02f}, P(cedar, M_BENCHWOOD));
+                // Heavy Rundle-stone & cedar timber doorway jamb columns framing the entrance!
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    float jx = doorLX + sd * (doorHW + .14f);
+                    m.box(M4::translate({jx, .95f, zf + .02f}), {.16f, .95f, .22f}, P(rundle, M_RUNDLESTONE));
+                    m.box(M4::translate({jx, 2.45f, zf + .01f}), {.12f, 1.00f, .18f}, P(cedar, M_BENCHWOOD));
+                    // Side vestibule inner walls (dark wood) extending back to zf - recD.
+                    m.box(M4::translate({doorLX + sd * (doorHW + .02f), doorH * .5f, zf - recD * .5f}), {.03f, doorH * .5f, recD * .5f}, P(darkWood, M_BENCHWOOD));
+                }
+                // Warm-lit recessed interior back wall behind vestibule + stone threshold step + overhead entry sconce!
+                m.box(M4::translate({doorLX, doorH * .5f, zf - recD + .04f}), {doorHW + .02f, doorH * .5f, .03f}, P(warmShop * .34f, M_WINDOW));
+                m.box(M4::translate({doorLX, .04f, zf - recD * .4f}), {doorHW + .06f, .04f, recD * .55f}, P(lime, M_LIMESTONE));
+                m.sphere(M4::trs({doorLX, doorH + .05f, zf - .38f}, {}, V3{1, 1, 1} * .07f), P(V3{2.2f, 1.55f, .75f}, M_LAMP), 8, 6);
+                // Timber entry portico canopy above door + wrought-iron hanging shop signboard!
+                m.roundBox(M4::trs({doorLX, 2.98f, zf + .44f}, Q::rx(.32f)), {doorHW + .34f, .05f, .48f}, .02f, P(slateRf, M_ROOF), 1);
+                m.roundBox(M4::trs({doorLX, 3.06f, zf + .42f}, Q::rx(.32f)), {doorHW + .32f, .038f, .44f}, .024f, P(SNOW, M_SNOW), 2);
+                // Projecting Banff carved wooden shop sign hung on dark iron scroll bar!
+                float signX = doorLX + ((doorLX < 0) ? (doorHW + .28f) : -(doorHW + .28f));
+                m.box(M4::translate({signX, 3.16f, zf + .42f}), {.025f, .025f, .44f}, P(rgb(0x1e2022), M_METAL));
+                m.roundBox(M4::translate({signX, 2.86f, zf + .56f}), {.032f, .22f, .34f}, .012f, P(cedar, M_BENCHWOOD), 1);
+                m.box(M4::translate({signX, 2.86f, zf + .56f}), {.038f, .17f, .29f}, P(awningC, M_PAINT));
+                k.lights.push_back({worldT.point({doorLX, 2.35f, zf + .65f}), V3{1.35f, .88f, .42f} * .55f, 4.8f, .04f});
+            } else {
+                addShopFrontBay(-w * .5f, w * .5f);
+            }
+
+            // Heavy Rundle stone corner pilasters framing left & right edges of the building!
+            for (int sd = -1; sd <= 1; sd += 2) {
+                m.box(M4::translate({sd * (w * .5f - .16f), gfH * .5f, zf + .04f}), {.22f, gfH * .5f, .20f}, P(rundle, M_RUNDLESTONE));
+                m.box(M4::translate({sd * (w * .5f - .12f), gfH + upH * .5f, zf + .03f}), {.14f, upH * .5f, .12f},
+                      sh.arch == 1 ? P(lime, M_LIMESTONE) : P(cedar, M_BENCHWOOD));
+            }
+            // Heavy horizontal timber / limestone fascia band separating ground shopfront from upper stories!
+            m.box(M4::translate({0, gfH, zf + .07f}), {w * .5f + .06f, .14f, .14f},
+                  sh.arch == 1 ? P(lime, M_LIMESTONE) : P(cedar, M_BENCHWOOD));
+
+            // 3. Upper-story Banff architectural detailing (recessed multi-pane windows, half-timbering, balconies!).
+            const int nw = std::max(2, int(w / 2.2f));
+            for (int fl = 1; fl < sh.floors; fl++) {
+                float fy = gfH + (fl - 1) * ufH + ufH * .52f;
+                if (fl > 1)
+                    m.box(M4::translate({0, gfH + (fl - 1) * ufH, zf + .06f}), {w * .5f + .05f, .09f, .10f},
+                          sh.arch == 1 ? P(lime, M_LIMESTONE) : P(cedar, M_BENCHWOOD));
+                for (int wi = 0; wi < nw; wi++) {
+                    float wx = -w * .5f + w * (wi + .5f) / float(nw);
+                    float dim = 0.42f + 0.24f * hash01(sh.seed ^ uint32_t(fl * 13 + wi * 7));
+                    bool archWin = (sh.arch == 1 && fl == sh.floors - 1);
+                    addArchWindow(m, wx, fy, zf, .44f, .64f,
+                                  sh.arch == 1 ? rgb(0x2a2420) : cedar,
+                                  sh.arch == 1 ? P(lime, M_LIMESTONE) : P(cedar, M_BENCHWOOD),
+                                  sh.arch == 1 ? P(lime, M_LIMESTONE) : P(cedar, M_BENCHWOOD),
+                                  warmRoom * dim, 2, 2, (sh.arch == 0 || sh.arch == 2),
+                                  (sh.arch == 0) ? rgb(0x263f2e) : rgb(0x522620), archWin);
+                }
+                // Authentic Banff Swiss-chalet dark cedar half-timbering posts & diagonal knee braces (archetypes 0 & 3)!
+                if (sh.arch == 0 || sh.arch == 3) {
+                    for (int pi = 1; pi < nw; pi++) {
+                        float px = -w * .5f + w * float(pi) / float(nw);
+                        m.box(M4::translate({px, gfH + (fl - 1) * ufH + ufH * .5f, zf + .035f}), {.065f, ufH * .5f, .05f}, P(cedar, M_BENCHWOOD));
+                    }
+                    for (int sd = -1; sd <= 1; sd += 2) {
+                        float bx = sd * (w * .5f - .52f);
+                        m.box(M4::trs({bx, gfH + (fl - 1) * ufH + ufH * .72f, zf + .04f}, Q::rz(sd * .65f)), {.055f, .55f, .05f}, P(cedar, M_BENCHWOOD));
+                    }
+                }
+            }
+
+            // 4. Roofline & authentic Banff Avenue alpine skyline silhouettes!
+            const float rh = 2.35f;
+            if (sh.arch == 0 || sh.arch == 3) {
+                // Iconic street-facing Swiss-chalet / Banff Clock-Tower cross-gable with overhanging timber eaves & snow!
+                addTriPediment(m, 0.f, H, zf - .28f, w * .5f + .26f, rh, .58f, upperWallP, P(cedar, M_BENCHWOOD), true);
+                // Timber gable ridge beam, king post, and diagonal collar trusses!
+                m.box(M4::translate({0, H + rh * .48f, zf + .06f}), {.075f, rh * .46f, .07f}, P(cedar, M_BENCHWOOD));
+                m.box(M4::translate({0, H + rh * .32f, zf + .06f}), {w * .34f, .07f, .07f}, P(cedar, M_BENCHWOOD));
+                if (sh.arch == 3) {
+                    // Ornamental Banff Heritage Clock Face in the gable peak!
+                    m.cylinder(M4::trs({0, H + rh * .56f, zf + .08f}, Q::rx(PI / 2)), .54f, .54f, .09f, P(rgb(0x24282c), M_METAL), 20);
+                    m.cylinder(M4::trs({0, H + rh * .56f, zf + .11f}, Q::rx(PI / 2)), .44f, .44f, .06f, P(rgb(0xf4e4c0) * .72f, M_WINDOW), 20);
+                    m.box(M4::trs({-.07f, H + rh * .60f, zf + .15f}, Q::rz(.55f)), {.022f, .24f, .015f}, P(rgb(0x1c1c20), M_METAL));
+                    m.box(M4::trs({ .09f, H + rh * .62f, zf + .15f}, Q::rz(-.72f)), {.018f, .18f, .015f}, P(rgb(0x1c1c20), M_METAL));
+                } else {
+                    // Cozy attic chalet dormer window inside the timber gable!
+                    addArchWindow(m, 0.f, H + rh * .38f, zf + .01f, .38f, .42f, cedar, P(cedar, M_BENCHWOOD), P(cedar, M_BENCHWOOD), warmRoom * .48f, 2, 2);
+                }
+                // Main pitched chalet roof behind the front gable.
+                m.roundBox(M4::translate({0, H + .30f, -.2f}), {w * .5f + .08f, .32f, d * .48f}, .08f, P(slateRf, M_ROOF), 2);
+                m.roundBox(M4::translate({0, H + .66f, -.2f}), {w * .5f + .06f, .14f, d * .46f}, .07f, P(SNOW, M_SNOW), 2);
+            } else if (sh.arch == 1) {
+                // Historic Banff brick & dressed-limestone parapet with corbelled stone cornice & central raised pediment!
+                m.box(M4::translate({0, H + .16f, zf + .10f}), {w * .5f + .12f, .18f, .20f}, P(lime, M_LIMESTONE));
+                for (int q = -int(w * .7f); q <= int(w * .7f); q++)
+                    m.box(M4::translate({q * .58f, H - .06f, zf + .10f}), {.065f, .11f, .09f}, P(lime, M_LIMESTONE));
+                m.box(M4::translate({0, H + .54f, zf - .16f}), {w * .5f, .28f, .22f}, P(hBrick, M_BRICK));
+                m.box(M4::translate({0, H + .84f, zf - .12f}), {w * .5f + .06f, .08f, .28f}, P(lime, M_LIMESTONE));
+                addTriPediment(m, 0.f, H + .84f, zf - .12f, 1.35f, .72f, .26f, P(lime, M_LIMESTONE), P(lime, M_LIMESTONE), true);
+                m.roundBox(M4::translate({0, H + .95f, -.1f}), {w * .5f + .04f, .08f, d * .48f}, .05f, P(SNOW, M_SNOW), 2);
+            } else {
+                // Rocky Mountain pitched snow-laden chalet eave roof with timber rafters!
+                const float pitch = .56f, rH = d * .5f * pitch, over = .55f;
+                const float ang = std::atan2(rH, d * .5f), sl = std::sqrt(rH * rH + d * d * .25f) + over;
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    M4 tr = M4::trs({0, H + rH * .5f - over * std::sin(ang) * .5f, sd * (d * .25f + over * .5f * std::cos(ang))}, Q::rx(sd * ang));
+                    m.roundBox(tr, {w * .5f + .22f, .09f, sl * .5f}, .04f, P(slateRf, M_ROOF), 1);
+                    M4 ts = M4::trs({0, H + rH * .5f - over * std::sin(ang) * .5f + .15f, sd * (d * .25f + over * .5f * std::cos(ang))}, Q::rx(sd * ang));
+                    m.roundBox(ts, {w * .5f + .24f, .12f, sl * .5f + .02f}, .08f, P(SNOW, M_SNOW), 2);
+                }
+                // Exposed rafter tail brackets under front overhang.
+                for (int q = -int(w * .55f); q <= int(w * .55f); q++)
+                    m.box(M4::translate({q * .72f, H - .08f, zf + .24f}), {.05f, .09f, .26f}, P(cedar, M_BENCHWOOD));
+            }
+
+            // 5. Warm Banff Avenue festive Christmas eave/gable outline lights & evergreen shopfront garland!
+            {
+                const float zL = zf + .18f, sp = mn ? .22f : .16f, br = mn ? .026f : .019f;
+                auto bulbLine = [&](V3 a, V3 b) {
+                    int cnt = std::max(2, int(length(b - a) / sp));
+                    for (int k = 0; k <= cnt; k++) {
+                        V3 col = V3{1.75f, 1.15f, .50f} * r.range(.45f, .56f);
+                        m.sphere(M4::trs(mix(a, b, k / float(cnt)) + V3{0, -.025f, 0}, {}, V3{br, br * 1.2f, br}), P(col, M_LAMP), 5, 3);
+                    }
+                };
+                if (sh.arch == 0 || sh.arch == 3) {
+                    bulbLine({-w * .5f - .18f, H + .02f, zL + .08f}, {0.f, H + rh + .02f, zL + .08f});
+                    bulbLine({0.f, H + rh + .02f, zL + .08f}, {w * .5f + .18f, H + .02f, zL + .08f});
+                } else {
+                    float eY = (sh.arch == 1) ? H + .82f : H + .04f;
+                    bulbLine({-w * .5f, eY, zL + (sh.arch == 2 ? .32f : .04f)}, {w * .5f, eY, zL + (sh.arch == 2 ? .32f : .04f)});
+                }
+                bulbLine({-w * .5f, gfH + .05f, zL}, {w * .5f, gfH + .05f, zL});
+                for (int sd = -1; sd <= 1; sd += 2)
+                    bulbLine({sd * (w * .5f + .04f), .45f, zL}, {sd * (w * .5f + .04f), H, zL});
+                if ((sh.index & 1) == 0) {
+                    std::vector<V3> pts; std::vector<float> rr;
+                    for (int gi = 0; gi <= 32; gi++) {
+                        float u = gi / 32.f;
+                        pts.push_back({mix(-w * .48f, w * .48f, u), gfH - .06f - .20f * std::fabs(std::sin(u * PI * 3.f)), zL + .05f});
+                        rr.push_back(.10f);
+                    }
+                    m.tube(pts, rr, P(rgb(0x1c4828), M_NEEDLES), 6);
+                }
+                k.lights.push_back({worldT.point({0, gfH + .8f, zf + 1.6f}), V3{1.35f, .86f, .42f} * .45f, w * 1.2f, .05f});
+            }
+            m.computeBounds();
+            return m;
+        };
+
+        // Place all Banff Avenue buildings, lampposts, and lit sidewalk spruces (strictly clear of every shop doorway!).
+        Rng r(11);
+        for (const auto& sh : shops) {
+            const float zMid = sh.zFront - sh.width * .5f;
+            const float cx = vanish.x * (zMid / streetZ);
+            const float x = float(sh.side) * (8.5f + 7.4f * .5f) + cx;
+            M4 t = M4::trs({x, 0, zMid}, Q::ry(-float(sh.side) * PI / 2));
+            k.add(buildBanffStore(sh, t), t);
+        }
+        // Sidewalk lampposts & festive lit spruces placed safely between doorways.
+        for (int side = -1; side <= 1; side += 2) {
+            for (int n = 0; n < 9; n++) {
+                float z = -5.5f - n * 9.5f;
+                if (std::fabs(z - crossZ) < 2.8f) continue;
                 float cx = vanish.x * (z / streetZ);
-                if (n % 2 == 0) { M4 lp = M4::translate({side * 7.2f + cx, 0, z}); k.add(lamppost(s, 3.6f, &k.lights, &lp), lp); }
-                // Lit spruces on the sidewalk, kept clear of the walkers (the parcel courier's doorsteps): the first of
-                // a few spots along the kerb where the bough skirt (30 % of the height) misses every trodden cell.
-                float th = r.range(2.2f, 3.2f) / spruceTop(s);
-                for (float dz : {2.5f, 1.3f, 3.7f, .1f}) {
-                    V3 tp{side * 7.9f + cx, 0, z + dz};
-                    if (k.tread.at(tp.x, tp.z) > .3f * th * 1.05f + .25f) { k.tree(tp, th, 1150u + uint32_t(n * 2 + side), .25f, 1, {1, 1, 1}, 1.05f); break; }
+                M4 lp = M4::translate({side * 6.95f + cx, 0, z});
+                k.add(lamppost(s, 3.85f, &k.lights, &lp), lp);
+            }
+            for (int n = 0; n < 10; n++) {
+                float zBase = -8.5f - n * 8.2f;
+                float th = r.range(2.2f, 3.1f) / spruceTop(s);
+                for (float dz : {0.f, 1.6f, -1.6f, 2.8f}) {
+                    float tz = zBase + dz;
+                    if (std::fabs(tz - crossZ) < 2.6f) continue;
+                    bool nearDoor = false;
+                    for (const auto& sh : shops)
+                        if (sh.side == side && sh.hasDoor && std::fabs(tz - sh.doorZ) < 2.05f) { nearDoor = true; break; }
+                    if (nearDoor) continue;
+                    float cx = vanish.x * (tz / streetZ);
+                    V3 tp{side * 7.65f + cx, 0, tz};
+                    if (k.tread.at(tp.x, tp.z) > .3f * th * 1.05f + .25f) {
+                        k.tree(tp, th, 1150u + uint32_t(n * 2 + (side > 0 ? 1 : 0)), .25f, 1, {1, 1, 1}, 1.05f);
+                        break;
+                    }
                 }
             }
         }
-        // The mountain closing the avenue vista: Mount Rainier in winter (NPS, public domain), graded to moonlit winter dusk.
+
+        // The mountain closing the avenue vista (Cascade Mountain aesthetic via Mount Rainier winter massif, public domain).
         e.backdrop = {10, 0, plate == 11 ? -175.f : -165.f, .625f, .36f, {.58f, .68f, 1.0f}, 0, .45f};
         if (plate == 25) {
             // Packed-snow market (Candle & Clove): warm lights strung across the street.
@@ -1165,95 +1522,122 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             V3 c = frontLeft + u * (o.w * .5f) - nrm * (o.d * .5f); c.y = street;
             M4 t = M4::trs(c, Q::ry(yaw)); k.add(building(s, o, &k.lights, &t), t);
         };
-        const V3 warmGlass = rgb(0xc4823c), warmDim = rgb(0x885626);
+        const V3 warmGlass = rgb(0xc2803c), warmDim = rgb(0x8a5828);
 
-        // 1. Foreground left: the 1888 Hankey Building — deep red brick, cream limestone belt courses and pier bases,
-        //    mullioned ground-floor storefront bays, round-arched upper centre window under a stone pediment, and the
-        //    projecting corner turret with its steep conical roof and finial at the intersection C.
-        //    Cornice sits at H = 6.2 m above street (-4.5 m -> +1.7 m world) so the conical turret spire peaks cleanly
-        //    inside the 1280x600 frame against the night sky.
+        // 1. Foreground left: the 1888 Hankey Building — aged kiln-fired Upper Mississippi brick, dressed buff
+        //    cut-limestone ashlar masonry (M_LIMESTONE: rusticated plinth, crisp stringcourses, smooth angled stone
+        //    pediment with capstone, radial limestone voussoirs around the recessed arched upper window), multi-pane
+        //    recessed sash windows, and a 24-segment standing-seam oxidized copper Victorian corner turret!
         {
             const float w = 11.6f, d = 10.f, H = 6.2f, zf = d * .5f;
-            const V3 brick = rgb(0x8a281e), stone = rgb(0xc2b69c), trim = rgb(0xd0c8b8), darkTr = rgb(0x303630),
-                     turRoof = rgb(0x4e352c), slate = rgb(0x282628);
+            const V3 brick = rgb(0x6c2b21), stone = rgb(0xc8bca4), trim = rgb(0xc8beaa), darkTr = rgb(0x282624),
+                     turRoof = rgb(0x2e3b38), copperSeam = rgb(0x465852), slate = rgb(0x262628);
             MeshData m;
-            // Main red-brick body & cream stone cornice with snow cap.
+            // Main weathered red-brick body & dressed cut-limestone cornice with corbel dentils & snow cap.
             m.box(M4::translate({0, H * .5f, 0}), {w * .5f, H * .5f, d * .5f}, P(brick, M_BRICK));
-            m.box(M4::translate({0, H + .12f, 0}), {w * .5f + .08f, .14f, d * .5f + .08f}, P(stone, M_STONE));
-            m.roundBox(M4::translate({0, H + .30f, 0}), {w * .5f + .04f, .08f, d * .5f + .04f}, .05f, P(SNOW, M_SNOW), 2);
-            // Rusticated limestone plinth & horizontal cream stone stringcourses.
-            m.box(M4::translate({0, .38f, zf + .03f}), {w * .5f + .03f, .38f, .05f}, P(stone, M_STONE));
-            for (float sy : {3.35f, 3.85f, 5.95f}) {
-                m.box(M4::translate({0, sy, zf + .05f}), {w * .5f + .06f, sy > 5.5f ? .11f : .065f, .07f}, P(stone, M_STONE));
-                m.box(M4::translate({w * .5f + .04f, sy, 0}), {.06f, sy > 5.5f ? .11f : .065f, d * .5f + .06f}, P(stone, M_STONE));
+            // Subtle vertical brick pilasters dividing the facade into historic structural bays.
+            for (float px : {-5.65f, -2.30f, 0.30f, 5.65f})
+                m.box(M4::translate({px, H * .5f, zf + .035f}), {.16f, H * .5f, .055f}, P(brick * .92f, M_BRICK));
+            // Layered dressed limestone cornice + stone dentil blocks + crisp snow shelf.
+            m.box(M4::translate({0, H + .14f, 0}), {w * .5f + .10f, .14f, d * .5f + .10f}, P(stone, M_LIMESTONE));
+            m.box(M4::translate({0, H - .06f, zf + .08f}), {w * .5f + .08f, .07f, .12f}, P(stone, M_LIMESTONE));
+            for (int q = -10; q <= 10; q++)
+                m.box(M4::translate({q * .54f, H - .17f, zf + .07f}), {.055f, .075f, .07f}, P(stone, M_LIMESTONE));
+            m.roundBox(M4::translate({0, H + .32f, 0}), {w * .5f + .05f, .07f, d * .5f + .05f}, .045f, P(SNOW, M_SNOW), 2);
+            // Dressed limestone plinth & clean horizontal stone belt courses.
+            m.box(M4::translate({0, .42f, zf + .03f}), {w * .5f + .04f, .42f, .06f}, P(stone, M_LIMESTONE));
+            for (float sy : {3.38f, 3.84f}) {
+                m.box(M4::translate({0, sy, zf + .055f}), {w * .5f + .07f, .085f, .085f}, P(stone, M_LIMESTONE));
+                m.box(M4::translate({w * .5f + .045f, sy, 0}), {.075f, .085f, d * .5f + .07f}, P(stone, M_LIMESTONE));
             }
-            // Ground floor: three mullioned storefront bays (subtle warm interior glow, never blown-out) + corner door.
+            // Ground floor: three recessed mullioned storefront bays with wooden stallrisers & dressed limestone piers.
             const float bayX[3] = {-3.6f, -1.0f, 1.6f};
             for (int i = 0; i < 3; i++) {
                 float bx = bayX[i];
-                m.box(M4::translate({bx, 1.85f, zf + .02f}), {1.10f, 1.38f, .05f}, P(trim, M_WOOD));
-                m.box(M4::translate({bx, 1.72f, zf + .05f}), {.94f, .96f, .02f}, P(warmGlass * (i == 1 ? .72f : .58f), M_WINDOW));
-                m.box(M4::translate({bx, 2.90f, zf + .05f}), {.94f, .20f, .02f}, P(warmDim * .62f, M_WINDOW));
-                m.box(M4::translate({bx, 2.70f, zf + .07f}), {1.04f, .05f, .04f}, P(trim, M_WOOD));
-                m.box(M4::translate({bx, 1.72f, zf + .07f}), {.04f, .98f, .03f}, P(trim, M_WOOD));
+                // Recessed wooden storefront surround + warm muted amber interior display glow.
+                m.box(M4::translate({bx, 1.85f, zf + .02f}), {1.12f, 1.38f, .05f}, P(darkTr, M_BENCHWOOD));
+                m.box(M4::translate({bx, 1.72f, zf + .045f}), {.96f, .96f, .016f}, P(warmGlass * (i == 1 ? .56f : .44f), M_WINDOW));
+                m.box(M4::translate({bx, 2.90f, zf + .045f}), {.96f, .20f, .016f}, P(warmDim * .48f, M_WINDOW));
+                m.box(M4::translate({bx, 2.70f, zf + .07f}), {1.06f, .05f, .04f}, P(darkTr, M_BENCHWOOD));
+                for (float mx : {-.48f, 0.f, .48f})
+                    m.box(M4::translate({bx + mx, 1.72f, zf + .065f}), {.032f, .98f, .03f}, P(darkTr, M_BENCHWOOD));
+                // Dressed limestone pier base & capital framing each bay.
                 m.box(M4::translate({bx - 1.24f, 1.68f, zf + .06f}), {.16f, 1.68f, .08f}, P(brick, M_BRICK));
-                m.box(M4::translate({bx - 1.24f, .68f, zf + .09f}), {.20f, .68f, .09f}, P(stone, M_STONE));
-                m.box(M4::translate({bx - 1.24f, 3.22f, zf + .10f}), {.22f, .16f, .11f}, P(stone, M_STONE));
+                m.box(M4::translate({bx - 1.24f, .68f, zf + .09f}), {.20f, .68f, .09f}, P(stone, M_LIMESTONE));
+                m.box(M4::translate({bx - 1.24f, 3.22f, zf + .10f}), {.22f, .16f, .11f}, P(stone, M_LIMESTONE));
             }
-            // Corner entrance at right end of facade.
-            m.box(M4::translate({4.45f, 1.68f, zf + .02f}), {.80f, 1.62f, .06f}, P(trim, M_WOOD));
-            m.box(M4::translate({4.45f, 1.32f, zf + .05f}), {.60f, 1.02f, .02f}, P(rgb(0x884824), M_WOOD));
-            m.box(M4::translate({4.45f, 2.82f, zf + .05f}), {.62f, .28f, .02f}, P(warmGlass * .65f, M_WINDOW));
-            // Upper-story windows: round-arched centre window under 1888 stone pediment (visible above the store sign!), flanked by tall sash pairs.
+            // Recessed paneled timber corner entrance at right end of facade.
+            m.box(M4::translate({4.45f, 1.68f, zf + .02f}), {.82f, 1.64f, .06f}, P(darkTr, M_BENCHWOOD));
+            m.box(M4::translate({4.45f, 1.32f, zf + .045f}), {.60f, 1.04f, .02f}, P(rgb(0x5a341c), M_BENCHWOOD));
+            m.box(M4::translate({4.45f, 2.82f, zf + .045f}), {.62f, .28f, .02f}, P(warmGlass * .50f, M_WINDOW));
+            // Upper-story signature round-arched centre window with radial cut-limestone voussoirs & SMOOTH stone pediment!
             {
-                float cx = 2.65f, wy = 4.65f;
-                m.box(M4::translate({cx, wy, zf + .04f}), {.62f, .68f, .04f}, P(darkTr, M_WOOD));
-                m.box(M4::translate({cx, wy - .04f, zf + .06f}), {.50f, .56f, .02f}, P(warmGlass * .62f, M_WINDOW));
-                m.box(M4::translate({cx, wy - .04f, zf + .08f}), {.50f, .03f, .02f}, P(darkTr, M_WOOD));
-                m.box(M4::translate({cx, wy - .04f, zf + .08f}), {.03f, .56f, .02f}, P(darkTr, M_WOOD));
-                m.cylinder(M4::trs({cx, wy + .58f, zf + .04f}, Q::rx(PI / 2)), .64f, .64f, .10f, P(stone, M_STONE), 20);
-                m.cylinder(M4::trs({cx, wy + .58f, zf + .07f}, Q::rx(PI / 2)), .48f, .48f, .08f, P(warmDim * .55f, M_WINDOW), 18);
-                m.box(M4::translate({cx, H + .32f, zf + .08f}), {.95f, .28f, .14f}, P(stone, M_STONE));
-                for (int step = 0; step < 5; step++) {
-                    float f = step / 4.f;
-                    m.box(M4::translate({cx, H + .58f + step * .09f, zf + .08f}), {.92f * (1.f - f * .82f), .05f, .14f}, P(stone, M_STONE));
-                }
+                float cx = 2.65f, wy = 4.62f;
+                addArchWindow(m, cx, wy, zf, .52f, .58f, darkTr, P(stone, M_LIMESTONE), P(stone, M_LIMESTONE),
+                              warmGlass * .52f, 2, 2, false, {}, true);
+                // Smooth sculpted limestone pediment block & triangular raking coping (ZERO jagged stair-steps!).
+                m.box(M4::translate({cx, H + .32f, zf + .06f}), {1.12f, .24f, .18f}, P(stone, M_LIMESTONE));
+                addTriPediment(m, cx, H + .54f, zf + .06f, 1.18f, .78f, .18f, P(stone, M_LIMESTONE), P(stone * 1.06f, M_LIMESTONE), true);
+                // Carved stone finial capstone at apex.
+                m.sphere(M4::trs({cx, H + 1.40f, zf + .08f}, {}, V3{1, 1.15f, 1} * .11f), P(stone, M_LIMESTONE), 10, 8);
             }
-            for (float ux : {-4.1f, -3.1f, -1.0f, 1.35f, 3.85f}) {
-                m.box(M4::translate({ux, 4.78f, zf + .03f}), {.38f, .70f, .04f}, P(darkTr, M_WOOD));
-                m.box(M4::translate({ux, 4.78f, zf + .05f}), {.29f, .60f, .02f}, P(warmGlass * (ux > 0 ? .55f : .48f), M_WINDOW));
-                m.box(M4::translate({ux, 4.78f, zf + .07f}), {.30f, .03f, .02f}, P(darkTr, M_WOOD));
-                m.box(M4::translate({ux, 4.02f, zf + .07f}), {.44f, .07f, .08f}, P(stone, M_STONE));
-                m.box(M4::translate({ux, 5.54f, zf + .07f}), {.44f, .08f, .08f}, P(stone, M_STONE));
+            // Tall recessed double-hung 2-over-2 sash upper windows with dressed limestone sills & keystoned lintels!
+            for (float ux : {-4.1f, -3.1f, -1.0f, 1.25f, 3.92f}) {
+                float dim = (ux > 0) ? .48f : .40f;
+                addArchWindow(m, ux, 4.78f, zf, .31f, .62f, darkTr, P(stone, M_LIMESTONE), P(stone, M_LIMESTONE),
+                              warmGlass * dim, 2, 2, false, {}, false);
             }
-            // Side wall (facing Main Street corner): round-arched lower windows and paired tall upper windows.
+            // Side wall (facing Main Street corner): recessed windows with cut-limestone sills & arches.
             for (int i = 0; i < 4; i++) {
                 float sz = 2.6f - i * 1.9f;
-                m.box(M4::translate({w * .5f + .04f, 1.95f, sz}), {.04f, .54f, .30f}, P(warmDim * .62f, M_WINDOW));
-                m.cylinder(M4::trs({w * .5f + .04f, 2.45f, sz}, Q::rz(PI / 2)), .34f, .34f, .08f, P(stone, M_STONE), 12);
-                m.box(M4::translate({w * .5f + .04f, 4.78f, sz}), {.04f, .68f, .32f}, P(warmGlass * (i < 2 ? .65f : .40f), M_WINDOW));
+                m.box(M4::translate({w * .5f + .04f, 1.95f, sz}), {.04f, .54f, .30f}, P(warmDim * .46f, M_WINDOW));
+                m.box(M4::translate({w * .5f + .06f, 2.54f, sz}), {.06f, .07f, .36f}, P(stone, M_LIMESTONE));
+                m.box(M4::translate({w * .5f + .04f, 4.78f, sz}), {.04f, .68f, .32f}, P(warmGlass * (i < 2 ? .52f : .34f), M_WINDOW));
+                m.box(M4::translate({w * .5f + .06f, 4.78f, sz}), {.05f, .025f, .32f}, P(darkTr, M_BENCHWOOD));
+                m.box(M4::translate({w * .5f + .06f, 4.06f, sz}), {.07f, .06f, .38f}, P(stone, M_LIMESTONE));
+                m.box(M4::translate({w * .5f + .06f, 5.50f, sz}), {.07f, .07f, .38f}, P(stone, M_LIMESTONE));
             }
-            // Signature corner turret at (+w/2, +d/2): starts above the store sign (y >= 4.05 m), rising into a
-            // projecting octagonal glazed bay crowned by a steep conical shingled spire & gold finial visible in frame!
+            // Signature Victorian corner turret: 24-segment dressed limestone corbel, recessed mullioned curved bay
+            // windows, standing-seam dark oxidized copper/slate conical roof with 8 raised seam ribs & copper finial!
             {
                 V3 tc{w * .5f - .10f, 0, zf - .28f};
-                m.cylinder(M4::translate(tc + V3{0, 3.88f, 0}), .44f, .86f, .46f, P(stone, M_STONE), 8);
-                m.cylinder(M4::translate(tc + V3{0, 4.34f, 0}), .82f, .82f, 2.02f, P(darkTr, M_WOOD), 8);
-                m.cylinder(M4::translate(tc + V3{0, 4.66f, 0}), .84f, .84f, 1.05f, P(warmGlass * .62f, M_WINDOW), 8, false);
+                m.cylinder(M4::translate(tc + V3{0, 3.86f, 0}), .44f, .86f, .48f, P(stone, M_LIMESTONE), 24);
+                m.cylinder(M4::translate(tc + V3{0, 4.34f, 0}), .83f, .83f, 1.94f, P(darkTr, M_BENCHWOOD), 24);
+                // Recessed bay glass (warm muted tungsten glow + darker upper shade) framed by crisp wood mullions.
+                m.cylinder(M4::translate(tc + V3{0, 4.64f, 0}), .845f, .845f, .82f, P(warmGlass * .52f, M_WINDOW), 24, false);
+                m.cylinder(M4::translate(tc + V3{0, 5.46f, 0}), .845f, .845f, .24f, P(warmDim * .38f, M_WINDOW), 24, false);
+                // Horizontal transom rail + lower paneled spandrel molding.
+                m.cylinder(M4::translate(tc + V3{0, 5.12f, 0}), .875f, .875f, .048f, P(darkTr, M_BENCHWOOD), 24);
+                m.cylinder(M4::translate(tc + V3{0, 4.34f, 0}), .87f, .87f, .30f, P(stone, M_LIMESTONE), 24);
                 for (int q = 0; q < 8; q++) {
                     float a = q * PI / 4.f;
-                    m.box(M4::trs(tc + V3{std::cos(a) * .84f, 5.34f, std::sin(a) * .84f}, Q::ry(-a)), {.08f, 1.02f, .08f}, P(trim, M_WOOD));
+                    m.box(M4::trs(tc + V3{std::cos(a) * .86f, 5.32f, std::sin(a) * .86f}, Q::ry(-a)), {.072f, 1.00f, .072f}, P(trim, M_BENCHWOOD));
                 }
-                m.cylinder(M4::translate(tc + V3{0, 5.74f, 0}), .89f, .89f, .12f, P(stone, M_STONE), 8);
-                m.cylinder(M4::translate(tc + V3{0, 6.26f, 0}), .95f, .98f, .18f, P(stone, M_STONE), 8);
-                m.cone(M4::translate(tc + V3{0, 6.44f, 0}), 1.00f, 1.75f, P(turRoof, M_ROOF), 8);
-                m.cone(M4::translate(tc + V3{0, 6.55f, 0}), .92f, 1.58f, P(SNOW * .88f, M_SNOW), 8);
-                m.cylinder(M4::translate(tc + V3{0, 8.15f, 0}), .04f, .012f, .52f, P(slate, M_METAL), 8);
-                m.sphere(M4::trs(tc + V3{0, 8.26f, 0}, {}, V3{1, 1, 1} * .085f), P(rgb(0xd8b454), M_GOLD), 8, 6);
+                // Molded limestone cornice & scalloped eave brackets below turret spire.
+                m.cylinder(M4::translate(tc + V3{0, 5.72f, 0}), .90f, .90f, .12f, P(stone, M_LIMESTONE), 24);
+                m.cylinder(M4::translate(tc + V3{0, 6.24f, 0}), .96f, 1.02f, .20f, P(stone, M_LIMESTONE), 24);
+                for (int q = 0; q < 16; q++) {
+                    float a = q * TAU / 16.f;
+                    m.box(M4::trs(tc + V3{std::cos(a) * .92f, 6.14f, std::sin(a) * .92f}, Q::ry(-a)), {.055f, .095f, .045f}, P(stone, M_LIMESTONE));
+                }
+                // Smooth 24-segment standing-seam oxidized copper/slate spire + 8 raised vertical standing-seam ribs!
+                const float spireBaseY = 6.44f, spireH = 1.85f, spireR = 1.04f;
+                m.cone(M4::translate(tc + V3{0, spireBaseY, 0}), spireR, spireH, P(turRoof, M_ROOF), 24);
+                for (int q = 0; q < 8; q++) {
+                    float a = q * PI / 4.f;
+                    V3 bPt = tc + V3{std::cos(a) * spireR, spireBaseY, std::sin(a) * spireR};
+                    V3 tPt = tc + V3{0, spireBaseY + spireH, 0};
+                    m.tube({bPt, tPt}, {.024f, .012f}, P(copperSeam, M_METAL), 6);
+                }
+                // Subtle patchy winter snow resting on the upper leeward slope of the spire.
+                m.cone(M4::translate(tc + V3{-.03f, spireBaseY + .18f, -.03f}), spireR * .86f, spireH * .82f, P(SNOW * .86f, M_SNOW), 24);
+                // Turned finial spire & burnished gold orb.
+                m.cylinder(M4::translate(tc + V3{0, spireBaseY + spireH - .04f, 0}), .048f, .014f, .54f, P(slate, M_METAL), 10);
+                m.sphere(M4::trs(tc + V3{0, spireBaseY + spireH + .14f, 0}, {}, V3{1, 1, 1} * .092f), P(rgb(0xd8b454), M_GOLD), 10, 8);
                 for (int q = 0; q < 12; q++) {
                     float a = q * TAU / 12.f;
-                    m.sphere(M4::trs(tc + V3{std::cos(a) * .99f, 6.32f, std::sin(a) * .99f}, {}, V3{1, 1, 1} * .04f),
-                             P(V3{2.4f, 1.75f, .85f}, M_LAMP), 6, 4);
+                    m.sphere(M4::trs(tc + V3{std::cos(a) * 1.03f, 6.32f, std::sin(a) * 1.03f}, {}, V3{1, 1, 1} * .036f),
+                             P(V3{2.1f, 1.55f, .75f}, M_LAMP), 6, 4);
                 }
             }
             // Evergreen Christmas garland & warm white bulbs across the storefront transom.
@@ -1271,48 +1655,52 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             V3 hc = (C - u * w) + u * (w * .5f) - nrm * (d * .5f); hc.y = street;
             M4 ht = M4::trs(hc, Q::ry(yaw));
             k.add(m, ht);
-            k.lights.push_back({ht.point({-1.f, 2.5f, zf + 2.2f}), V3{1.4f, .9f, .42f}, 11, .04f});
-            k.lights.push_back({ht.point({4.6f, 5.2f, zf + 2.4f}), V3{1.2f, .85f, .45f}, 10, .03f});
+            k.lights.push_back({ht.point({-1.f, 2.5f, zf + 2.2f}), V3{1.3f, .86f, .42f}, 11, .04f});
+            k.lights.push_back({ht.point({4.6f, 5.2f, zf + 2.4f}), V3{1.1f, .82f, .45f}, 10, .03f});
         }
 
         // 2. Immediately past the corner: the 1895 Masonic Building (2-story main block + low 1-story annex).
-        //    Red brick, dark hunter-green painted timber/iron storefront & bracketed cornice, maroon awnings.
+        //    Weathered red brick, hunter-green pressed-tin Victorian bracketed cornice with smooth pediment crest,
+        //    recessed multi-pane windows, dressed limestone sills, and scalloped burgundy canvas awnings.
         //    The 1-story annex front parapet wall sits at y = street + 4.35 = -0.15 m so Peek rises cleanly over it!
         {
-            const V3 brick = rgb(0x983a2a), dgreen = rgb(0x284436), maroon = rgb(0x6e2d34), brass = rgb(0xdab054);
+            const V3 brick = rgb(0x763225), dgreen = rgb(0x223e30), maroon = rgb(0x64262c), brass = rgb(0xdab054),
+                     stone = rgb(0xc4b8a0);
             // 2a: 2-story Masonic Hall block
             {
                 const float w = 4.5f, d = 9.f, H = 5.4f, zf = d * .5f;
                 MeshData m;
                 m.box(M4::translate({0, H * .5f, 0}), {w * .5f, H * .5f, d * .5f}, P(brick, M_BRICK));
+                for (int sd = -1; sd <= 1; sd += 2)
+                    m.box(M4::translate({sd * (w * .5f - .14f), H * .5f, zf + .035f}), {.14f, H * .5f, .05f}, P(brick * .90f, M_BRICK));
                 m.box(M4::translate({0, 1.48f, zf + .03f}), {w * .47f, 1.48f, .06f}, P(dgreen, M_PAINT));
                 m.box(M4::translate({0, 2.98f, zf + .08f}), {w * .5f + .05f, .16f, .12f}, P(dgreen, M_PAINT));
                 for (int sd = -1; sd <= 1; sd += 2) {
-                    m.box(M4::translate({sd * 1.38f, 1.58f, zf + .07f}), {.65f, .88f, .02f}, P(warmGlass * .72f, M_WINDOW));
-                    m.roundBox(M4::trs({sd * 1.38f, 2.48f, zf + .44f}, Q::rx(.42f)), {.74f, .05f, .52f}, .02f, P(maroon, M_CLOTH), 1);
+                    m.box(M4::translate({sd * 1.38f, 1.58f, zf + .065f}), {.65f, .88f, .016f}, P(warmGlass * .54f, M_WINDOW));
+                    m.box(M4::translate({sd * 1.38f, 1.58f, zf + .08f}), {.025f, .88f, .02f}, P(dgreen, M_PAINT));
+                    m.roundBox(M4::trs({sd * 1.38f, 2.48f, zf + .44f}, Q::rx(.42f)), {.74f, .045f, .52f}, .02f, P(maroon, M_CLOTH), 1);
                     m.roundBox(M4::trs({sd * 1.38f, 2.55f, zf + .42f}, Q::rx(.42f)), {.72f, .03f, .48f}, .02f, P(SNOW * .9f, M_SNOW), 1);
                 }
-                m.box(M4::translate({0, 1.30f, zf + .06f}), {.46f, 1.12f, .03f}, P(rgb(0x4c2818), M_WOOD));
-                m.box(M4::translate({0, 1.58f, zf + .08f}), {.30f, .50f, .02f}, P(warmGlass * .65f, M_WINDOW));
+                m.box(M4::translate({0, 1.30f, zf + .06f}), {.46f, 1.12f, .03f}, P(rgb(0x4c2818), M_BENCHWOOD));
+                m.box(M4::translate({0, 1.58f, zf + .08f}), {.30f, .50f, .016f}, P(warmGlass * .52f, M_WINDOW));
                 for (int sd = -1; sd <= 1; sd += 2) {
                     float ux = sd * 1.12f;
-                    m.box(M4::translate({ux, 4.18f, zf + .04f}), {.44f, .68f, .04f}, P(dgreen, M_WOOD));
-                    m.box(M4::translate({ux, 4.10f, zf + .06f}), {.35f, .54f, .02f}, P(warmGlass * .62f, M_WINDOW));
-                    m.roundBox(M4::trs({ux, 4.62f, zf + .32f}, Q::rx(.55f)), {.48f, .04f, .36f}, .02f, P(maroon, M_CLOTH), 1);
-                    m.box(M4::translate({ux, 4.94f, zf + .07f}), {.54f, .07f, .07f}, P(dgreen, M_PAINT));
+                    addArchWindow(m, ux, 4.18f, zf, .34f, .58f, dgreen, P(stone, M_LIMESTONE), P(dgreen, M_PAINT),
+                                  warmGlass * .48f, 2, 2, false, {}, false);
+                    m.roundBox(M4::trs({ux, 4.66f, zf + .32f}, Q::rx(.55f)), {.48f, .04f, .36f}, .02f, P(maroon, M_CLOTH), 1);
                 }
-                m.box(M4::translate({0, H + .20f, zf + .08f}), {w * .5f + .06f, .22f, .14f}, P(dgreen, M_PAINT));
-                for (int step = 0; step < 5; step++) {
-                    float f = step / 4.f;
-                    m.box(M4::translate({0, H + .46f + step * .11f, zf + .08f}), {1.25f * (1.f - f * .78f), .06f, .14f}, P(dgreen, M_PAINT));
-                }
-                m.torus(M4::trs({0, H + .66f, zf + .16f}, Q::rx(PI / 2)), .18f, .03f, P(brass, M_GOLD), 16, 6);
-                m.roundBox(M4::translate({0, H + .42f, 0}), {w * .5f + .02f, .08f, d * .5f + .02f}, .05f, P(SNOW, M_SNOW), 2);
-                m.append(stringLights(s, {{-w * .48f, H + .10f, zf + .18f}, {-1.25f, H + .42f, zf + .18f}, {0, H + .96f, zf + .18f}, {1.25f, H + .42f, zf + .18f}, {w * .48f, H + .10f, zf + .18f}}, 26, 2102, nullptr, .04f, true), M4{});
+                // Bracketed pressed-tin Victorian cornice + SMOOTH triangular pediment crest (ZERO jagged steps!).
+                m.box(M4::translate({0, H + .18f, zf + .09f}), {w * .5f + .08f, .22f, .16f}, P(dgreen, M_PAINT));
+                for (int q = -4; q <= 4; q++)
+                    m.box(M4::translate({q * .52f, H - .04f, zf + .10f}), {.06f, .12f, .08f}, P(dgreen, M_PAINT));
+                addTriPediment(m, 0.f, H + .38f, zf + .08f, 1.32f, .68f, .16f, P(dgreen, M_PAINT), P(dgreen * 1.25f, M_PAINT), true);
+                m.torus(M4::trs({0, H + .66f, zf + .18f}, Q::rx(PI / 2)), .18f, .028f, P(brass, M_GOLD), 16, 6);
+                m.roundBox(M4::translate({0, H + .40f, 0}), {w * .5f + .02f, .07f, d * .5f + .02f}, .045f, P(SNOW, M_SNOW), 2);
+                m.append(stringLights(s, {{-w * .48f, H + .10f, zf + .18f}, {-1.32f, H + .38f, zf + .18f}, {0, H + 1.06f, zf + .18f}, {1.32f, H + .38f, zf + .18f}, {w * .48f, H + .10f, zf + .18f}}, 26, 2102, nullptr, .04f, true), M4{});
                 m.computeBounds();
                 placeMesh(m, C + u * .1f, w, d);
                 V3 mc = (C + u * (w * .5f + .1f)) + nrm * 1.8f; mc.y = street + 3.6f;
-                k.lights.push_back({mc, V3{1.2f, .85f, .48f}, 9, .04f});
+                k.lights.push_back({mc, V3{1.15f, .82f, .46f}, 9, .04f});
             }
             // 2b: Low 1-story Masonic annex (Peek looks over its front parapet wall at px 902, roofline ~row 468!)
             {
@@ -1322,17 +1710,18 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 m.box(M4::translate({0, 1.42f, zf + .03f}), {w * .47f, 1.42f, .06f}, P(dgreen, M_PAINT));
                 m.box(M4::translate({0, 2.86f, zf + .08f}), {w * .5f + .05f, .16f, .12f}, P(dgreen, M_PAINT));
                 for (int sd = -1; sd <= 1; sd += 2) {
-                    m.box(M4::translate({sd * 1.65f, 1.55f, zf + .07f}), {.78f, .92f, .02f}, P(warmGlass * .68f, M_WINDOW));
-                    m.roundBox(M4::trs({sd * 1.65f, 2.42f, zf + .44f}, Q::rx(.42f)), {.86f, .05f, .52f}, .02f, P(maroon, M_CLOTH), 1);
+                    m.box(M4::translate({sd * 1.65f, 1.55f, zf + .065f}), {.78f, .92f, .016f}, P(warmGlass * .52f, M_WINDOW));
+                    m.box(M4::translate({sd * 1.65f, 1.55f, zf + .08f}), {.025f, .92f, .02f}, P(dgreen, M_PAINT));
+                    m.roundBox(M4::trs({sd * 1.65f, 2.42f, zf + .44f}, Q::rx(.42f)), {.86f, .045f, .52f}, .02f, P(maroon, M_CLOTH), 1);
                     m.roundBox(M4::trs({sd * 1.65f, 2.50f, zf + .42f}, Q::rx(.42f)), {.84f, .03f, .48f}, .02f, P(SNOW * .9f, M_SNOW), 1);
                 }
-                m.box(M4::translate({0, 1.32f, zf + .06f}), {.48f, 1.15f, .03f}, P(rgb(0x4c2818), M_WOOD));
-                m.box(M4::translate({0, 1.65f, zf + .08f}), {.32f, .55f, .02f}, P(warmGlass * .62f, M_WINDOW));
+                m.box(M4::translate({0, 1.32f, zf + .06f}), {.48f, 1.15f, .03f}, P(rgb(0x4c2818), M_BENCHWOOD));
+                m.box(M4::translate({0, 1.65f, zf + .08f}), {.32f, .55f, .016f}, P(warmGlass * .50f, M_WINDOW));
                 // Raised front parapet wall with dark green bracketed cornice (hides Peek's lower legs as she peeks over!)
                 m.box(M4::translate({0, H + .38f, zf - .12f}), {w * .5f, .38f, .16f}, P(brick, M_BRICK));
                 m.box(M4::translate({0, H + .62f, zf + .04f}), {w * .5f + .05f, .18f, .14f}, P(dgreen, M_PAINT));
                 for (int q = -5; q <= 5; q++)
-                    m.box(M4::translate({q * .5f, H + .46f, zf + .08f}), {.07f, .11f, .07f}, P(dgreen, M_PAINT));
+                    m.box(M4::translate({q * .5f, H + .46f, zf + .08f}), {.065f, .11f, .07f}, P(dgreen, M_PAINT));
                 m.roundBox(M4::translate({0, H + .80f, zf - .06f}), {w * .5f + .02f, .05f, .18f}, .04f, P(SNOW, M_SNOW), 2);
                 m.roundBox(M4::translate({0, H + .04f, -.2f}), {w * .49f, .05f, d * .46f}, .04f, P(SNOW, M_SNOW), 2);
                 m.append(stringLights(s, {{-w * .48f, H + .54f, zf + .16f}, {w * .48f, H + .54f, zf + .16f}}, 22, 2103, nullptr, .06f, true), M4{});
@@ -1341,45 +1730,53 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             }
         }
 
-        // 3. Down the street: the white clapboard 1871 Trempealeau Hotel (white siding, deep forest-green trim &
-        //    thin peaked false-front gable wall with shield medallion), followed by smaller river-town brick shops.
+        // 3. Down the street: the white clapboard 1871 Trempealeau Hotel — real 3D horizontal lap-clapboard relief
+        //    courses, corner pilaster boards, SMOOTH angled peaked false-front gable (zero stair-steps!), recessed
+        //    6-over-6 windows with forest-green louvered shutters, and paneled timber hotel entrance!
         {
             const float w = 9.2f, d = 9.f, H = 6.1f, zf = d * .5f;
-            const V3 clap = rgb(0xe8e4d8), fgreen = rgb(0x1b462e);
+            const V3 clap = rgb(0xe0dacb), fgreen = rgb(0x1b422c), woodDr = rgb(0x6e4422);
             MeshData m;
-            m.box(M4::translate({0, H * .5f, 0}), {w * .5f, H * .5f, d * .5f}, P(clap, M_WOOD));
-            // Flat false-front stepped peaked gable parapet along the front face (z = +zf)
-            for (int step = 0; step < 10; step++) {
-                float f = step / 9.f;
-                float gw = mix(2.7f, .25f, f);
-                m.box(M4::translate({0, H + .10f + step * .14f, zf - .12f}), {gw, .08f, .18f}, P(clap, M_WOOD));
-                m.box(M4::translate({-gw - .06f, H + .16f + step * .14f, zf + .02f}), {.14f, .07f, .10f}, P(fgreen, M_PAINT));
-                m.box(M4::translate({gw + .06f, H + .16f + step * .14f, zf + .02f}), {.14f, .07f, .10f}, P(fgreen, M_PAINT));
+            m.box(M4::translate({0, H * .5f, 0}), {w * .5f, H * .5f, d * .5f}, P(clap, M_PAINT));
+            // 3D horizontal clapboard lap-siding bevel courses across front & exposed side for crisp architectural shadow lines!
+            for (int r = 0; r < 22; r++) {
+                float ry = .22f + r * .265f;
+                m.box(M4::translate({0, ry, zf + .018f}), {w * .5f - .16f, .09f, .022f}, P(clap * ((r & 1) ? .97f : 1.01f), M_PAINT));
+                m.box(M4::translate({-w * .5f - .015f, ry, 0}), {.018f, .09f, d * .5f - .16f}, P(clap * ((r & 1) ? .97f : 1.01f), M_PAINT));
             }
-            m.box(M4::translate({0, H + .06f, zf + .04f}), {w * .5f + .08f, .12f, .10f}, P(fgreen, M_PAINT));
-            m.roundBox(M4::translate({0, H + .18f, -.1f}), {w * .5f, .07f, d * .48f}, .05f, P(SNOW, M_SNOW), 2);
-            // Green shield medallion in the gable peak
-            m.cylinder(M4::trs({0, H + .58f, zf + .02f}, Q::rx(PI / 2)), .44f, .44f, .08f, P(fgreen, M_PAINT), 6);
-            m.cylinder(M4::trs({0, H + .58f, zf + .05f}, Q::rx(PI / 2)), .32f, .32f, .06f, P(clap, M_PAINT), 6);
-            // Four tall upper-story windows with deep forest-green trim
+            // Forest-green vertical corner pilaster trim boards & horizontal belt course.
+            for (int sd = -1; sd <= 1; sd += 2)
+                m.box(M4::translate({sd * (w * .5f - .09f), H * .5f, zf + .035f}), {.12f, H * .5f, .045f}, P(fgreen, M_PAINT));
+            m.box(M4::translate({0, 3.05f, zf + .04f}), {w * .5f + .04f, .085f, .055f}, P(fgreen, M_PAINT));
+            // SMOOTH angled triangular false-front gable parapet (replaces old 10-step jagged staircase!).
+            addTriPediment(m, 0.f, H + .06f, zf - .06f, 2.85f, 1.48f, .22f, P(clap, M_PAINT), P(fgreen, M_PAINT), true);
+            m.box(M4::translate({0, H + .06f, zf + .05f}), {w * .5f + .10f, .13f, .12f}, P(fgreen, M_PAINT));
+            for (int q = -7; q <= 7; q++)
+                m.box(M4::translate({q * .60f, H - .08f, zf + .08f}), {.055f, .10f, .07f}, P(fgreen, M_PAINT));
+            m.roundBox(M4::translate({0, H + .18f, -.1f}), {w * .5f, .07f, d * .48f}, .045f, P(SNOW, M_SNOW), 2);
+            // Historic painted shield medallion in the gable peak.
+            m.cylinder(M4::trs({0, H + .62f, zf + .06f}, Q::rx(PI / 2)), .42f, .42f, .08f, P(fgreen, M_PAINT), 16);
+            m.cylinder(M4::trs({0, H + .62f, zf + .09f}, Q::rx(PI / 2)), .30f, .30f, .06f, P(clap, M_PAINT), 16);
+            // Four tall recessed 6-over-6 upper-story windows with forest-green louvered shutters!
             for (int i = 0; i < 4; i++) {
                 float ux = -3.15f + i * 2.1f;
-                m.box(M4::translate({ux, 4.35f, zf + .03f}), {.56f, 1.00f, .05f}, P(fgreen, M_PAINT));
-                m.box(M4::translate({ux, 4.35f, zf + .06f}), {.40f, .84f, .02f}, P(warmGlass * (i == 1 || i == 2 ? .70f : .48f), M_WINDOW));
+                addArchWindow(m, ux, 4.45f, zf, .38f, .76f, fgreen, P(fgreen, M_PAINT), P(fgreen, M_PAINT),
+                              warmGlass * (i == 1 || i == 2 ? .54f : .38f), 2, 3, true, fgreen, false);
             }
-            // Ground-floor wide bays and central timber entry with green surround
-            m.box(M4::translate({0, 1.48f, zf + .03f}), {1.05f, 1.46f, .05f}, P(fgreen, M_PAINT));
-            m.box(M4::translate({0, 1.26f, zf + .06f}), {.56f, 1.16f, .02f}, P(rgb(0x8a582c), M_WOOD));
-            m.box(M4::translate({0, 1.52f, zf + .08f}), {.38f, .60f, .02f}, P(warmGlass * .68f, M_WINDOW));
+            // Ground-floor wide multi-pane hotel parlor windows & central timber entry with transom + sidelights.
+            m.box(M4::translate({0, 1.48f, zf + .03f}), {1.08f, 1.46f, .05f}, P(fgreen, M_PAINT));
+            m.box(M4::translate({0, 1.24f, zf + .055f}), {.56f, 1.16f, .025f}, P(woodDr, M_BENCHWOOD));
+            m.box(M4::translate({0, 1.54f, zf + .075f}), {.36f, .56f, .016f}, P(warmGlass * .52f, M_WINDOW));
+            m.box(M4::translate({0, 2.52f, zf + .065f}), {.86f, .20f, .016f}, P(warmDim * .52f, M_WINDOW));
             for (int sd = -1; sd <= 1; sd += 2) {
-                m.box(M4::translate({sd * 2.55f, 1.56f, zf + .03f}), {1.15f, .80f, .05f}, P(fgreen, M_PAINT));
-                m.box(M4::translate({sd * 2.55f, 1.56f, zf + .06f}), {.98f, .62f, .02f}, P(warmGlass * .65f, M_WINDOW));
+                addArchWindow(m, sd * 2.60f, 1.62f, zf, .86f, .64f, fgreen, P(fgreen, M_PAINT), P(fgreen, M_PAINT),
+                              warmGlass * .52f, 3, 2, false, {}, false);
             }
-            m.append(stringLights(s, {{-w * .48f, H - .04f, zf + .16f}, {-2.7f, H - .04f, zf + .16f}, {0, H + 1.45f, zf + .16f}, {2.7f, H - .04f, zf + .16f}, {w * .48f, H - .04f, zf + .16f}}, 38, 2104, nullptr, .04f, true), M4{});
+            m.append(stringLights(s, {{-w * .48f, H - .04f, zf + .16f}, {-2.85f, H - .04f, zf + .16f}, {0, H + 1.54f, zf + .16f}, {2.85f, H - .04f, zf + .16f}, {w * .48f, H - .04f, zf + .16f}}, 38, 2104, nullptr, .04f, true), M4{});
             m.computeBounds();
             placeMesh(m, C + u * 10.6f, w, d);
             V3 hc = (C + u * 15.2f) + nrm * 1.8f; hc.y = street + 2.4f;
-            k.lights.push_back({hc, V3{1.3f, .92f, .52f}, 11, .04f});
+            k.lights.push_back({hc, V3{1.2f, .86f, .48f}, 11, .04f});
         }
 
         // Farther river-town shops (stepped back low so the Mississippi & Queen's Bluff vista stays wide open).
@@ -1387,8 +1784,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         float t = 20.4f;
         for (int n = 0; n < 4; n++) {
             BuildingOpts o; o.w = r.range(5.8f, 7.8f); o.d = 8.5f; o.h = 2.9f; o.floors = 1 + (n % 2);
-            o.brick = n != 2; o.wall = rgb(n == 2 ? 0xdad4c6 : n % 2 ? 0x7c3828 : 0x984630);
-            o.wallMat = o.brick ? M_BRICK : M_WOOD; o.awning = rgb(0x463a38);
+            o.brick = n != 2; o.wall = rgb(n == 2 ? 0xd6cfc0 : n % 2 ? 0x6a2e24 : 0x7c3a2a);
+            o.wallMat = o.brick ? M_BRICK : M_PAINT; o.awning = rgb(0x463a38);
             o.flatRoof = true; o.outline = n < 2; o.shopfront = true; o.seed = 2110u + uint32_t(n);
             place(o, C + u * t); t += o.w + .25f;
         }
@@ -1987,10 +2384,10 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         e.sky.zenith = {.005f, .010f, .036f}; e.sky.horizon = {.016f, .026f, .068f}; e.sky.groundHaze = {.016f, .026f, .068f};
         e.skyAmb = {.05f, .06f, .12f}; e.groundAmb = {.04f, .04f, .07f}; e.sunColor = V3{.55f, .62f, .85f} * .32f;
         e.fog = {{.016f, .026f, .068f}, .0009f, 0, 120};
-        const float sea = -40.f;
+        const float sea = -24.f;
         // Live 3D Lake Superior night ocean built CONFORMAL to Split Rock's exact basalt cliff silhouette
-        // (zero sawtooth triangles!) so the cliff cutout stands seamlessly in front while the open lake mirrors
-        // the glowing lighthouse, Christmas lights, pulsing beacon, aurora, stars, and shooting stars!
+        // (zero sawtooth triangles!) starting cleanly at the true photograph horizon (row 472, lens.horizon) so
+        // the entire starlit & aurora-lit night sky fills above the cliff and the open lake lies naturally below!
         {
             static const float kCliffPx[26] = {
                 356, 362, 361, 363, 365, 372, 434, 460, 465, 476, 486, 495, 508,
@@ -2001,14 +2398,16 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 int idx = std::min(24, int(u));
                 return mix(kCliffPx[idx], kCliffPx[idx + 1], u - float(idx));
             };
-            const int nx = 72, npy = 110;
+            const int nx = 72, npy = 80;
             uint32_t baseV = uint32_t(water.v.size());
-            const float eyeToSea = lens.eye - sea; // 42.14 m above sea plane
+            const float eyeToSea = lens.eye - sea; // height above Lake Superior surface
+            const float yStart = lens.horizon + .6f;
+            const float ySpan = 604.f - yStart;
             for (int iy = 0; iy <= npy; iy++) {
-                // Non-linear screen row spacing from just below horizon (190.8) down to bottom edge (604)
+                // Non-linear screen row spacing from just below the true lake horizon (472.6) down to bottom edge (604)
                 float fy = iy / float(npy);
-                float py = 190.8f + 413.2f * std::pow(fy, 1.55f);
-                float depth = std::min(3000.f, lens.focal * eyeToSea / std::max(py - lens.horizon, 0.5f));
+                float py = yStart + ySpan * std::pow(fy, 1.55f);
+                float depth = std::min(3000.f, lens.focal * eyeToSea / std::max(py - lens.horizon, 0.4f));
                 float pxL = cliffRightPx(py) - 2.f;
                 float pxR = 1320.f;
                 for (int ix = 0; ix <= nx; ix++) {

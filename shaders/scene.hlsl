@@ -85,6 +85,8 @@ float4 photoTreeAt(float3 op) { return treeTex.Sample(wrapAniso, float3(saturate
 #define T_WORKSHOP_FLOOR 29
 #define T_WORKSHOP_WALL 30
 #define T_BENCH_WOOD 31
+#define T_LIMESTONE_ASHLAR 32
+#define T_RUNDLE_STONE 33
 
 static const float PI = 3.14159265;
 #define STYLE (sunDir.w)
@@ -906,6 +908,22 @@ Surf material(PSIn i, float3 V) {
         } else {
             s.albedo *= .85 + .25 * vnoise(op * float3(2, 12, 12));
             s.n = bumpNormal(N, op, 22, .25);
+        }
+    } else if (m == 54) { // dressed cut-limestone ashlar masonry (layer 32)
+        s.rough = .82; s.spec = .028; s.wrap = .14; s.rim = .10;
+        if (tex) {
+            applyTex(s, texObject(T_LIMESTONE_ASHLAR, op, N, 1.55), T_LIMESTONE_ASHLAR, N, .92, .90, .50);
+        } else {
+            s.albedo *= .90 + .16 * fbm3(wp * 3.5);
+            s.n = bumpNormal(N, wp, 14, .18);
+        }
+    } else if (m == 55) { // coursed alpine Rundle stone quarry masonry (layer 33)
+        s.rough = .84; s.spec = .032; s.wrap = .12; s.rim = .12;
+        if (tex) {
+            applyTex(s, texObject(T_RUNDLE_STONE, op, N, 1.45), T_RUNDLE_STONE, N, .95, .95, .55);
+        } else {
+            s.albedo *= .78 + .35 * fbm3(wp * 4.5);
+            s.n = bumpNormal(N, wp, 16, .35);
         }
     }
     else if (m == 17) { // fire

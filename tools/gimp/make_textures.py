@@ -661,6 +661,161 @@ def make_sheep_wool():
     save('sheep_wool', *pack(alb, ao, nx, ny, h, rough))
 
 
+def make_limestone_ashlar():
+    """Dressed 19th-century cut-limestone ashlar masonry (Trempealeau dolomite / heritage facades):
+    8 staggered running-bond courses, subtle per-block colour shifts, crisp recessed lime-mortar joints,
+    fine sedimentary bedding grain, and subtle bush-hammered stone texture."""
+    fine = solid(121, 14.0, 5)
+    bed = solid(122, 4.0, 4, ysize=18.0)
+    speck = chan(wrapped_blur(from_grey(hurl(123, 28.0)), N, .65), 0)
+    rnd = random.Random(124)
+    rows = 8
+    row_h = N // rows
+    # Per-row block vertical seams (tileable horizontally) and subtle per-block albedo/height offsets.
+    row_blocks = []
+    for r in range(rows):
+        nb = 3 if (r % 3 == 0) else 4
+        off = int((r * 73 + rnd.randint(0, 32)) % N)
+        widths = []
+        rem = N
+        for k in range(nb):
+            if k == nb - 1:
+                widths.append(rem)
+            else:
+                w = int(N / nb * rnd.uniform(.82, 1.18))
+                w = max(64, min(rem - 64 * (nb - 1 - k), w))
+                widths.append(w); rem -= w
+        edges = [off]
+        for w in widths[:-1]:
+            edges.append((edges[-1] + w) % N)
+        # Correlated warm buff-limestone variation (luminance & subtle warmth shift, never green/pink).
+        tints = []
+        for _ in range(nb):
+            lum = rnd.uniform(.91, 1.07)
+            warm = rnd.uniform(-.025, .025)
+            tints.append((lum + warm, lum + warm * .4, lum - warm * .7, rnd.uniform(-.04, .04)))
+        row_blocks.append((edges, widths, tints))
+
+    h = bytearray(N * N)
+    alb = bytearray(N * N * 4)
+    rough = bytearray(N * N)
+    for y in range(N):
+        r = (y // row_h) % rows
+        ry = y - r * row_h
+        dy_edge = min(ry, row_h - 1 - ry)
+        edges, widths, tints = row_blocks[r]
+        nb = len(widths)
+        for x in range(N):
+            # Find which block contains x.
+            dx_from_start = (x - edges[0]) % N
+            acc = 0; bi = 0; lx = 0; bw = widths[0]
+            for k in range(nb):
+                if dx_from_start < acc + widths[k]:
+                    bi = k; lx = dx_from_start - acc; bw = widths[k]; break
+                acc += widths[k]
+            dx_edge = min(lx, bw - 1 - lx)
+            i = y * N + x
+            # Crisp mortar seam (~3 px recessed + 3 px bevel chamfer).
+            wob = (fine[i] / 255.0 - .5) * 1.4
+            md = min(dy_edge, dx_edge) + wob
+            mortar = max(0.0, min(1.0, (md - 1.8) / 3.2))
+            tr, tg, tb, th = tints[bi]
+            grain = (fine[i] / 255.0 - .5) * .11 + (bed[i] / 255.0 - .5) * .08 + (speck[i] / 255.0 - .5) * .06
+            hv = (0.16 + 0.72 * mortar) + (th + grain * .65) * mortar
+            h[i] = to8(hv)
+            # Warm cream-buff dressed limestone face vs slightly darker cool-grey mortar joint.
+            base_r = 216 * tr * (1.0 + grain)
+            base_g = 205 * tg * (1.0 + grain)
+            base_b = 184 * tb * (1.0 + grain * 1.1)
+            mr, mg, mb = 148, 144, 136
+            alb[i * 4 + 0] = max(0, min(255, int(mr + (base_r - mr) * mortar)))
+            alb[i * 4 + 1] = max(0, min(255, int(mg + (base_g - mg) * mortar)))
+            alb[i * 4 + 2] = max(0, min(255, int(mb + (base_b - mb) * mortar)))
+            alb[i * 4 + 3] = 255
+            rough[i] = to8(.90 - .10 * mortar + (fine[i] / 255.0 - .5) * .08)
+    h_b = bytes(h)
+    nx, ny = normals_from_height(h_b, N, 2.2)
+    ao = cavity_ao(h_b, N, 4, 1.35)
+    save('limestone_ashlar', *pack(alb, ao, nx, ny, h_b, bytes(rough)))
+
+
+def make_rundle_stone():
+    """Downtown Banff Rundle Stone coursed alpine quarry masonry: irregular dark charcoal-slate horizontal
+    ledger stones with split-face fracture relief, subtle pewter & ochre mineral variation, and recessed mortar."""
+    frac = solid(131, 9.0, 5, turbulent=True)
+    ledge = solid(132, 4.5, 4, ysize=14.0)
+    grain = solid(133, 22.0, 4)
+    rnd = random.Random(134)
+    # 12 irregular horizontal courses of varied heights summing to N (512).
+    raw_h = [rnd.uniform(28, 56) for _ in range(12)]
+    scale_h = N / sum(raw_h)
+    heights = [max(24, int(round(v * scale_h))) for v in raw_h]
+    heights[-1] += N - sum(heights)
+    row_y0 = []
+    acc = 0
+    for rh in heights:
+        row_y0.append(acc); acc += rh
+    row_blocks = []
+    for r, rh in enumerate(heights):
+        nb = rnd.randint(3, 6)
+        off = rnd.randint(0, N - 1)
+        ws = [rnd.uniform(.65, 1.45) for _ in range(nb)]
+        sw = N / sum(ws)
+        widths = [max(44, int(round(v * sw))) for v in ws]
+        widths[-1] += N - sum(widths)
+        # Authentic Rundle stone palette: charcoal slate, blue-grey, pewter, occasional warm iron-buff slab.
+        palette = [(74, 78, 86), (92, 96, 102), (62, 66, 74), (112, 108, 100), (84, 86, 90), (118, 104, 88)]
+        blocks = []
+        for _ in range(nb):
+            bc = rnd.choice(palette)
+            jit = rnd.uniform(.88, 1.12)
+            blocks.append((bc[0] * jit, bc[1] * jit, bc[2] * jit, rnd.uniform(.68, .96), rnd.uniform(-1.0, 1.0)))
+        row_blocks.append((off, widths, blocks))
+
+    h = bytearray(N * N)
+    alb = bytearray(N * N * 4)
+    rough = bytearray(N * N)
+    for y in range(N):
+        # Locate course r
+        r = 0
+        for k in range(len(heights)):
+            if y < row_y0[k] + heights[k]:
+                r = k; break
+        ry = y - row_y0[r]; rh = heights[r]
+        off, widths, blocks = row_blocks[r]
+        nb = len(widths)
+        for x in range(N):
+            i = y * N + x
+            wob = (frac[i] / 255.0 - .5) * 4.5
+            dy_e = min(ry, rh - 1 - ry) + wob * .55
+            dx_from = (x - off) % N
+            acc = 0; bi = 0; lx = 0; bw = widths[0]
+            for k in range(nb):
+                if dx_from < acc + widths[k]:
+                    bi = k; lx = dx_from - acc; bw = widths[k]; break
+                acc += widths[k]
+            dx_e = min(lx, bw - 1 - lx) + wob * .55
+            md = min(dy_e, dx_e)
+            stone = max(0.0, min(1.0, (md - 2.2) / 4.2))
+            br, bg, bb, bh, tilt = blocks[bi]
+            # Chiseled split-face relief across each stone block.
+            u = (lx / max(1.0, float(bw))) - .5
+            chisel = (ledge[i] / 255.0 - .5) * .26 + (frac[i] / 255.0 - .5) * .16 + (grain[i] / 255.0 - .5) * .08 + tilt * u * .10
+            hv = .10 + stone * (bh * .72 + chisel * .24)
+            h[i] = to8(hv)
+            sh = 1.0 + chisel * .48
+            mr, mg, mb = 52, 50, 48
+            alb[i * 4 + 0] = max(0, min(255, int(mr + (br * sh - mr) * stone)))
+            alb[i * 4 + 1] = max(0, min(255, int(mg + (bg * sh - mg) * stone)))
+            alb[i * 4 + 2] = max(0, min(255, int(mb + (bb * sh - mb) * stone)))
+            alb[i * 4 + 3] = 255
+            rough[i] = to8(.88 - .14 * stone + (grain[i] / 255.0 - .5) * .10)
+    h_b = bytes(h)
+    nx, ny = normals_from_height(h_b, N, 3.6)
+    ao = cavity_ao(h_b, N, 5, 1.75)
+    save('rundle_stone', *pack(alb, ao, nx, ny, h_b, bytes(rough)))
+
+
 # ------------------------------------------------------------------ the layer list
 SCANS = [
     # name,          asset,              options
@@ -688,7 +843,8 @@ SCANS = [
     ('bench_wood',     'Planks023A',     dict(sd=96, strength=.45, desat=.15, contrast=1.35, normal_from_height=2.8, rough_bias=-25, ao_depth=1.8)),
 ]
 MADE = [('felt', make_felt), ('needles', make_needles), ('clay', make_clay), ('cotton', make_cotton), ('ice_rink', make_rink),
-        ('water', make_water), ('falls', make_falls), ('sheep_wool', make_sheep_wool)]
+        ('water', make_water), ('falls', make_falls), ('sheep_wool', make_sheep_wool),
+        ('limestone_ashlar', make_limestone_ashlar), ('rundle_stone', make_rundle_stone)]
 
 try:
     t_all = time.time()

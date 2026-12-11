@@ -15,6 +15,7 @@ Lens lensFor(int plate, Story story) {
     switch (plate) {
     case 4: l = {275, 1020, 2.20f}; break;
     case 11: l = {344, 960, 2.03f}; break;
+    case 14: l = {472, 1020, 2.14f}; break;
     case 23: l = {243, 1000, 2.0f}; break;
     case 24: l = {211, 900, 3.80f}; break;
     case 25: l = {355, 990, 1.60f}; break;
@@ -59,7 +60,7 @@ Visits visits(Story story, int plate, uint32_t seed) {
         }
         case 2: v.fire = {716, 581, .23f}; break;
         case 26: v.fire = {643, 425, .29f}; break;
-        case 4: if (story == Story::Snowman) v.fire = {555, 546, .31f}; break;
+        case 4: if (story == Story::Snowman) v.fire = {578, 482, .28f}; break;
         case 16: v.fire = {1090, 517, .26f}; break;
         case 31: if (story == Story::Village) v.fire = {155, 576, .29f}; break;
         }

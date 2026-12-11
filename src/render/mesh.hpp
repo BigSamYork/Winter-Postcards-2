@@ -41,7 +41,9 @@ enum Mat : uint8_t {
     M_SHEEPWOOL = 50,   // dense crimped winter sheep fleece (layer 28)
     M_FLOORWOOD = 51,   // photorealistic wide-plank workshop hardwood floor (layer 29)
     M_WORKSHOPWALL = 52,// hand-troweled rustic cottage workshop plaster wall (layer 30)
-    M_BENCHWOOD = 53    // seasoned oak carpenter workbench & wainscot planks (layer 31)
+    M_BENCHWOOD = 53,   // seasoned oak carpenter workbench & wainscot planks (layer 31)
+    M_LIMESTONE = 54,   // dressed cut-limestone ashlar masonry (layer 32)
+    M_RUNDLESTONE = 55  // coursed alpine Rundle quarry stone masonry (layer 33)
 };
 
 struct Vertex {

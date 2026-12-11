@@ -59,6 +59,8 @@ a material's detail and local colour shifts. The set keeps its overall colour.
 | 29 | `workshop_floor` | ambientCG WoodFloor040 | Santa's Workshop wide-plank floor (`M_FLOORWOOD`) | Seamless LoHalo resample, preserved plank variation & knots, height-derived plank-groove normals, satin-varnish roughness |
 | 30 | `workshop_wall` | ambientCG Plaster003 | Santa's Workshop hand-troweled walls (`M_WORKSHOPWALL`) | Seamless LoHalo resample, height-derived trowel-swirl normals, matte limewash plaster roughness |
 | 31 | `bench_wood` | ambientCG Planks023A | Santa's Workshop oak benches & wainscot (`M_BENCHWOOD`) | Seamless LoHalo resample, rich dark oak plank seams & grain, height-derived normals, hand-rubbed linseed-oil sheen |
+| 32 | `limestone_ashlar` | Hand-made (GIMP 3) | Dressed cut-limestone ashlar masonry (`M_LIMESTONE`) | 8 staggered running-bond courses, correlated warm-buff block variation, recessed lime-mortar joints, sedimentary bedding grain & chisel normals |
+| 33 | `rundle_stone` | Hand-made (GIMP 3) | Coursed alpine Rundle stone masonry (`M_RUNDLESTONE`) | 12 irregular charcoal-slate/pewter ledger courses, split-face fracture relief normals, recessed mortar cavity AO |
 
 ## Rebuilding
 

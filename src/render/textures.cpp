@@ -43,6 +43,8 @@ const char* const kTextureLayers[] = {
     "workshop_floor",// 29 wide-plank seasoned hardwood workshop floorboards (WoodFloor040)
     "workshop_wall", // 30 hand-troweled aged rustic workshop plaster (Plaster003)
     "bench_wood",    // 31 seasoned oak carpenter workbench & wainscot planks (Planks023A)
+    "limestone_ashlar", // 32 dressed 19th-century cut-limestone ashlar masonry (Trempealeau / heritage)
+    "rundle_stone",  // 33 coursed alpine Rundle quarry stone masonry (downtown Banff)
 };
 constexpr int kLayers = int(std::size(kTextureLayers));
 constexpr int kSize = 512;

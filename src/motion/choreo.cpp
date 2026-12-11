@@ -19,6 +19,7 @@
 #include "binds.hpp"
 #include "gait.hpp"
 #include "ski_hill.hpp"
+#include "../world/banff_layout.hpp"
 
 namespace wp {
 namespace {
@@ -29,6 +30,7 @@ winter::Camera lensForUp(int plate) {
     switch (plate) {
     case 4: return {275, 1020, 2.20f};
     case 11: return {344, 960, 2.03f};
+    case 14: return {472, 1020, 2.14f};
     case 23: return {243, 1000, 2.0f};
     case 24: return {211, 900, 3.80f};
     case 25: return {355, 990, 1.60f};
@@ -99,28 +101,145 @@ template <class Poses> void elfHands(Poses& p, float clock, ElfTree& tree) {
     }
 }
 
-// Winter Postcards 2 (3D): calm, lifelike idle pose for the Nativity background Donkey (Cast model 31).
-Draw makeNativityDonkey(V pos, float yaw, float scale, float t) {
+// Winter Postcards 2 (3D): lifelike walking & browsing Nativity Donkey (Cast model 31) strolling naturally across
+// the open snow background behind the manger with 4-beat lateral-sequence equine locomotion, zero-slip IK hooves,
+// grazing/sniffing pauses, attentive glances toward the crib, expressive ears, and tail swish!
+Draw makeNativityDonkey(V center, float scale, float t) {
     Bind bj = beastBind(Beast::Donkey);
     auto toV = [](V3 u) -> V { return {u.x, u.y, u.z}; };
-    Draw d; d.group = Group::Cast; d.model = 31; d.scale = scale; d.shadow = true;
-    auto& p = d.pose; p.world = pos; p.yaw = yaw;
-    float breath = std::sin(t * 1.45f);
-    float nod = .09f * std::sin(t * .42f + .8f) + .05f * std::sin(t * 1.15f);
-    float glance = .24f * std::sin(t * .29f) * (.5f + .5f * std::sin(t * .17f + 1.2f));
-    float earTilt = .07f * std::sin(t * 2.1f) * std::pow(.5f + .5f * std::sin(t * .37f), 4.f);
-    float tailSwish = .22f * std::sin(t * 1.85f) * std::pow(.5f + .5f * std::sin(t * .41f + .5f), 3.f);
+    const float dScale = 0.90f * scale;
+    const float cycle = 32.0f;
+
+    // Smooth curved strolling loop in the wide-open snow meadow behind the Nativity shelter & Magi
+    // (z in [-2.35, -3.15]*scale, x in [-3.55, +2.48]*scale) — fully unobstructed on both left & right meadows,
+    // well clear of shelter posts, Mary/Joseph/Magi, foreground photoTrees, and rear golden spruces.
+    struct DPath { V p; float yaw; float speed; float graze; float lookManger; };
+    auto evalPath = [&](float timeSec) -> DPath {
+        float u = std::fmod(timeSec + cycle * 100.f, cycle);
+        auto segPos = [&](float s, bool goingLeft) -> V {
+            float x = goingLeft ? mix(2.48f, -3.55f, s) : mix(-3.55f, 2.48f, s);
+            float zArch = goingLeft ? (-2.35f - .55f * std::sin(pi * s) - .18f * s)
+                                    : (-2.53f - .62f * std::sin(pi * s) + .18f * s);
+            return center + V{x * scale, 0.f, zArch * scale};
+        };
+        if (u < 3.0f) {
+            // Calm start on right-rear meadow looking warmly toward the manger.
+            float f = ease(u / 3.0f);
+            float yaw = mix(-0.78f, -1.55f, ease((u - 1.8f) / 1.2f));
+            return {segPos(0.f, true), yaw, 0.f, 0.f, 1.f - f * .5f};
+        }
+        if (u < 12.5f) {
+            // Stroll left across behind the manger to the open left-rear meadow.
+            float s = ease((u - 3.0f) / 9.5f);
+            float s1 = ease(std::min(1.f, (u + .08f - 3.0f) / 9.5f));
+            float s0 = ease(std::max(0.f, (u - .08f - 3.0f) / 9.5f));
+            V p = segPos(s, true), d = segPos(s1, true) - segPos(s0, true);
+            float spd = len(d) / .16f;
+            float yaw = (spd > 1e-3f) ? std::atan2(d.x, d.z) : -1.55f;
+            return {p, yaw, spd, 0.f, 0.f};
+        }
+        if (u < 18.5f) {
+            // Pause in open left-rear snow meadow: brief curious graze/sniff then turn softly toward manger!
+            float lu = u - 12.5f;
+            float graze = ease(lu / 1.1f) * (1.f - ease((lu - 3.2f) / 1.1f));
+            float yaw = mix(-1.42f, 0.92f, ease((lu - 3.6f) / 2.2f));
+            return {segPos(1.f, true), yaw, 0.f, graze, 1.f - graze};
+        }
+        if (u < 28.5f) {
+            // Stroll gracefully back across the snowy background meadow to the right-rear side!
+            float s = ease((u - 18.5f) / 10.0f);
+            float s1 = ease(std::min(1.f, (u + .08f - 18.5f) / 10.0f));
+            float s0 = ease(std::max(0.f, (u - .08f - 18.5f) / 10.0f));
+            V p = segPos(s, false), d = segPos(s1, false) - segPos(s0, false);
+            float spd = len(d) / .16f;
+            float yaw = (spd > 1e-3f) ? std::atan2(d.x, d.z) : 1.55f;
+            return {p, yaw, spd, 0.f, 0.f};
+        }
+        // Settle calmly at right-rear meadow, turning softly to watch the manger.
+        float lu = u - 28.5f;
+        float yaw = mix(1.42f, -0.78f, ease(lu / 2.6f));
+        return {segPos(1.f, false), yaw, 0.f, 0.f, ease(lu / 1.8f)};
+    };
+
+    const auto cur = evalPath(t);
+    const float act = sat(cur.speed * 2.4f);
+    const float period = 1.14f;
+    const float beat = 2.f * pi * t / period;
+    const float breath = std::sin(t * 1.45f);
+
+    Draw d; d.group = Group::Cast; d.model = 31; d.scale = dScale; d.shadow = true;
+    auto& p = d.pose; p.world = cur.p; p.yaw = cur.yaw;
+
+    // Spine / barrel motion: subtle walk bob, lateral sway, grazing fore-dip, and calm breathing.
     V b0 = toV(bj[0]), b1 = toV(bj[1]), b2 = toV(bj[2]), b16 = toV(bj[16]);
-    Rot body = rx(.008f * breath) * rz(.006f * std::sin(t * .31f));
-    p.bones[0] = attach(b0, b0 + V{0, .006f * breath, 0}, body);
-    Rot neck = body * ry(glance * .45f) * rx(.06f + nod * .55f);
+    float bodyBob = act * .014f * std::cos(2.f * beat) + .006f * breath - cur.graze * .022f;
+    float bodyRoll = act * .028f * std::sin(beat) + .006f * std::sin(t * .31f);
+    float bodyPitch = act * .022f * std::cos(2.f * beat) + cur.graze * .045f + .008f * breath;
+    Rot body = rx(bodyPitch) * rz(bodyRoll);
+    p.bones[0] = attach(b0, b0 + V{act * .012f * std::sin(beat), bodyBob, 0.f}, body);
+
+    // 4-beat lateral-sequence equine walk (LH -> LF -> RH -> RF) with world-locked zero-slip IK hooves!
+    const float legPhase[4] = {0.25f, 0.75f, 0.00f, 0.50f}; // k=0 LF, 1 RF, 2 LH, 3 RH
+    const Rot invCurYaw = ry(-cur.yaw);
+    for (int k = 0; k < 4; ++k) {
+        int a = 3 + k * 3;
+        bool hind = k >= 2;
+        float duty = hind ? .66f : .64f;
+        float u = t / period - legPhase[k];
+        u -= std::floor(u);
+        float mid = t + (.5f * duty - u) * period;
+        auto pa = evalPath(mid), pn = evalPath(mid + period);
+        V jHip = toV(bj[a]), jKnee = toV(bj[a + 1]), jAnkle = toV(bj[a + 2]);
+        V hoofLocal = jAnkle + V{0.f, -0.08f, 0.015f};
+        // World-space planted hoof positions at current stance center and next stance center!
+        V hoofA = pa.p + ry(pa.yaw)(hoofLocal * dScale);
+        V hoofN = pn.p + ry(pn.yaw)(hoofLocal * dScale);
+        float stepDist = len(hoofN - hoofA) / std::max(0.1f, dScale);
+        float sw = sat((u - duty) / (1.f - duty));
+        float arc = std::sin(pi * sw);
+        float smooth = sw * sw * sw * (10.f + sw * (-15.f + 6.f * sw));
+        float loft = arc * arc * std::min(.11f, .34f * stepDist);
+        V hoofW = mix(hoofA, hoofN, smooth) + V{0.f, loft * dScale, 0.f};
+        // Convert target hoof back into donkey's current local (unscaled) frame!
+        V target = invCurYaw((hoofW - cur.p) * (1.f / dScale));
+        // Clamp reach gently during sharp turns so hooves never over-extend.
+        V root = p.bones[0](jHip);
+        Rot shoe = rx(.28f * std::sin(2.f * pi * sw) * arc * arc * sat(stepDist / .18f));
+        V ankle = target - shoe(hoofLocal - jAnkle);
+        V line = ankle - root;
+        float dist = std::max(1e-3f, len(line));
+        float la = len(jKnee - jHip), lb = len(jAnkle - jKnee);
+        float clamped = std::clamp(dist, std::fabs(la - lb) + 1e-3f, la + lb - 1e-3f);
+        V axis = line * (1.f / dist);
+        // Match beastBind(Beast::Donkey) curvature: fore knee bends slightly -z, hind stifle bends +z.
+        V pole{0.f, 0.f, hind ? 1.f : -1.f};
+        float along = (la * la - lb * lb + clamped * clamped) / (2.f * clamped);
+        V perp = pole - axis * dot(pole, axis);
+        float pLen = len(perp);
+        V joint = root + axis * along + (pLen > 1e-4f ? perp * (1.f / pLen) : V{0, 0, 1}) * std::sqrt(std::max(0.f, la * la - along * along));
+        V finalAnkle = root + axis * clamped;
+        p.bones[a]     = attach(jHip, root, aim(jKnee - jHip, joint - root));
+        p.bones[a + 1] = attach(jKnee, joint, aim(jAnkle - jKnee, finalAnkle - joint));
+        p.bones[a + 2] = attach(jAnkle, finalAnkle, shoe);
+    }
+
+    // Neck & head: equine 2x-stride walk nod, sniffing/grazing dip, warm glance toward manger crib, ear tilt!
+    V toManger = invCurYaw(center - cur.p);
+    float mangerYaw = std::clamp(std::atan2(toManger.x, toManger.z), -.55f, .55f);
+    float walkNod = act * .085f * std::cos(2.f * beat - .3f);
+    float idleNod = (1.f - act) * (.07f * std::sin(t * .48f + .8f) + .04f * std::sin(t * 1.15f));
+    float glance = cur.lookManger * mangerYaw * .75f + (1.f - cur.lookManger) * .16f * std::sin(t * .38f);
+    float grazeNeck = cur.graze * (.72f + .06f * std::sin(t * 7.5f));
+    float earTilt = .08f * std::sin(t * 2.1f) * std::pow(.5f + .5f * std::sin(t * .37f), 3.f);
+    Rot neck = body * ry(glance * .45f) * rx(.06f + walkNod * .65f + idleNod * .55f + grazeNeck);
     p.bones[1] = attach(b1, p.bones[0](b1), neck);
-    Rot head = neck * ry(glance * .55f) * rx(.05f + nod * .45f) * rz(earTilt);
+    Rot head = neck * ry(glance * .55f) * rx(.04f + walkNod * .45f + idleNod * .45f + cur.graze * .22f) * rz(earTilt);
     p.bones[2] = attach(b2, p.bones[1](b2), head);
     p.bones[15] = p.bones[2];
-    p.bones[16] = attach(b16, p.bones[0](b16), body * ry(tailSwish) * rx(.06f * std::fabs(tailSwish)));
-    // Keep all 4 hooves firmly planted at y = 0 (identity leg chains).
-    for (int k = 3; k < 15; k++) p.bones[size_t(k)] = {};
+
+    // Expressive tail swish (gentle walk swing + occasional flick).
+    float tailSwish = act * .14f * std::sin(beat) + .24f * std::sin(t * 1.85f) * std::pow(.5f + .5f * std::sin(t * .41f + .5f), 3.f);
+    p.bones[16] = attach(b16, p.bones[0](b16), body * ry(tailSwish) * rx(.08f * act + .06f * std::fabs(tailSwish)));
     return d;
 }
 
@@ -268,10 +387,8 @@ void polishNativityCast(std::vector<Draw>& out, size_t first, float t) {
             break;
         }
     }
-    // Add the realistic Donkey calmly standing in the open snow background beside the shelter (right-rear,
-    // clearly visible past Joseph & the shelter posts and well clear of the foreground trees).
-    V donkeyPos = center + V{2.05f * scale, 0.f, -1.65f * scale};
-    out.push_back(makeNativityDonkey(donkeyPos, -0.68f, 0.90f * scale, t));
+    // Add the realistic Donkey strolling naturally across the open snow background behind the shelter & Magi.
+    out.push_back(makeNativityDonkey(center, scale, t));
 }
 
 // Winter Postcards 2 (3D): layer playful snow-pounce hops, play-bow crouches, sibling glances and wagging tails
@@ -507,51 +624,107 @@ void polishVillageSnowmanBuild(const Scene& s, std::vector<Draw>& out, size_t fi
     }
 }
 
-// Winter Postcards 2 (3D): Town scene shoppers on Plate 11 (Mountain Avenue) — randomized sidewalk strolling,
-// spontaneous window-shopping pauses, entering glowing shopfront doorways, and emerging carrying festive
-// shopping bags (Cast 32/33) and wrapped Christmas packages (Cast 34)!
+// Winter Postcards 2 (3D): Downtown Banff Avenue shoppers & animated swinging store doors (Plates 11 & 25) —
+// bustling sidewalk crowd strolling, window-shopping, swinging real cedar-and-glass doors open, walking cleanly
+// through the open recessed doorways into warm lit boutiques, and emerging carrying festive shopping bags & parcels!
 void addTownShoppers(const Scene& s, std::vector<Draw>& out) {
-    if (s.plate != 11 || (s.story != Story::Santa && s.story != Story::Lantern && s.story != Story::Gifts)) return;
-    const V vanish = s.cam.ground(611, 405);
-    const float streetZ = vanish.z;
-    // Four distinct sidewalk shoppers in strictly disjoint Z zones (two per side of Mountain Avenue, clear of
-    // lampposts at +-7.2, sidewalk spruces, building walls at +-8.5, and central roadway walkers).
-    struct ShopperSpec { unsigned model; float side; float zMin, zMax; float scale; int carryKind; };
-    const ShopperSpec specs[4] = {
-        {6, -1.f, -16.8f, -10.5f, 0.98f, 32}, // Adult in burgundy plaid coat -> left front shop -> bags
-        {0,  1.f, -17.5f, -11.2f, 1.00f, 33}, // Child in holly-red parka -> right front shop -> green bag
-        {5, -1.f, -27.5f, -20.5f, 0.98f, 32}, // Child in evergreen duffel coat -> left rear shop -> red bag
-        {6,  1.f, -28.5f, -21.5f, 0.98f, 34}, // Adult shopper -> right rear shop -> stacked wrapped packages
-    };
-    const float t = float(s.time);
-    for (int idx = 0; idx < 4; idx++) {
-        const auto& sp = specs[idx];
-        uint32_t kh = shuffleKey(s.seed ^ uint32_t(idx + 1) * 0x4a7b2c1du);
-        // Randomized itinerary cycle: stroll in -> window look -> enter door -> inside dwell -> exit with bags -> stroll out.
-        const float period = 36.f + hash01(kh ^ 1u) * 14.f;
-        const float phaseOff = hash01(kh ^ 2u) * period;
-        const float ct = std::fmod(t + phaseOff, period);
-        const float zDoor = mix(sp.zMin + 1.5f, sp.zMax - 1.5f, hash01(kh ^ 3u));
-        const float dirZ = (kh & 16u) ? 1.f : -1.f;
-        const float zStart = dirZ > 0 ? sp.zMin : sp.zMax;
-        const float zEnd   = dirZ > 0 ? sp.zMax : sp.zMin;
-        auto sidewalkX = [&](float z) { return sp.side * 5.95f + vanish.x * (z / streetZ); };
-        auto doorX     = [&](float z) { return sp.side * 7.72f + vanish.x * (z / streetZ); };
+    bool isP11 = (s.plate == 11 && (s.story == Story::Santa || s.story == Story::Lantern || s.story == Story::Gifts));
+    bool isP25 = (s.plate == 25 && s.story == Story::Market);
+    if (!isP11 && !isP25) return;
 
-        // Timeline segments within [0, period]:
-        const float tPause0 = 5.5f + hash01(kh ^ 4u) * 2.0f, tPause1 = tPause0 + 2.4f;
-        const float tDoorArr = 12.5f, tEnterEnd = 15.0f, tExitStart = 21.5f, tExitEnd = 24.0f;
+    const V vanish = s.cam.ground(611, std::max(s.cam.horizon + 8.f, 405.f));
+    const float streetZ = vanish.z;
+    const float crossZ = s.cam.ground(640, 591).z;
+    const auto shops = banffAvenueLayout(crossZ);
+    std::vector<float> doorOpen(shops.size(), 0.f);
+
+    // Collect usable doorway shop indices per side (sorted front-to-back along Banff Avenue).
+    std::vector<int> leftDoors, rightDoors;
+    for (int i = 0; i < int(shops.size()); i++) {
+        if (!shops[size_t(i)].hasDoor) continue;
+        if (shops[size_t(i)].doorZ > -10.2f || shops[size_t(i)].doorZ < -46.f) continue;
+        if (shops[size_t(i)].side < 0) leftDoors.push_back(i);
+        else rightDoors.push_back(i);
+    }
+
+    // 10 distinct lively Banff Avenue shoppers on Plate 11 (4 on Plate 25): mix of door-entering shoppers and
+    // festive sidewalk strollers/couples in disjoint Z zones across both sides of the avenue.
+    struct ShopperSpec {
+        unsigned model; float side; int doorSlot; float laneX; float spanZ; float scale; int carryKind;
+        bool entersShop; float phaseBias;
+    };
+    const ShopperSpec specs[10] = {
+        // Active shop-entering/exiting shoppers (aligned to exact Banff Avenue recessed doors!)
+        {6, -1.f, 0, 5.90f, 5.8f, 0.98f, 32, true,  0.34f}, // Adult burgundy plaid -> left front shop door
+        {0,  1.f, 0, 5.95f, 5.6f, 1.00f, 33, true,  0.60f}, // Child holly-red parka -> right front shop door
+        {7, -1.f, 1, 6.05f, 6.2f, 0.97f, 34, true,  0.52f}, // Adult woman -> left 2nd shop door -> stacked parcels
+        {6,  1.f, 1, 6.00f, 6.4f, 0.98f, 32, true,  0.36f}, // Adult shopper -> right 2nd shop door -> shopping bags
+        {5, -1.f, 2, 5.95f, 6.5f, 0.98f, 33, true,  0.18f}, // Child evergreen coat -> left 3rd shop door
+        {7,  1.f, 2, 6.05f, 6.5f, 0.97f, 34, true,  0.72f}, // Adult shopper -> right 3rd shop door -> parcels
+        // Additional bustling Banff sidewalk strollers & window-shoppers (always visible along the street!)
+        {1, -1.f, 0, 5.55f, 11.5f, 0.96f, 33, false, 0.12f}, // Child strolling left sidewalk with green bag
+        {7,  1.f, 0, 5.55f, 12.0f, 0.98f, 32, false, 0.44f}, // Adult strolling right sidewalk with red/green bags
+        {6, -1.f, 1, 5.60f, 13.0f, 0.99f, 34, false, 0.78f}, // Adult carrying stacked gifts down left avenue
+        {5,  1.f, 1, 5.60f, 12.5f, 0.96f, 32, false, 0.25f}, // Child strolling right avenue with holiday bag
+    };
+    const int nShoppers = isP11 ? 10 : 4;
+    const float t = float(s.time);
+
+    for (int idx = 0; idx < nShoppers; idx++) {
+        const auto& sp = specs[idx];
+        const auto& sideDoors = (sp.side < 0.f) ? leftDoors : rightDoors;
+        if (sideDoors.empty()) continue;
+        int shopIdx = sideDoors[size_t(sp.doorSlot % int(sideDoors.size()))];
+        const auto& sh = shops[size_t(shopIdx)];
+        const float zDoor = sh.doorZ;
+
+        uint32_t kh = shuffleKey(s.seed ^ uint32_t(idx + 1) * 0x4a7b2c1du);
+        const float period = sp.entersShop ? (34.f + hash01(kh ^ 1u) * 10.f) : (28.f + hash01(kh ^ 1u) * 12.f);
+        const float phaseOff = std::fmod(sp.phaseBias + hash01(kh ^ 2u) * .25f, 1.f) * period;
+        const float ct = std::fmod(t + phaseOff, period);
+        const float dirZ = ((idx & 1) ^ int((kh >> 4) & 1u)) ? 1.f : -1.f;
+        const float zMin = std::max(-44.f, zDoor - sp.spanZ * .5f);
+        const float zMax = std::min(-10.2f, zDoor + sp.spanZ * .5f);
+        const float zStart = dirZ > 0 ? zMin : zMax;
+        const float zEnd   = dirZ > 0 ? zMax : zMin;
+
+        auto cxAt = [&](float z) { return vanish.x * (z / streetZ); };
+        auto sidewalkX = [&](float z) { return sp.side * sp.laneX + cxAt(z); };
+        // Inside the 0.88 m deep recessed vestibule (front wall at +-8.50, interior back wall at +-9.38).
+        auto vestX     = [&](float z) { return sp.side * 9.02f + cxAt(z); };
+
+        // Timeline segments within [0, period] for shop-entering shoppers:
+        const float tPause0 = 4.2f + hash01(kh ^ 4u) * 1.4f, tPause1 = tPause0 + 2.0f;
+        const float tDoorArr = 10.2f, tEnterEnd = 13.6f, tExitStart = 19.4f, tExitEnd = 22.8f;
 
         auto routeAt = [&](float at) -> town::Path {
             float u = std::fmod(at + phaseOff + period * 10.f, period);
+            if (!sp.entersShop) {
+                // Continuous organic sidewalk stroll with a relaxed boutique window-shopping pause!
+                float half = period * .5f;
+                bool outLeg = u < half;
+                float lu = outLeg ? (u / half) : ((u - half) / half);
+                float zA = outLeg ? zStart : zEnd, zB = outLeg ? zEnd : zStart;
+                // Gentle mid-walk pause to admire a glowing Banff shop window.
+                float moveU = lu < .36f ? (lu / .84f) : (lu < .52f ? (.36f / .84f) : ((lu - .16f) / .84f));
+                float f = ease(sat(moveU));
+                float z = mix(zA, zB, f);
+                float x = sidewalkX(z) + .18f * std::sin(f * pi * 2.f + float(idx));
+                float yaw = (zB > zA) ? 0.f : pi;
+                if (lu >= .33f && lu <= .55f) {
+                    float lookF = ease((lu - .33f) / .05f) * (1.f - ease((lu - .50f) / .05f));
+                    float shopYaw = sp.side > 0 ? (pi * .5f) : (-pi * .5f);
+                    yaw += std::remainder(shopYaw - yaw, 2 * pi) * lookF;
+                }
+                return {{x, 0, z}, yaw};
+            }
             if (u < tDoorArr) {
-                // Organic approach with a spontaneous window-shopping pause!
+                // Approach the exact recessed doorway along the Banff sidewalk with a window-shopping pause.
                 float moveT = u < tPause0 ? u : (u < tPause1 ? tPause0 : u - (tPause1 - tPause0));
                 float totalMove = tDoorArr - (tPause1 - tPause0);
                 float f = ease(moveT / totalMove);
                 float z = mix(zStart, zDoor, f);
-                float wander = .24f * std::sin(f * pi * 2.f + hash01(kh ^ 5u) * 6.f);
-                float x = sidewalkX(z) + wander;
+                float x = sidewalkX(z) + .16f * std::sin(f * pi * 2.f + hash01(kh ^ 5u) * 6.f);
                 float yaw = dirZ > 0 ? 0.f : pi;
                 if (u >= tPause0 - .5f && u <= tPause1 + .5f) {
                     float lookF = ease((u - (tPause0 - .5f)) / .5f) * (1.f - ease((u - tPause1) / .5f));
@@ -561,39 +734,45 @@ void addTownShoppers(const Scene& s, std::vector<Draw>& out) {
                 return {{x, 0, z}, yaw};
             }
             if (u < tEnterEnd) {
-                // Turn cleanly into the lit shop doorway and step across threshold.
+                // Walk straight through the open swinging cedar-and-glass doorway into the recessed vestibule!
                 float f = ease((u - tDoorArr) / (tEnterEnd - tDoorArr));
-                float x = mix(sidewalkX(zDoor), doorX(zDoor), f);
+                float x = mix(sidewalkX(zDoor), vestX(zDoor), f);
                 return {{x, 0, zDoor}, sp.side > 0 ? (pi * .5f) : (-pi * .5f)};
             }
             if (u < tExitStart) {
-                return {{doorX(zDoor), 0, zDoor}, sp.side > 0 ? (-pi * .5f) : (pi * .5f)};
+                return {{vestX(zDoor), 0, zDoor}, sp.side > 0 ? (-pi * .5f) : (pi * .5f)};
             }
             if (u < tExitEnd) {
-                // Step back out of the doorway onto the sidewalk holding bags/packages!
+                // Step back out through the open doorway onto the snowy sidewalk holding holiday bags/packages!
                 float f = ease((u - tExitStart) / (tExitEnd - tExitStart));
-                float x = mix(doorX(zDoor), sidewalkX(zDoor), f);
+                float x = mix(vestX(zDoor), sidewalkX(zDoor), f);
                 return {{x, 0, zDoor}, sp.side > 0 ? (-pi * .5f) : (pi * .5f)};
             }
-            // Stroll away along the snowy avenue carrying festive purchases.
+            // Stroll away along Banff Avenue carrying festive purchases.
             float f = ease((u - tExitEnd) / (period - tExitEnd));
             float z = mix(zDoor, zEnd, f);
-            float wander = .22f * std::sin(f * pi * 2.f + 1.3f);
-            float x = sidewalkX(z) + wander;
+            float x = sidewalkX(z) + .18f * std::sin(f * pi * 2.f + 1.3f);
             float yaw = dirZ > 0 ? 0.f : pi;
             return {{x, 0, z}, yaw};
         };
 
-        // Smooth fade inside the shop interior (hidden during dwell inside the building!).
+        // Drive this exact shop's swinging door angle smoothly open as the shopper enters or exits!
+        if (sp.entersShop) {
+            float openIn  = ease((ct - (tDoorArr + .35f)) / .85f) * (1.f - ease((ct - (tEnterEnd + .15f)) / .85f));
+            float openOut = ease((ct - (tExitStart - .55f)) / .75f) * (1.f - ease((ct - (tExitEnd - .15f)) / .90f));
+            doorOpen[size_t(shopIdx)] = std::max(doorOpen[size_t(shopIdx)], std::max(openIn, openOut));
+        }
+
+        // Fade cleanly ONLY once physically inside the warm recessed doorway vestibule (past x = +-8.70 m)!
         float opacity = 1.f;
-        if (ct >= tEnterEnd - .55f && ct <= tExitStart + .55f) {
-            if (ct < tEnterEnd) opacity = 1.f - ease((ct - (tEnterEnd - .55f)) / .55f);
-            else if (ct > tExitStart) opacity = ease((ct - tExitStart) / .55f);
+        if (sp.entersShop && ct >= tEnterEnd - .50f && ct <= tExitStart + .50f) {
+            if (ct < tEnterEnd) opacity = 1.f - ease((ct - (tEnterEnd - .50f)) / .50f);
+            else if (ct > tExitStart) opacity = ease((ct - tExitStart) / .50f);
             else opacity = 0.f;
         }
         if (opacity <= 0.01f) continue;
 
-        bool carrying = (ct >= tExitStart);
+        bool carrying = sp.entersShop ? (ct >= tExitStart) : true;
         unsigned rigId = sp.model;
         auto cur = routeAt(t);
         town::Rig r(rigId, cur.p, cur.yaw, sp.scale);
@@ -606,7 +785,6 @@ void addTownShoppers(const Scene& s, std::vector<Draw>& out) {
                 .018f * std::sin(t * .65f + idx), .62f * sway, spd);
         V leftHandW{}, rightHandW{};
         if (carrying && sp.carryKind == 34) {
-            // Two-handed stacked package carry in front of chest.
             V boxLocal{0, r.shoulder(0).y - .30f, .27f};
             leftHandW = r.palm(0, boxLocal + V{.12f, 0, 0});
             rightHandW = r.palm(1, boxLocal + V{-.12f, 0, 0});
@@ -614,7 +792,6 @@ void addTownShoppers(const Scene& s, std::vector<Draw>& out) {
             auto& pkg = town::prop(out, 34, boxW, sp.scale, cur.yaw);
             pkg.opacity = opacity;
         } else if (carrying) {
-            // Shopping bag(s) swinging gently from hand(s) as shopper walks out of store!
             leftHandW = r.palm(0, r.walkHand(0, arm * .45f) + V{.04f, -.04f, .02f});
             rightHandW = r.palm(1, r.walkHand(1, arm * .55f) + V{-.04f, -.03f, .02f});
             auto& bag1 = town::prop(out, unsigned(sp.carryKind), leftHandW, sp.scale, cur.yaw);
@@ -634,6 +811,19 @@ void addTownShoppers(const Scene& s, std::vector<Draw>& out) {
         d.scale = sp.scale;
         d.opacity = opacity;
         out.push_back(d);
+    }
+
+    // Emit the hinged Banff Avenue storefront doors (Cast 54) in EVERY visible shop doorway along both sides!
+    for (size_t i = 0; i < shops.size(); i++) {
+        const auto& sh = shops[i];
+        if (!sh.hasDoor || sh.doorZ < -68.f) continue;
+        const float cx = vanish.x * (sh.doorZ / streetZ);
+        // Hinge sits 0.16 m recessed inside the stone/timber jamb on the upstream side of the 1.04 m door opening.
+        const float hingeX = float(sh.side) * (8.50f + 0.16f) + cx;
+        const float hingeZ = sh.doorZ - float(sh.side) * 0.52f;
+        const float openRad = doorOpen[i] * 1.32f; // swings up to 76 deg cleanly inward into the 0.88 m vestibule!
+        const float doorYaw = -float(sh.side) * (pi * .5f) + openRad;
+        town::prop(out, 54, {hingeX, 0.f, hingeZ}, 1.0f, doorYaw);
     }
 }
 
@@ -728,33 +918,32 @@ void performSkiHill(const Scene& s, std::vector<Draw>& out) {
     }
 }
 
-// Winter Postcards 2 (3D): Santa's Workshop choreography (Plate 33, Story::Workshop) — 3 lively elves building,
-// hammering, painting & wrapping Christmas toys at workbenches, plus a heartwarming occasional Santa cameo!
+// Winter Postcards 2 (3D): Santa's Workshop choreography (Plate 33, Story::Workshop) — Elves physically picking up
+// discrete wooden toy parts from their workbenches, carrying them in hand, assembling & hammering a wooden steam train
+// (left bench) and assembling & painting a wooden rocking horse (right bench), wrapping gifts (back bench), plus Santa!
 void performWorkshop(const Scene& s, std::vector<Draw>& out) {
     const float t = float(s.time);
-    // Static handcrafted toys resting on the carpenter workbenches & Santa's overflowing red toy sack!
-    town::prop(out, 40, {-1.78f, .795f, -5.80f}, 0.92f,  .32f); // Wooden toy train on left bench
-    town::prop(out, 39, { 2.08f, .795f, -6.08f}, 0.78f, -.45f); // Rocking horse on right bench
-    town::prop(out, 41, { 2.60f, .795f, -5.98f}, 0.92f, -.25f); // Painted nutcracker on right bench
+    // Static completed displays: Nutcracker standing proudly on right bench corner, wrapped gifts on back bench, Santa's sack!
+    town::prop(out, 41, { 2.66f, .795f, -5.94f}, 0.94f, -.28f); // Painted nutcracker on right bench corner
     town::prop(out, 34, { 0.12f, .795f, -8.32f}, 1.00f,  .12f); // Wrapped presents on back bench
     town::prop(out, 43, { 3.55f, .00f,  -4.65f}, 1.12f, -.35f); // Santa's overflowing red velvet toy sack
 
     // Helper: build an animated Workshop Elf (models 0, 1, 3) on Cast child/elf-scale rig (uses elfBinds()[0/1] exact match!).
-    auto makeElf = [&](unsigned wModel, V pos, float yaw, float scale, float lean, float headYaw, float headPitch,
-                       V lHandLocal, V rHandLocal, float walkPhase, float walkAmt, V* outRightHandW = nullptr) {
+    auto makeElf = [&](unsigned wModel, V pos, float yaw, float scale, float lean, float torsoYaw, float headYaw, float headPitch,
+                       V lHandLocal, V rHandLocal, float walkPhase, float walkAmt, V* outRightHandW = nullptr, V* outLeftHandW = nullptr) {
         const auto& j = elfBinds()[wModel == 1 ? 1 : 0];
         Draw d; d.group = Group::Workshop; d.model = wModel; d.scale = scale; d.shadow = true;
         auto& p = d.pose; p.world = pos; p.yaw = yaw;
         float bob = .018f * std::fabs(std::sin(walkPhase)) * walkAmt;
         float sway = .045f * std::sin(walkPhase) * walkAmt;
-        Rot pelvR = rx(lean * .35f) * rz(sway * .5f);
+        Rot pelvR = ry(torsoYaw * .35f) * rx(lean * .35f) * rz(sway * .5f);
         p.bones[PELVIS] = attach(j[PELVIS], j[PELVIS] + V{0, -bob, 0}, pelvR);
-        Rot chR = pelvR * rx(lean * .65f) * ry(-sway * 1.4f);
+        Rot chR = pelvR * ry(torsoYaw * .65f) * rx(lean * .65f) * rz(-sway * 1.2f);
         p.bones[CHEST] = attach(j[CHEST], p.bones[PELVIS](j[CHEST]), chR);
         Rot hdR = chR * ry(headYaw) * rx(headPitch);
         p.bones[HEAD] = attach(j[HEAD], p.bones[CHEST](j[HEAD]), hdR);
         p.bones[HAIRA] = p.bones[HEAD]; p.bones[HAIRB] = p.bones[HEAD];
-        // Legs: planted or walking cleanly!
+        // Legs: planted or stepping cleanly!
         for (int sd = 0; sd < 2; sd++) {
             int hp = sd ? RHIP : LHIP, kn = sd ? RKNEE : LKNEE, an = sd ? RANKLE : LANKLE;
             float ph = walkPhase + (sd ? pi : 0.f);
@@ -777,41 +966,349 @@ void performWorkshop(const Scene& s, std::vector<Draw>& out) {
             V root = p.bones[CHEST](j[sh]);
             V tgt = sd ? rHandLocal : lHandLocal;
             V line = tgt - root; float la = len(j[el] - j[sh]), lb = len(j[wr] - j[el]);
-            float maxR = (la + lb) * .985f, L = std::clamp(len(line), .05f, maxR);
+            float maxR = (la + lb) * .99f, L = std::clamp(len(line), .05f, maxR);
             V axis = unit(line);
             float along = std::clamp((la * la - lb * lb + L * L) / (2.f * L), -la * .98f, la * .98f);
-            V pole{sd ? -.5f : .5f, -.3f, -.7f};
+            V pole{sd ? -.55f : .55f, -.32f, -.65f};
             V elbow = root + axis * along + unit(pole - axis * dot(pole, axis)) * std::sqrt(std::max(0.f, la * la - along * along));
             V end = root + axis * L;
             p.bones[sh] = attach(j[sh], root, aim(j[el] - j[sh], elbow - root));
             p.bones[el] = attach(j[el], elbow, aim(j[wr] - j[el], end - elbow));
             p.bones[wr] = attach(j[wr], end, p.bones[el].r);
             if (sd == 1 && outRightHandW) *outRightHandW = pos + ry(yaw)(end * scale);
+            if (sd == 0 && outLeftHandW)  *outLeftHandW  = pos + ry(yaw)(end * scale);
         }
         out.push_back(d);
     };
 
-    // Elf 0 (Toymaker at left bench): hammering wooden toy train rhythmically with wooden mallet (Cast 42)!
+    // Helper: pick-lift-carry-place arc for a discrete toy part in bench local space (returns world position + carry flag).
+    auto partMotion = [](V fromP, V toP, float u, float liftH) -> V {
+        // u in [0, 1]: 0..0.22 lift, 0.22..0.78 carry arc, 0.78..1.0 lower cleanly into place!
+        float f = ease(u);
+        V p = mix(fromP, toP, f);
+        p.y += liftH * std::sin(pi * sat(u));
+        return p;
+    };
+
+    // --- ELF 0 (Left Bench, bp={-2.05,0,-5.85}, yaw=0.16): Physically picks up parts & assembles Wooden Toy Train! ---
     {
-        float workCycle = std::fmod(t, 6.5f);
-        bool admire = workCycle > 4.6f;
-        float strike = admire ? 0.f : std::pow(.5f + .5f * std::sin(t * 9.5f), 2.f);
-        V lHand{ .14f, .78f, .34f};
-        V rHand{-.12f, .80f + .26f * strike, .34f - .06f * strike};
-        V malletW{};
-        makeElf(0, {-2.32f, 0, -6.54f}, .32f, 1.04f, .14f - .08f * (admire ? 1.f : 0.f),
-                admire ? .28f * std::sin(t * 1.4f) : .06f, admire ? -.05f : .22f, lHand, rHand, 0.f, 0.f, &malletW);
-        auto& mal = town::prop(out, 42, malletW, 1.0f, .32f);
-        mal.pose.bones[0].r = rx(.65f - 1.15f * strike);
+        const V bp{-2.05f, 0.f, -5.85f};
+        const float byaw = 0.16f;
+        const float yTop = 0.795f;
+        const float sc = 1.02f;
+        auto bW = [&](float lx, float ly, float lz) -> V { return bp + ry(byaw)({lx, yTop + ly, lz}); };
+
+        const float period = 20.0f;
+        const float ct = std::fmod(t + 4.8f, period); // offset so default t=10 shows active mid-air part assembly!
+        const V asmBase = bW(0.06f, 0.f, -0.02f);     // center assembly jig on left bench
+        const V tray0 = bW(-0.46f, 0.f, -0.06f);      // chassis waiting on left side of bench
+        const V tray1 = bW(-0.42f, 0.f,  0.14f);      // red boiler waiting
+        const V tray2 = bW(-0.56f, 0.f, -0.20f);      // green cab waiting
+        const V tray3 = bW(-0.28f, 0.f, -0.22f);      // black smokestack waiting
+        const V tray4 = bW(-0.26f, 0.f,  0.18f);      // golden wheel set waiting
+        const V malletRest = bW(0.46f, 0.03f, -0.10f);
+
+        // Final assembled offsets relative to asmBase (matching wooden steam train proportions):
+        const V dst0 = asmBase + V{0.f, 0.0f, 0.f};
+        const V dst1 = asmBase + ry(byaw)({ 0.00f, 0.082f, 0.f});
+        const V dst2 = asmBase + ry(byaw)({-0.145f, 0.082f, 0.f});
+        const V dst3 = asmBase + ry(byaw)({ 0.155f, 0.215f, 0.f});
+        const V dst4 = asmBase + V{0.f, 0.0f, 0.f};
+
+        // Determine per-part position & elf hand/body targets across the 6 assembly stages:
+        V p0 = tray0, p1 = tray1, p2 = tray2, p3 = tray3, p4 = tray4;
+        float elfShiftX = 0.0f;
+        V lHandW = bW(-0.08f, 0.18f, -0.06f), rHandW = bW(0.20f, 0.22f, -0.06f);
+        bool holdMallet = false;
+        float malletStrike = 0.f;
+        float admireAmt = 0.f;
+        float partRoll = 0.f;
+
+        if (ct < 3.2f) {
+            // Stage 0: Reach left -> pick up Chassis -> lift high -> set onto center bench!
+            float u = ct / 3.2f;
+            if (u < .25f) {
+                float r = ease(u / .25f);
+                elfShiftX = mix(0.f, -.26f, r);
+                V g = mix(bW(-.10f, .24f, -.12f), tray0 + V{0, .06f, 0}, r);
+                lHandW = g + ry(byaw)({.11f, 0, 0}); rHandW = g + ry(byaw)({-.11f, 0, 0});
+            } else if (u < .85f) {
+                float c = (u - .25f) / .60f;
+                p0 = partMotion(tray0, dst0, c, .26f);
+                elfShiftX = mix(-.26f, .04f, ease(c));
+                lHandW = p0 + ry(byaw)({.12f, .05f, 0}); rHandW = p0 + ry(byaw)({-.12f, .05f, 0});
+            } else {
+                p0 = dst0; elfShiftX = .04f;
+                lHandW = dst0 + ry(byaw)({.12f, .10f, 0}); rHandW = dst0 + ry(byaw)({-.12f, .10f, 0});
+            }
+        } else if (ct < 7.2f) {
+            // Stage 1: Pick up Red Boiler -> place onto Chassis -> tap snug with wooden mallet!
+            p0 = dst0;
+            float u = (ct - 3.2f) / 4.0f;
+            if (u < .20f) {
+                float r = ease(u / .20f);
+                elfShiftX = mix(.04f, -.24f, r);
+                V g = mix(dst0 + V{0, .18f, 0}, tray1 + V{0, .08f, 0}, r);
+                lHandW = g + ry(byaw)({.09f, 0, 0}); rHandW = g + ry(byaw)({-.09f, 0, 0});
+            } else if (u < .64f) {
+                float c = (u - .20f) / .44f;
+                p1 = partMotion(tray1, dst1, c, .28f);
+                elfShiftX = mix(-.24f, .04f, ease(c));
+                lHandW = p1 + ry(byaw)({.09f, .08f, 0}); rHandW = p1 + ry(byaw)({-.09f, .08f, 0});
+            } else {
+                p1 = dst1; elfShiftX = .06f; holdMallet = true;
+                float hm = (u - .64f) / .36f;
+                malletStrike = std::pow(.5f + .5f * std::sin(hm * 4.f * pi), 2.f);
+                lHandW = dst1 + ry(byaw)({.10f, .09f, 0});
+                rHandW = dst1 + ry(byaw)({-.04f, .18f + .18f * malletStrike, -.04f});
+            }
+        } else if (ct < 11.2f) {
+            // Stage 2: Pick up Green Cab -> carry across & fit behind boiler -> tap tight with mallet!
+            p0 = dst0; p1 = dst1;
+            float u = (ct - 7.2f) / 4.0f;
+            if (u < .20f) {
+                float r = ease(u / .20f);
+                elfShiftX = mix(.06f, -.30f, r);
+                V g = mix(dst1 + V{0, .18f, 0}, tray2 + V{0, .10f, 0}, r);
+                lHandW = g + ry(byaw)({.08f, 0, 0}); rHandW = g + ry(byaw)({-.08f, 0, 0});
+            } else if (u < .64f) {
+                float c = (u - .20f) / .44f;
+                p2 = partMotion(tray2, dst2, c, .30f);
+                elfShiftX = mix(-.30f, .02f, ease(c));
+                lHandW = p2 + ry(byaw)({.07f, .10f, 0}); rHandW = p2 + ry(byaw)({-.07f, .10f, 0});
+            } else {
+                p2 = dst2; elfShiftX = .04f; holdMallet = true;
+                float hm = (u - .64f) / .36f;
+                malletStrike = std::pow(.5f + .5f * std::sin(hm * 4.f * pi), 2.f);
+                lHandW = dst2 + ry(byaw)({.08f, .11f, 0});
+                rHandW = dst2 + ry(byaw)({-.02f, .22f + .17f * malletStrike, -.04f});
+            }
+        } else if (ct < 14.4f) {
+            // Stage 3: Pick up Smokestack & Bell -> lift & press onto front of boiler!
+            p0 = dst0; p1 = dst1; p2 = dst2;
+            float u = (ct - 11.2f) / 3.2f;
+            if (u < .25f) {
+                float r = ease(u / .25f);
+                elfShiftX = mix(.04f, -.18f, r);
+                lHandW = dst1 + ry(byaw)({.08f, .10f, 0});
+                rHandW = mix(dst2 + V{0, .18f, 0}, tray3 + V{0, .06f, 0}, r);
+            } else if (u < .85f) {
+                float c = (u - .25f) / .60f;
+                p3 = partMotion(tray3, dst3, c, .24f);
+                elfShiftX = mix(-.18f, .06f, ease(c));
+                lHandW = dst1 + ry(byaw)({.06f, .10f, 0});
+                rHandW = p3 + V{0, .07f, 0};
+            } else {
+                p3 = dst3; elfShiftX = .06f;
+                lHandW = dst1 + ry(byaw)({.06f, .10f, 0});
+                rHandW = dst3 + V{0, .10f, 0};
+            }
+        } else if (ct < 17.4f) {
+            // Stage 4: Pick up Golden Wheel Set -> carry over & fit onto locomotive axles!
+            p0 = dst0; p1 = dst1; p2 = dst2; p3 = dst3;
+            float u = (ct - 14.4f) / 3.0f;
+            if (u < .24f) {
+                float r = ease(u / .24f);
+                elfShiftX = mix(.06f, -.16f, r);
+                lHandW = dst1 + ry(byaw)({.08f, .12f, 0});
+                rHandW = mix(dst3 + V{0, .10f, 0}, tray4 + V{0, .06f, 0}, r);
+            } else if (u < .85f) {
+                float c = (u - .24f) / .61f;
+                p4 = partMotion(tray4, dst4, c, .22f);
+                elfShiftX = mix(-.16f, .04f, ease(c));
+                lHandW = dst1 + ry(byaw)({.06f, .12f, 0});
+                rHandW = p4 + V{0, .06f, 0};
+            } else {
+                p4 = dst4; elfShiftX = .04f;
+                lHandW = dst1 + ry(byaw)({.10f, .12f, 0});
+                rHandW = dst1 + ry(byaw)({-.10f, .12f, 0});
+            }
+        } else {
+            // Stage 5: Admire completed wooden steam train & slide proudly across bench!
+            float u = (ct - 17.4f) / 2.6f;
+            float lift = .06f * std::sin(pi * sat(u * 1.4f));
+            float slide = .26f * ease((u - .45f) / .55f);
+            V shift = ry(byaw)({slide, lift, 0.f});
+            p0 = dst0 + shift; p1 = dst1 + shift; p2 = dst2 + shift; p3 = dst3 + shift; p4 = dst4 + shift;
+            elfShiftX = .04f + slide * .5f;
+            admireAmt = 1.f;
+            lHandW = p1 + ry(byaw)({.14f, .14f, -.04f});
+            rHandW = p1 + ry(byaw)({-.14f, .14f, -.04f});
+        }
+
+        const V elfPos = bp + ry(byaw)({elfShiftX, 0.f, -0.62f});
+        const float elfYaw = byaw;
+        auto toLocal = [&](V w) { return ry(-elfYaw)((w - elfPos) * (1.f / sc)); };
+        V midFocus = (lHandW + rHandW) * .5f;
+        V focusL = toLocal(midFocus);
+        float lookYaw = std::clamp(std::atan2(focusL.x, std::max(.15f, focusL.z)), -.55f, .55f);
+        float stepAmt = sat(std::fabs(elfShiftX) * 2.2f) * (1.f - admireAmt);
+
+        V rHandOut{}, lHandOut{};
+        makeElf(0, elfPos, elfYaw, sc, .24f - .16f * admireAmt, lookYaw * .45f, lookYaw * .55f,
+                admireAmt > .5f ? -.04f : .26f, toLocal(lHandW), toLocal(rHandW), t * 4.5f, stepAmt * .35f, &rHandOut, &lHandOut);
+
+        // Emit all 5 discrete train parts at their live positions!
+        town::prop(out, 44, p0, 0.94f, byaw);
+        town::prop(out, 45, p1, 0.94f, byaw);
+        town::prop(out, 46, p2, 0.94f, byaw);
+        town::prop(out, 47, p3, 0.94f, byaw);
+        town::prop(out, 48, p4, 0.94f, byaw);
+        // Wooden mallet: either held in elf's hammering right hand or resting neatly on the bench!
+        if (holdMallet) {
+            auto& mal = town::prop(out, 42, rHandOut, 0.98f, elfYaw);
+            mal.pose.bones[0].r = rx(.60f - 1.15f * malletStrike);
+        } else {
+            auto& mal = town::prop(out, 42, malletRest, 0.96f, byaw + .85f);
+            mal.pose.bones[0].r = rx(pi * .5f);
+        }
+        (void)partRoll;
     }
-    // Elf 1 (Painter at right bench): delicately painting the wooden rocking horse & nutcracker!
+
+    // --- ELF 1 (Right Bench, bp={2.00,0,-6.10}, yaw=-0.18): Physically picks up parts, assembles & paints Rocking Horse! ---
     {
-        float stroke = std::sin(t * 3.8f);
-        float dip = std::pow(.5f + .5f * std::sin(t * .95f), 6.f);
-        V lHand{ .16f, .78f, .32f};
-        V rHand{-.10f + .08f * stroke, .88f + .09f * std::cos(t * 2.6f) - .10f * dip, .35f};
-        makeElf(1, {1.58f, 0, -6.78f}, .18f, 1.04f, .12f, .14f * std::sin(t * 1.1f), .18f, lHand, rHand, 0.f, 0.f);
+        const V bp{2.00f, 0.f, -6.10f};
+        const float byaw = -0.18f;
+        const float yTop = 0.795f;
+        const float sc = 1.02f;
+        auto bW = [&](float lx, float ly, float lz) -> V { return bp + ry(byaw)({lx, yTop + ly, lz}); };
+
+        const float period = 22.0f;
+        const float ct = std::fmod(t + 1.2f, period);
+        const V asmBase = bW(-0.08f, 0.f, -0.02f);
+        const float hYaw = byaw - .24f;
+        const float hSc = 0.80f;
+
+        const V tray0 = bW(0.38f, 0.f, -0.06f); // red rockers waiting on right bench side
+        const V tray1 = bW(0.46f, 0.f,  0.14f); // carved horse body & legs waiting
+        const V tray2 = bW(0.28f, 0.f, -0.22f); // carved neck & head waiting
+        const V tray3 = bW(0.26f, 0.f,  0.18f); // red saddle waiting
+        const V brushPot = bW(-0.56f, 0.08f, 0.22f);
+
+        const V dst0 = asmBase;
+        const V dst1 = asmBase + V{0.f, 0.052f * hSc, 0.f};
+        const V dst2 = asmBase + ry(hYaw)({0.145f * hSc, 0.395f * hSc, 0.f});
+        const V dst3 = asmBase + ry(hYaw)({0.00f, 0.415f * hSc, 0.f});
+
+        V p0 = tray0, p1 = tray1, p2 = tray2, p3 = tray3;
+        float elfShiftX = -0.04f;
+        V lHandW = bW(-0.18f, 0.22f, -0.06f), rHandW = bW(0.10f, 0.22f, -0.06f);
+        bool holdBrush = false;
+        float admireAmt = 0.f;
+
+        if (ct < 3.6f) {
+            // Stage 0: Pick up Red Curved Rockers from right tray -> place at center!
+            float u = ct / 3.6f;
+            if (u < .24f) {
+                float r = ease(u / .24f);
+                elfShiftX = mix(-.04f, .24f, r);
+                V g = mix(bW(.05f, .24f, -.10f), tray0 + V{0, .06f, 0}, r);
+                lHandW = g + ry(byaw)({.12f, 0, 0}); rHandW = g + ry(byaw)({-.12f, 0, 0});
+            } else if (u < .84f) {
+                float c = (u - .24f) / .60f;
+                p0 = partMotion(tray0, dst0, c, .24f);
+                elfShiftX = mix(.24f, -.06f, ease(c));
+                lHandW = p0 + ry(byaw)({.12f, .05f, 0}); rHandW = p0 + ry(byaw)({-.12f, .05f, 0});
+            } else {
+                p0 = dst0; elfShiftX = -.06f;
+                lHandW = dst0 + ry(byaw)({.12f, .10f, 0}); rHandW = dst0 + ry(byaw)({-.12f, .10f, 0});
+            }
+        } else if (ct < 7.8f) {
+            // Stage 1: Pick up Carved Horse Body & Legs -> lift high & seat onto rockers!
+            p0 = dst0;
+            float u = (ct - 3.6f) / 4.2f;
+            if (u < .22f) {
+                float r = ease(u / .22f);
+                elfShiftX = mix(-.06f, .28f, r);
+                V g = mix(dst0 + V{0, .18f, 0}, tray1 + V{0, .18f, 0}, r);
+                lHandW = g + ry(byaw)({.11f, 0, 0}); rHandW = g + ry(byaw)({-.11f, 0, 0});
+            } else if (u < .84f) {
+                float c = (u - .22f) / .62f;
+                p1 = partMotion(tray1, dst1, c, .28f);
+                elfShiftX = mix(.28f, -.06f, ease(c));
+                lHandW = p1 + ry(byaw)({.10f, .22f, 0}); rHandW = p1 + ry(byaw)({-.10f, .22f, 0});
+            } else {
+                p1 = dst1; elfShiftX = -.06f;
+                lHandW = dst1 + ry(byaw)({.10f, .26f, 0}); rHandW = dst1 + ry(byaw)({-.10f, .26f, 0});
+            }
+        } else if (ct < 11.8f) {
+            // Stage 2: Pick up Carved Neck & Head -> lift & join onto horse torso!
+            p0 = dst0; p1 = dst1;
+            float u = (ct - 7.8f) / 4.0f;
+            if (u < .24f) {
+                float r = ease(u / .24f);
+                elfShiftX = mix(-.06f, .18f, r);
+                lHandW = dst1 + ry(byaw)({.06f, .24f, 0});
+                rHandW = mix(dst1 + V{0, .24f, 0}, tray2 + V{0, .10f, 0}, r);
+            } else if (u < .84f) {
+                float c = (u - .24f) / .60f;
+                p2 = partMotion(tray2, dst2, c, .24f);
+                elfShiftX = mix(.18f, -.06f, ease(c));
+                lHandW = dst1 + ry(byaw)({-.04f, .24f, 0});
+                rHandW = p2 + V{0, .09f, 0};
+            } else {
+                p2 = dst2; elfShiftX = -.06f;
+                lHandW = dst2 + V{0, .08f, 0}; rHandW = dst1 + ry(byaw)({-.06f, .24f, 0});
+            }
+        } else if (ct < 15.2f) {
+            // Stage 3: Pick up Painted Red Saddle -> place squarely on horse's back!
+            p0 = dst0; p1 = dst1; p2 = dst2;
+            float u = (ct - 11.8f) / 3.4f;
+            if (u < .24f) {
+                float r = ease(u / .24f);
+                elfShiftX = mix(-.06f, .16f, r);
+                lHandW = dst2 + V{0, .08f, 0};
+                rHandW = mix(dst1 + V{0, .26f, 0}, tray3 + V{0, .04f, 0}, r);
+            } else if (u < .84f) {
+                float c = (u - .24f) / .60f;
+                p3 = partMotion(tray3, dst3, c, .26f);
+                elfShiftX = mix(.16f, -.06f, ease(c));
+                lHandW = dst2 + V{0, .06f, 0};
+                rHandW = p3 + V{0, .05f, 0};
+            } else {
+                p3 = dst3; elfShiftX = -.06f;
+                lHandW = dst2 + V{0, .08f, 0}; rHandW = dst3 + V{0, .07f, 0};
+            }
+        } else if (ct < 20.0f) {
+            // Stage 4: Dip paintbrush into paint pot & paint lively finishing strokes along the assembled horse!
+            p0 = dst0; p1 = dst1; p2 = dst2; p3 = dst3;
+            elfShiftX = -.12f; holdBrush = true;
+            float pu = (ct - 15.2f) / 4.8f;
+            float dip = (pu < .22f) ? ease(pu / .22f) * (1.f - ease((pu - .14f) / .08f)) : 0.f;
+            V strokeP = dst1 + ry(hYaw)({.06f * std::sin(t * 4.2f), .24f + .06f * std::cos(t * 3.1f), -.08f});
+            rHandW = mix(strokeP, brushPot + V{0, .14f, 0}, dip);
+            lHandW = dst2 + V{0, .06f, 0};
+        } else {
+            // Stage 5: Admire completed rocking horse!
+            p0 = dst0; p1 = dst1; p2 = dst2; p3 = dst3;
+            elfShiftX = -.06f; admireAmt = 1.f;
+            lHandW = dst2 + V{.08f, .10f, 0}; rHandW = dst3 + V{-.08f, .12f, 0};
+        }
+
+        const V elfPos = bp + ry(byaw)({elfShiftX, 0.f, -0.62f});
+        const float elfYaw = byaw;
+        auto toLocal = [&](V w) { return ry(-elfYaw)((w - elfPos) * (1.f / sc)); };
+        V midFocus = (lHandW + rHandW) * .5f;
+        V focusL = toLocal(midFocus);
+        float lookYaw = std::clamp(std::atan2(focusL.x, std::max(.15f, focusL.z)), -.55f, .55f);
+
+        V rHandOut{};
+        makeElf(1, elfPos, elfYaw, sc, .22f - .14f * admireAmt, lookYaw * .45f, lookYaw * .55f,
+                admireAmt > .5f ? -.04f : .22f, toLocal(lHandW), toLocal(rHandW), t * 4.2f, sat(std::fabs(elfShiftX) * 1.8f) * .3f, &rHandOut);
+
+        town::prop(out, 49, p0, hSc, hYaw);
+        town::prop(out, 50, p1, hSc, hYaw);
+        town::prop(out, 51, p2, hSc, hYaw);
+        town::prop(out, 52, p3, hSc, hYaw);
+        if (holdBrush) {
+            auto& br = town::prop(out, 53, rHandOut, 1.0f, elfYaw);
+            br.pose.bones[0].r = rx(.95f + .25f * std::sin(t * 4.2f));
+        } else {
+            auto& br = town::prop(out, 53, brushPot, 0.95f, byaw);
+            br.pose.bones[0].r = rz(.14f);
+        }
     }
+
     // Elf 2 (Wrapper & Gift Runner, navy/apron Workshop model 3): carries wrapped presents from back bench to Santa's sack!
     {
         const float period = 14.f;
@@ -825,7 +1322,7 @@ void performWorkshop(const Scene& s, std::vector<Draw>& out) {
         bool carrying = (ct >= 1.4f && ct <= 7.6f);
         V lH = carrying ? V{ .13f, .68f, .24f} : V{ .18f, .52f, .12f * std::sin(t * 7.f)};
         V rH = carrying ? V{-.13f, .68f, .24f} : V{-.18f, .52f, -.12f * std::sin(t * 7.f)};
-        makeElf(3, pos, yaw, 1.00f, .06f, .10f * std::sin(t * 1.5f), .04f, lH, rH, t * 7.8f, moving ? 1.f : 0.f);
+        makeElf(3, pos, yaw, 1.00f, .06f, 0.f, .10f * std::sin(t * 1.5f), .04f, lH, rH, t * 7.8f, moving ? 1.f : 0.f);
         if (carrying) {
             V boxW = pos + ry(yaw)({0, .62f, .26f});
             town::prop(out, 16, boxW, 0.92f, yaw);
@@ -1015,6 +1512,9 @@ void choreograph(const ChoreoIn& in, ChoreoOut& o) {
     o.lens = upstreamLens(in.story, in.plate);
     auto v = (in.backgroundLife && in.plate != 32 && in.plate != 33) ? visits(s) : Visits{};
     o.fire = {v.fire.x, v.fire.y, v.fire.z}; o.owl = v.owl; o.guest = int(v.cast);
+    // Winter Postcards 2 (3D): move Plate 4 Snowman campfire out from under foreground photoTree(518, 545)
+    // further into the open snowy background clearing!
+    if (s.plate == 4 && s.story == Story::Snowman && v.fire.z > 0.f) o.fire = {578.f, 482.f, .28f};
     double start = arrivalStart(s.seed);
     double bear = in.bearStart, yeti = in.yetiStart;
     if (yeti < 0 && v.cast == Guest::Yeti) yeti = start;
