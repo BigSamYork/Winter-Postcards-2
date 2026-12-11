@@ -1,6 +1,6 @@
 #pragma once
-// Thin Direct3D 11 wrapper: device (hardware, WARP fallback), shader compile,
-// buffers and render targets. Everything above this layer is API-agnostic.
+// Thin GPU wrapper: Direct3D 11 on Windows, Metal on macOS. Everything above this layer is API-agnostic.
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -47,3 +47,35 @@ struct Gpu {
 std::string shaderSource(const char* fileName, int resourceId);
 
 } // namespace wp
+#else
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <stdexcept>
+
+namespace wp {
+
+// Opaque retained Metal object handles (bridged in src/macos/*.mm).
+using GpuTextureHandle = void*;
+using GpuBufferHandle = void*;
+
+struct Target {
+    GpuTextureHandle tex = nullptr;
+    int w = 0, h = 0, samples = 1;
+    unsigned fmt = 0;
+};
+
+struct Gpu {
+    void* device = nullptr;  // id<MTLDevice>
+    void* queue = nullptr;   // id<MTLCommandQueue>
+    void* library = nullptr; // id<MTLLibrary>
+    bool warp = false;
+    void create(bool forceWarp = false);
+    void destroy();
+};
+
+// Resolves a resource path inside the macOS .app bundle Resources directory (or WP_TEXTURE_DIR / local fallback).
+std::string macResourcePath(const std::string& relPath);
+
+} // namespace wp
+#endif

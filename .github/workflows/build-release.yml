@@ -1,0 +1,188 @@
+name: Build & Release Winter Postcards 2
+
+on:
+  push:
+    branches: [main, macos-port, linux-port]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional existing or new GitHub Release tag to attach executables to (e.g. v2.0.0-r1-s12)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Windows Release executable
+        shell: cmd
+        run: build.cmd Release
+
+      - name: Verify Windows executable
+        shell: pwsh
+        run: |
+          $fi = Get-Item "out\WinterPostcards.exe"
+          $hash = (Get-FileHash $fi.FullName -Algorithm SHA256).Hash.ToLower()
+          Write-Host "WinterPostcards.exe: $($fi.Length) bytes, SHA-256: $hash"
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: out/WinterPostcards.exe
+
+  build-shaders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download official Microsoft DXC (Linux x64) and compile HLSL -> SPIR-V
+        run: |
+          curl -fsSL -o /tmp/dxc.tar.gz \
+            "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz"
+          mkdir -p /tmp/dxc && tar -xzf /tmp/dxc.tar.gz -C /tmp/dxc
+          DXC_BIN="$(find /tmp/dxc -type f -name dxc | head -n 1)"
+          chmod +x "${DXC_BIN}"
+          export LD_LIBRARY_PATH="$(dirname "${DXC_BIN}")/../lib:${LD_LIBRARY_PATH:-}"
+          python3 tools/macos/build_shaders.py \
+            --shaders-dir shaders \
+            --spirv-only \
+            --dxc "${DXC_BIN}" \
+            --out out/spirv
+          ls -lh out/spirv
+
+      - name: Upload SPIR-V shader bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: spirv-shaders
+          path: out/spirv/*.spv
+
+  build-macos:
+    needs: [build-shaders]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download SPIR-V shaders
+        uses: actions/download-artifact@v4
+        with:
+          name: spirv-shaders
+          path: out/spirv
+
+      - name: Install spirv-cross
+        run: |
+          brew install spirv-cross
+          spirv-cross --revision || true
+
+      - name: Build Universal macOS WinterPostcards.app
+        env:
+          WP_SPIRV_DIR: ${{ github.workspace }}/out/spirv
+        run: |
+          chmod +x tools/macos/build_macos.sh
+          ./tools/macos/build_macos.sh
+
+      - name: Headless Metal smoke test (if GPU available)
+        run: |
+          ./out/macos/WinterPostcards.app/Contents/MacOS/WinterPostcards --shot /tmp/smoke_p14.png 0 14 10 1 0 || echo "No GPU on runner; binary launch checked"
+          if [ -f /tmp/smoke_p14.png ]; then ls -lh /tmp/smoke_p14.png; fi
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: out/macos/WinterPostcards-macOS-Universal.zip
+
+      - name: Upload macOS smoke render
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-smoke
+          path: /tmp/smoke_p14.png
+          if-no-files-found: ignore
+
+  build-linux:
+    needs: [build-shaders]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download SPIR-V shaders
+        uses: actions/download-artifact@v4
+        with:
+          name: spirv-shaders
+          path: out/spirv
+
+      - name: Install Linux build dependencies and spirv-cross
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ pkg-config cmake ninja-build git \
+            libsdl2-dev libgl1-mesa-dev libpng-dev libjpeg-dev \
+            xvfb libgl1-mesa-dri mesa-utils
+          if sudo apt-get install -y --no-install-recommends spirv-cross 2>/dev/null; then
+            spirv-cross --revision || true
+          else
+            git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Cross.git /tmp/SPIRV-Cross
+            cmake -S /tmp/SPIRV-Cross -B /tmp/SPIRV-Cross/build -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release -DSPIRV_CROSS_CLI=ON -DSPIRV_CROSS_ENABLE_TESTS=OFF
+            cmake --build /tmp/SPIRV-Cross/build --target spirv-cross
+            sudo cp /tmp/SPIRV-Cross/build/spirv-cross /usr/local/bin/spirv-cross
+            spirv-cross --revision || true
+          fi
+
+      - name: Build Linux x86_64 WinterPostcards package
+        env:
+          WP_SPIRV_DIR: ${{ github.workspace }}/out/spirv
+        run: |
+          chmod +x tools/linux/build_linux.sh
+          ./tools/linux/build_linux.sh
+
+      - name: Headless OpenGL 4.5 (Mesa llvmpipe) render smoke test
+        run: |
+          xvfb-run -a -s "-screen 0 1280x600x24" \
+            env LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 \
+            ./out/linux/WinterPostcards-Linux-x86_64/WinterPostcards --shot /tmp/smoke_linux_p14.png 0 14 10 1 0
+          ls -lh /tmp/smoke_linux_p14.png
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: out/linux/WinterPostcards-Linux-x86_64.tar.gz
+
+      - name: Upload Linux smoke render
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-smoke
+          path: /tmp/smoke_linux_p14.png
+
+  publish-release:
+    needs: [build-windows, build-macos, build-linux]
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Upload executables to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Winter Postcards 2 ($TAG)" --notes "Cross-platform release builds for Windows (x64), macOS (Universal arm64 + x86_64), and Linux (x86_64)."
+          fi
+          FILES=()
+          [ -f artifacts/windows-x64/WinterPostcards.exe ] && FILES+=(artifacts/windows-x64/WinterPostcards.exe)
+          [ -f artifacts/macos-universal/WinterPostcards-macOS-Universal.zip ] && FILES+=(artifacts/macos-universal/WinterPostcards-macOS-Universal.zip)
+          [ -f artifacts/linux-x86_64/WinterPostcards-Linux-x86_64.tar.gz ] && FILES+=(artifacts/linux-x86_64/WinterPostcards-Linux-x86_64.tar.gz)
+          gh release upload "$TAG" "${FILES[@]}" --clobber

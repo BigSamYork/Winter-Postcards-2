@@ -11,7 +11,11 @@
 namespace wp {
 
 struct MaterialTextures {
+#ifdef _WIN32
     ComPtr<ID3D11ShaderResourceView> albedo, surface;
+#else
+    GpuTextureHandle albedo = nullptr, surface = nullptr;
+#endif
     int layers = 0, size = 0, loaded = 0;
     // Loads every layer from the WP_TEXTURE_DIR folder if set (development), else from the executable's
     // resources. A missing layer is filled with a neutral grey, flat texture.

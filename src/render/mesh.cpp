@@ -222,6 +222,7 @@ void MeshData::computeBounds() {
     }
 }
 
+#ifdef _WIN32
 void GpuMesh::upload(Gpu& gpu, const MeshData& d) {
     release();
     if (d.v.empty() || d.i.empty()) return;
@@ -235,5 +236,6 @@ void GpuMesh::upload(Gpu& gpu, const MeshData& d) {
 void GpuMesh::release() {
     if (vb) vb->Release(); if (ib) ib->Release(); vb = ib = nullptr; count = 0;
 }
+#endif
 
 } // namespace wp
