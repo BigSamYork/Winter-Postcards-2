@@ -45,6 +45,8 @@ const char* const kTextureLayers[] = {
     "bench_wood",    // 31 seasoned oak carpenter workbench & wainscot planks (Planks023A)
     "limestone_ashlar", // 32 dressed 19th-century cut-limestone ashlar masonry (Trempealeau / heritage)
     "rundle_stone",  // 33 coursed alpine Rundle quarry stone masonry (downtown Banff)
+    "sleigh_lacquer",// 34 Victorian lacquered wood & gold-leaf filigree sleigh panels (Santa's Sleigh)
+    "gift_wrap",     // 35 festive woven holiday wrapping paper with metallic gold foil snowflakes & tartan
 };
 constexpr int kLayers = int(std::size(kTextureLayers));
 constexpr int kSize = 512;

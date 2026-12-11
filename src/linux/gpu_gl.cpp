@@ -195,7 +195,7 @@ const char* const kTextureLayers[] = {
     "snow_fine", "snow_drift", "ice_natural", "ice_rink", "cloth", "felt", "knit", "leather", "brick",
     "roof", "plaster", "asphalt", "sand", "dune", "needles", "clay", "cotton", "water", "falls",
     "horse_coat", "reindeer_fur", "sheep_wool", "workshop_floor", "workshop_wall", "bench_wood",
-    "limestone_ashlar", "rundle_stone",
+    "limestone_ashlar", "rundle_stone", "sleigh_lacquer", "gift_wrap",
 };
 constexpr int kMatLayers = int(std::size(kTextureLayers));
 constexpr int kMatSize = 512;
@@ -256,6 +256,8 @@ GpuTextureHandle buildTrees() {
         if (!decodeImageFile(macResourcePath(base + "_c.jpg"), col.w, col.h, col.rgba)) return nullptr;
         if (decodeImageFile(macResourcePath(base + "_m.jpg"), msk.w, msk.h, msk.rgba) && msk.w == col.w && msk.h == col.h)
             for (size_t p = 0; p < size_t(col.w) * size_t(col.h); p++) col.rgba[p * 4 + 3] = msk.rgba[p * 4 + 1];
+        for (int y = 0; y < 4 && y < col.h; y++)
+            for (int x = 0; x < col.w; x++) col.rgba[(size_t(y) * col.w + x) * 4 + 3] = 0;
         std::vector<ImgData> chain{std::move(col)};
         while (chain.back().w > 1 || chain.back().h > 1) {
             const ImgData& a = chain.back();
@@ -272,7 +274,7 @@ GpuTextureHandle buildTrees() {
                 float wsum = 0, al = 0, c3[3] = {};
                 for (auto* p : q) { float w = p[3] / 255.f + .002f; wsum += w; al += p[3] / 255.f; for (int ch = 0; ch < 3; ch++) c3[ch] += toLin(p[ch]) * w; }
                 for (int ch = 0; ch < 3; ch++) o[ch] = fromLin(c3[ch] / wsum);
-                o[3] = uint8_t(std::lround(std::fmin(1.f, al * .25f * 1.12f) * 255));
+                o[3] = (y == 0 && b.h > 4) ? 0 : uint8_t(std::lround(std::fmin(1.f, al * .25f * 1.12f) * 255));
             }
             chain.push_back(std::move(b));
         }

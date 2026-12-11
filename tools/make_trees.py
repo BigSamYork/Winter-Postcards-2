@@ -170,6 +170,10 @@ def pad(fg, alpha):
         filled = np.where(hole, fill * np.minimum(den[..., None] * 4, 1), filled)
         wsum = np.maximum(wsum, np.minimum(den * 4, 1))
     c = np.where(m[..., None] > .5, c, filled)
+    # Guarantee a clean transparent top margin so mipmaps never produce horizontal lines above treetops.
+    m[:4, :] = 0
+    for row in range(4, 14):
+        m[row, :] *= (row - 3) / 11.0
     top = 1 - (np.argmax(m.max(axis=1) > .5) / H)    # how far up the card the tree's tip reaches
     return c, m, top
 

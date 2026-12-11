@@ -32,11 +32,12 @@ BACKDROPS = {
     # The Lower Falls from Lookout Point in winter: the whole card but the spur in front (photo-first, like the
     # original's plates). The falls and the river are animated by the sky shader.
     'yellowstone': dict(src='yellowstone_lookout.jpg', crop=(0, 0, 3840, 1800), width=2560, sky=False,
-                        falls=[[(1838, 902), (2078, 898), (2072, 1100), (2066, 1330), (2105, 1420), (1840, 1425), (1826, 1100)],
-                               [(1960, 862), (2140, 858), (2140, 902), (1960, 906)]],
-                        river=[[(1880, 1420), (1965, 1428), (1905, 1480), (1892, 1545), (1852, 1632), (1822, 1722), (1762, 1822),
-                                (1702, 1932), (1582, 1965), (1518, 1902), (1578, 1802), (1618, 1702), (1638, 1602),
-                                (1628, 1522), (1718, 1482), (1828, 1442)]]),
+                        falls=[[(1930, 896), (2068, 892), (2062, 1080), (2054, 1300), (2040, 1410),
+                                (1862, 1410), (1868, 1240), (1884, 1060), (1910, 945)],
+                               [(1965, 864), (2125, 858), (2118, 896), (1945, 902)]],
+                        river=[[(1885, 1412), (1955, 1425), (1905, 1478), (1880, 1545), (1842, 1630),
+                                (1802, 1715), (1742, 1795), (1580, 1798), (1618, 1705), (1638, 1605),
+                                (1655, 1525), (1745, 1482), (1830, 1440)]]),
     # Session 10 backdrops (public domain / CC0):
     # 6  plate 5 (canyon overlook at night): Zion canyon walls in snow, moonlit against pure black night sky
     'zion_overlook': dict(src='zion_towers.jpg', crop=(0, 120, 3688, 1340), width=2048,
@@ -215,7 +216,26 @@ def make(name, cfg):
     print(f'{name}: {w}x{h}')
 
 
+def repair_lighthouse_mask():
+    """Restore solid alpha coverage over Split Rock Lighthouse's lantern parapet and finial stem (Item 2.2)."""
+    from PIL import ImageDraw
+    p = os.path.join(OUT, 'lighthouse_wp1_m.jpg')
+    arr = np.asarray(Image.open(p).convert('RGB')).copy()
+    r = arr[..., 0]
+    patch = Image.new('L', (r.shape[1], r.shape[0]), 0)
+    d = ImageDraw.Draw(patch)
+    d.polygon([(301, 74), (309, 74), (313, 89), (296, 89)], fill=255)
+    d.polygon([(280, 120), (334, 120), (341, 134), (344, 148), (266, 148), (273, 134)], fill=255)
+    arr[..., 0] = np.maximum(r, np.asarray(patch.filter(ImageFilter.GaussianBlur(1.0))))
+    arr[..., 1] = 0; arr[..., 2] = 0
+    Image.fromarray(arr, 'RGB').save(p, quality=92, subsampling=0)
+    print('lighthouse_wp1: repaired lantern parapet & finial mask')
+
+
 if __name__ == '__main__':
     names = sys.argv[1:] or list(BACKDROPS)
     for n in names:
-        make(n, BACKDROPS[n])
+        if n == 'repair_lighthouse':
+            repair_lighthouse_mask()
+        else:
+            make(n, BACKDROPS[n])

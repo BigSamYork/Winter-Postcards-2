@@ -4,6 +4,7 @@
 #include "world.hpp"
 #include "banff_layout.hpp"
 #include "../motion/ski_hill.hpp"
+#include "../motion/sled_hill.hpp"
 #include "../art/actors.hpp"
 #include "../core/random.hpp"
 #include "../render/backdrop.hpp"
@@ -1261,10 +1262,17 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             float d = -z, ds = shore(x, d), drift = .07f * fbm2(x * .25f, z * .6f, 3, 22) * smoothstep(ds - 3, ds - .5f, d);
             return .05f * fbm2(x * .2f, z * .2f, 3, 22) + drift - .45f * smoothstep(ds - .3f, ds + 1.2f, d);
         }, [](float, float, float, V3) { return Paint{SNOW, M_SNOW}; });
-        // Open water to the far shore (row ~318, 18.8 m), lighter toward the far side, then a hidden drop. It is
-        // shaded as glossy ice: the drop hides the range from the mirror, so a true water mirror would go black.
-        water.grid(-60, -18.8f, 60, -7, 60, 36, [](float, float) { return -.4f; }, [](float x, float, float z, V3) {
-            return Paint{mix(rgb(0x3c4658), rgb(0x5a6678), smoothstep(10, 18.8f, -z) * (.8f + .2f * noise2(x * .4f, z * 1.5f, 228))), M_ICE}; });
+        // Open alpine lake water to the far shore (row ~318, 18.8 m) reusing the Polar Bear ocean-wave Gerstner
+        // system (wkind == 3, setOceanWave) with calibrated diagonal shore-lap foam and lively aurora/peak reflections.
+        water.grid(-60, -18.8f, 60, -7, 220, 84, [](float, float) { return -.4f; }, [](float x, float, float z, V3) {
+            return Paint{mix(rgb(0x14263a), rgb(0x28405a), smoothstep(8.5f, 18.8f, -z) * (.85f + .15f * noise2(x * .4f, z * 1.2f, 228))), M_WATER}; });
+        for (auto& v : water.v) {
+            if (v.c[3] != M_WATER) continue;
+            float d = -v.p[2], ds = shore(v.p[0], d);
+            float shoreD = std::max(0.f, d - ds);
+            setOceanWave(v, shoreD, 0.f);
+            v.w[2] = uint8_t(std::lround(0.44f * 255.f));  // alpine lake swell scale (keeps shoreline organic & wave crests crisp)
+        }
         e.reflections = true; e.waterLevel = -.4f;
         k.stat.grid(-60, -40, 60, -6, 60, 34, [](float, float z) { float d = -z; return -.6f - std::max(0.f, d - 18.9f) * 15; },
                     [](float, float, float, V3) { return Paint{rgb(0x2a3040), M_ROCK}; });
@@ -1305,27 +1313,47 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         envWarmNight(e);  // dusk: a little more sky light than full night
         e.sky.zenith = {.012f, .022f, .06f}; e.sky.horizon = {.09f, .1f, .18f}; e.sky.groundHaze = {.08f, .09f, .15f};
         e.skyAmb = {.12f, .14f, .25f}; e.groundAmb = {.12f, .12f, .16f}; e.sunColor = V3{.6f, .68f, .95f} * .6f; e.exposure = 1.4f;
-        // The sled lanes and the cutter run on flat snow; the dark forest rises behind the lit trees.
-        auto H26 = k.flat([](float x, float z) {
-            float d = -z;
-            return rolling(x, z, 26, .12f) + std::max(0.f, d - 30) * .5f * (.85f + .15f * noise2(x * .04f, 2, 26));
-        });
+        const bool sledHill = (story == int(Story::Sled));
+        // For Story::Sled (Item 7.4), build a real downhill sledding slope (sledSlopeY) matching the Skiing Hill!
+        // For Story::Cutter, preserve the level snowy carriage road.
+        std::function<float(float, float)> H26;
+        if (sledHill) {
+            H26 = [](float x, float z) {
+                float d = -z;
+                float hill = sledSlopeY(x, z);
+                float back = std::max(0.f, d - 28.f) * .48f * (.85f + .15f * noise2(x * .04f, 2, 26));
+                return hill + back;
+            };
+        } else {
+            H26 = k.flat([](float x, float z) {
+                float d = -z;
+                return rolling(x, z, 26, .12f) + std::max(0.f, d - 30) * .5f * (.85f + .15f * noise2(x * .04f, 2, 26));
+            });
+        }
         k.terrain(H26, [](float x, float y, float z, V3 n) {
             if (-z > 32) return Paint{SNOW * .7f, M_SNOWSCRUB};
             return snowPaint(x, y, z, n);
         });
-        k.litSpruce(100, 330, 120, 261, 1.6f);
-        k.litSpruce(295, 330, 140, 262, 1.6f);
-        k.litSpruce(520, 320, 160, 263, 1.5f);
-        k.litSpruce(640, 322, 220, 264, 1.4f);
-        k.litSpruce(770, 312, 180, 265, 1.5f);
-        k.litSpruce(1145, 365, -10, 266, 1.15f);   // shifted slightly right of CutterSign (1002, 455) so its lettering is unobstructed
+        auto litSpruce26 = [&](float px, float py, float topPy, uint32_t seed, float wide) {
+            if (!sledHill) { k.litSpruce(px, py, topPy, seed, wide); return; }
+            V3 base = k.G(px, py);
+            float h = std::max(4.f, (py - topPy) * (-base.z) / lens.focal / spruceTop(s));
+            base.y = H26(base.x, base.z) - .15f;
+            k.tree(base, h, seed, .3f, 1, {1, 1, 1}, wide);
+        };
+        litSpruce26(100, 330, 120, 261, 1.6f);
+        litSpruce26(295, 330, 140, 262, 1.6f);
+        litSpruce26(520, 320, 160, 263, 1.5f);
+        litSpruce26(640, 322, 220, 264, 1.4f);
+        litSpruce26(770, 312, 180, 265, 1.5f);
+        litSpruce26(1145, 365, -10, 266, 1.15f);   // shifted slightly right of CutterSign (1002, 455) so its lettering is unobstructed
         k.forestSnow = .4f; k.forestTint = {.55f, .6f, .55f};
         k.forest(-90, 90, -110, -31, 480, 9, 17, 267, nullptr, H26);
         k.forest(-70, -20, -31, -14, 16, 7, 12, 268, nullptr, H26);
         e.backdrop = {13, 0, -145, .625f, .32f, {.60f, .68f, .96f}, 0, .52f};
         for (auto& l : k.lights) l.color = l.color * 2.4f;
-        out->actionCenter = k.G(640, 494);
+        V3 ac = k.G(640, 494); if (sledHill) ac.y = sledSlopeY(ac.x, ac.z);
+        out->actionCenter = ac;
         break;
     }
     // ------------------------------------------------------------------ 28 Wreath Door / 10 Wreath Cabin
@@ -2080,9 +2108,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 }
             }
         }
-        // The decorated tree at the left edge of the picture, rooted on the spur by the snow edge (5-9 m out);
-        // only its right-hand boughs reach into the frame.
-        { M4 t = M4::trs({-5.2f, 0, -7}, Q{}, {.7f, 1, .7f}); k.add(grandTree(s, 101, 6.5f, &k.lights, &t), t); }
+        // Lower Falls from Lookout Point (clean natural winter photograph — no artificial foreground tree).
         out->actionCenter = {-20, -70, -330};
         out->quietShadowRadius = 260; out->shadowFarFocus = {-20, -40, -900}; out->shadowFarRadius = 650;
         break;
@@ -2170,9 +2196,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             e.sunDir = normalize({.35f, .6f, .72f});
         }
         if (!overlook) {
-            water.grid(-46, -72, 46, 4, 92, 76, [](float, float) { return -.32f; }, [](float, float, float, V3) {
-                return Paint{rgb(0x6a8a92), M_WATER}; });   // the sloping banks cut the shoreline
-            e.reflections = true; e.waterLevel = -.32f; e.waterGlow = .25f;
+            water.grid(-46, -72, 46, 4, 184, 152, [](float, float) { return -.32f; }, [](float, float, float, V3) {
+                return Paint{rgb(0x2a5458), M_WATER}; });   // finely subdivided flowing river sheet
+            e.reflections = true; e.waterLevel = -.32f; e.waterGlow = .22f;
         }
         // The grand tree (and presents) on the sand.
         V3 tb = k.G(c.tx, c.ty); if (overlook) tb.y = -.6f;
@@ -2506,12 +2532,16 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         auto H = [](float x, float z) {
             float d = -z;
             float edge = 11.5f + 1.5f * std::sin(x * .09f) + noise1(x * .2f, 161);
-            if (d < edge) return .08f * fbm2(x * .3f, z * .3f, 3, 162);
+            // Wind-carved winter rim snow drifts & sastrugi micro-relief (Item 7.1)
+            float drifts = .13f * fbm2(x * .22f, z * .28f, 4, 162)
+                         + .06f * std::sin(x * .45f + z * .35f) * smoothstep(2.f, 11.f, d)
+                         + .09f * smoothstep(7.5f, 11.2f, d) * (.5f + .5f * noise2(x * .5f, z * .5f, 167));
+            if (d < edge) return drifts;
             float m = smoothstep(.0f, .45f, fbm2(x * .0016f, z * .0016f, 4, 163));
             float h = -terrace(d * mix(.3f, .02f, m), 18 + d * .025f);
             
             h = mix(h, 20.f + 30 * fbm2(x * .002f, 9, 3, 164), smoothstep(3300, 3700, d));   // far rim
-            return mix(.08f * fbm2(x * .3f, z * .3f, 3, 162), h, smoothstep(edge, edge + 6, d));
+            return mix(drifts, h, smoothstep(edge, edge + 6, d));
         };
         auto paint = [](float x, float y, float z, V3 n) {
             if (-z < 40 && y > -2) return Paint{SNOW, M_SNOW};
@@ -2519,19 +2549,27 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             if (y > -1) return Paint{SNOW, M_SNOW};
             return Paint{mix(rgb(0xa86a50), rgb(0xd8b8a8), .5f + .5f * noise2(x * .01f, z * .01f, 166)), M_CLIFF};
         };
-        // Foreground snowy rim only; beyond the rim edge the Grand Canyon NPS winter-solstice sunset photograph
-        // supplies the glowing clouds and sunlit layered canyon walls.
-        k.stat.grid(-42, -22, 42, 4, 120, 48, H, paint);
+        // High-detail foreground snowy rim with wind-carved drifts & sandstone rim rocks peeking out along the cliff lip.
+        k.stat.grid(-42, -22, 42, 4, 180, 72, H, paint);
         e.backdrop = {7, 0, -25, .625f, .96f, {1.05f, .98f, .95f}, 0, 1.0f};
-        // Rail fence along the rim, tree with presents.
+        // Rustic weathered NPS split-rail cedar rim fence & snow-dusted red-sandstone rim boulders.
         const V2 fl[] = {{100, 600}, {400, 515}, {760, 470}, {1280, 440}};
         for (int n = 0; n < 3; n++) {
-            V3 a = k.G(fl[n].x, fl[n].y), b = k.G(fl[n + 1].x, fl[n + 1].y); V3 m = (a + b) * .5f; float L = length(b - a);
-            k.add(fence(s, L, .95f, 1610u + uint32_t(n), rgb(0x6a5038)), M4::trs(m, Q::ry(std::atan2(-(b.z - a.z), b.x - a.x))));
+            V3 a = k.G(fl[n].x, fl[n].y), b = k.G(fl[n + 1].x, fl[n + 1].y);
+            a.y = H(a.x, a.z); b.y = H(b.x, b.z);
+            V3 m = (a + b) * .5f; float L = length(b - a);
+            k.add(fence(s, L, .96f, 1610u + uint32_t(n), rgb(0x6c523c)), M4::trs(m, Q::ry(std::atan2(-(b.z - a.z), b.x - a.x))));
         }
-        V3 tb = k.G(820, 560); M4 t = M4::translate(tb);
-        k.add(grandTree(s, 1620, 2.85f, &k.lights, &t), t);
-        k.add(presentPile(s, 1621, 2.85f * .33f, 12), t);
+        // Weathered red-sandstone rim outcrops peeking through the rim snowdrifts.
+        const V2 rimRocks[] = {{260, 565}, {560, 505}, {1010, 488}, {1180, 462}};
+        for (int n = 0; n < 4; n++) {
+            V3 rp = k.G(rimRocks[n].x, rimRocks[n].y); rp.y = H(rp.x, rp.z) - .05f;
+            k.add(rock(s, 1640u + uint32_t(n), {.42f + .12f * (n & 1), .22f, .34f}, .65f, M_SANDSTONE, rgb(0xa85840)), M4::trs(rp, Q::ry(n * 1.3f)));
+        }
+        // Photorealistic Grand Canyon Christmas tree with sparkling & blinking lights (M_BLINKLAMP), snow-dusted needles & luxury wrapped presents (Item 7.1)!
+        V3 tb = k.G(820, 560); tb.y = H(tb.x, tb.z); M4 t = M4::translate(tb);
+        k.add(heroChristmasTree(s, 1620u, 2.95f, &k.lights, &t, .22f), t);
+        k.add(presentPile(s, 1621u, 2.95f * .35f, 15), t);
         out->actionCenter = tb;
         break;
     }
@@ -2602,7 +2640,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             }
             return snowPaint(x, y, z, n);
         });
-        // Festive alpine slalom gate poles & flags lining the upper and lower borders of the ski run.
+        // Festive alpine slalom gate poles lining the upper and lower borders of the ski run.
+        // The cloth flags themselves are animated dynamically in performSkiHill() (Cast 59/60) so they flap in the wind (Item 7.3)!
         for (int g = 0; g < 7; g++) {
             float gx = -15.f + g * 5.0f;
             for (int side = 0; side < 2; side++) {
@@ -2611,7 +2650,6 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 V3 flagCol = ((g + side) & 1) ? rgb(0xc81e24) : rgb(0x1e56a8);
                 MeshData pole;
                 pole.cylinder(M4::translate({0, 0, 0}), .024f, .022f, 1.85f, P(flagCol, M_PAINT), 8);
-                pole.box(M4::translate({.20f, 1.56f, 0}), {.20f, .16f, .012f}, P(flagCol, M_CLOTH));
                 k.add(pole, M4::translate({gx, gy, gz}));
             }
         }

@@ -61,6 +61,8 @@ a material's detail and local colour shifts. The set keeps its overall colour.
 | 31 | `bench_wood` | ambientCG Planks023A | Santa's Workshop oak benches & wainscot (`M_BENCHWOOD`) | Seamless LoHalo resample, rich dark oak plank seams & grain, height-derived normals, hand-rubbed linseed-oil sheen |
 | 32 | `limestone_ashlar` | Hand-made (GIMP 3) | Dressed cut-limestone ashlar masonry (`M_LIMESTONE`) | 8 staggered running-bond courses, correlated warm-buff block variation, recessed lime-mortar joints, sedimentary bedding grain & chisel normals |
 | 33 | `rundle_stone` | Hand-made (GIMP 3) | Coursed alpine Rundle stone masonry (`M_RUNDLESTONE`) | 12 irregular charcoal-slate/pewter ledger courses, split-face fracture relief normals, recessed mortar cavity AO |
+| 34 | `sleigh_lacquer` | Hand-made (Python/PIL procedural) | Victorian Santa's Sleigh crimson lacquer & gold filigree (`M_SLEIGH`) | Mahogany woodgrain under glossy crimson lacquer, beveled panel molding, embossed 24k gold-leaf Victorian scrollwork & corner medallions, dual lacquer/gold roughness |
+| 35 | `gift_wrap` | Hand-made (Python/PIL procedural) | Holiday gift boxes (`M_GIFTWRAP`) | Woven linen paper grain, seamless tartan holiday plaid bands, metallic gold-foil pinstripes & stamped 6-point snowflakes with foil/paper roughness contrast |
 
 ## Rebuilding
 

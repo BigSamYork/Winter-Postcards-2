@@ -101,7 +101,9 @@ private:
 float weatherSnow(double evening, uint32_t showKey);
 // Some plates change with the story (frozen Superior, the meadow's snowball court); the others share one set.
 inline int setVariant(int plate, int story) {
-    return (plate == 20 && story == int(Story::ShoreSkate)) ? 1 : (plate == 29 && story == int(Story::Snowballs)) ? 2 : 0;
+    return (plate == 20 && story == int(Story::ShoreSkate)) ? 1
+         : (plate == 29 && story == int(Story::Snowballs)) ? 2
+         : (plate == 26 && story == int(Story::Sled)) ? 3 : 0;
 }
 // Builds a set (in sets.cpp).
 std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, Gpu& gpu);

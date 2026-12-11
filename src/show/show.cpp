@@ -58,7 +58,7 @@ Visits visits(Story story, int plate, uint32_t seed) {
             float y = left ? mixf(388, 397, b) : mixf(370, 384, b);
             v.fire = {x, y, .39f * (y - 245) / 211.f}; break;
         }
-        case 2: v.fire = {716, 581, .23f}; break;
+        case 2: v.fire = {455, 495, .26f}; break;
         case 26: v.fire = {643, 425, .29f}; break;
         case 4: if (story == Story::Snowman) v.fire = {578, 482, .28f}; break;
         case 16: v.fire = {1090, 517, .26f}; break;
@@ -72,7 +72,10 @@ Visits visits(Story story, int plate, uint32_t seed) {
     Guest pool[8]; unsigned count = 0;
     auto add = [&](Guest g) { pool[count++] = g; };
     if (plate == 2 || plate == 29 || plate == 26 || plate == 4) {
-        if (story != Story::Deer && story != Story::Bears && story != Story::Nativity) { add(Guest::Deer); add(Guest::Bears); }
+        if (story != Story::Deer && story != Story::Bears && story != Story::Nativity) {
+            add(Guest::Deer);
+            if ((ticket >> 8) & 1u) add(Guest::Bears);  // balanced guest-bear cadence (see yellowstone-frequency-study.md)
+        }
         if (story != Story::Yeti && !(plate == 4 && story == Story::Nativity)) add(Guest::Yeti);  // see visits.hpp
     }
     if (plate == 29 || plate == 26 || (plate == 4 && story == Story::Snowman)) add(Guest::Elves);
@@ -88,7 +91,7 @@ const std::vector<Card>& deckCards() {
         std::vector<Card> d = {{Story::Bears, 23}, {Story::Deer, 4}, {Story::Snowballs, 29}, {Story::Santa, 11}, {Story::Rink, 13}, {Story::Elves, 22}, {Story::Express, 24},
                                {Story::Market, 25}, {Story::Wreath, 28}, {Story::Cutter, 26}, {Story::Sled, 26}, {Story::Snowman, 4}, {Story::Nativity, 4}, {Story::Gifts, 11},
                                {Story::Sleigh, 5}, {Story::Owl, 14}, {Story::Lantern, 11}, {Story::Pond, 30}, {Story::Village, 31}, {Story::ShoreSkate, 20}, {Story::Yeti, 29},
-                               {Story::Bears, 29}, {Story::Peek, 21}, {Story::SkiHill, 32}, {Story::Workshop, 33}};
+                               {Story::Peek, 21}, {Story::SkiHill, 32}, {Story::Workshop, 33}};
         for (int plate : {1, 2, 3, 5, 6, 7, 8, 9, 10, 14, 15, 16, 17, 18, 19, 20, 21}) d.push_back({Story::Quiet, plate});
         return d;
     }();
@@ -101,7 +104,6 @@ void Route::deal() {
     std::mt19937 rng(shuffleKey(key ^ r));
     do {
         std::shuffle(deck.begin(), deck.end(), rng);
-        if (!r) std::iter_swap(deck.end() - 1, std::find_if(deck.begin(), deck.end(), [](Card c) { return c.story == Story::Bears && c.plate == 23; }));
     } while (setting(deck.back().plate) == previous ||
              std::adjacent_find(deck.begin(), deck.end(), [](Card a, Card b) { return setting(a.plate) == setting(b.plate); }) != deck.end());
 }
@@ -125,7 +127,7 @@ double JourneyClock::hold() const {
     if (!settingSeconds) return 60 + now.card.seed % 61;
     if (now.card.plate == 21 && visits(now.card.story, 21, now.card.seed).owl) return 26.;
     switch (now.card.story) {
-    case Story::Quiet: return 19 + now.card.seed % 19;
+    case Story::Quiet: return now.card.plate == 1 ? (46 + now.card.seed % 19) : (19 + now.card.seed % 19);
     case Story::Peek: return 12;
     case Story::Sleigh: return 41;
     case Story::Rink: return 76 + now.card.seed % 19;

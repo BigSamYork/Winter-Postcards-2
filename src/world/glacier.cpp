@@ -9,10 +9,25 @@ Paint P(V3 c, uint8_t m) { return {c, m}; }
 bool mini(Style s) { return s == Style::Miniature; }
 
 // The spec's needle-cone radius (tree-local, metres): the outer envelope of the needles (its cavity term is full at r = R).
-// The hooks, strands and garlands hang 2-12 cm outside it, so the bough tips end just beyond it.
-float coneR(float y) { return std::max(.10f, .84f * std::pow(std::max(0.f, 1 - (y - .18f) / 2.46f), .82f)); }
-constexpr float kTipOut = .02f, kCrown = 2.64f;
+// The hooks, strands and garlands rest cleanly on the outer bough tips.
+float coneR(float y) { return std::max(.10f, .86f * std::pow(std::max(0.f, 1 - (y - .18f) / 2.46f), .82f)); }
+constexpr float kTipOut = .045f, kCrown = 2.64f;
 constexpr int kStrandLamps = 9, kTotalLamps = 202;
+
+// Clamp any tree-local decoration point radially onto the fir's true conical bough envelope so zero ornaments
+// or lights ever float in empty space on the right or left side (Item 4.1).
+V3 clampToCone(V3 local, float maxRatio = 1.01f, float minRatio = 0.0f) {
+    float r = std::hypot(local.x, local.z);
+    if (r < 1e-4f) return local;
+    float R = coneR(clamp(local.y, .18f, kCrown - .06f));
+    float maxR = R * maxRatio, minR = R * minRatio;
+    float nr = clamp(r, minR, maxR);
+    if (std::fabs(nr - r) > 1e-5f) {
+        float sc = nr / r;
+        local.x *= sc; local.z *= sc;
+    }
+    return local;
+}
 
 // ------------------------------------------------------------------ meshes
 struct Needles { V3 needle, frost, snow; float frosty, snowy; uint32_t seed; };
@@ -119,18 +134,44 @@ MeshData bellMesh(Style s) {
     m.computeBounds(); return m;
 }
 
-// A red-and-white candy cane hooked over the garland at the origin.
+// A hero-scale red-and-white Christmas candy cane hooked over the boughs/garland (~15 cm tall, bold spiral stripes).
 MeshData caneMesh(Style s) {
-    MeshData m; float k = mini(s) ? 1.2f : 1.f, R = .0065f;
+    MeshData m; float k = mini(s) ? 1.15f : 1.f, R = .024f;
     std::vector<V3> path;
-    for (int i = 0; i <= 14; i++) path.push_back(V3{-R, mix(-.04f, -R, i / 14.f), 0});
+    for (int i = 0; i <= 14; i++) path.push_back(V3{-R, mix(-.145f, -R, i / 14.f), 0});
     for (int i = 1; i <= 16; i++) { float th = mix(PI, -.35f, i / 16.f); path.push_back(V3{R * std::cos(th), -R + R * std::sin(th), 0}); }
     for (auto& p : path) p = p * k;
-    for (size_t i = 0; i + 1 < path.size(); i += 3) {
-        std::vector<V3> piece(path.begin() + std::ptrdiff_t(i), path.begin() + std::ptrdiff_t(std::min(path.size(), i + 4)));
+    for (size_t i = 0; i + 1 < path.size(); i += 2) {
+        std::vector<V3> piece(path.begin() + std::ptrdiff_t(i), path.begin() + std::ptrdiff_t(std::min(path.size(), i + 3)));
         if (piece.size() < 2) break;
-        bool red = (i / 3) % 2 == 0;
-        m.tube(piece, std::vector<float>(piece.size(), .0027f * k), P(red ? rgb(0xc81a24) : rgb(0xf4f0ea), M_GLOSSY), 6);
+        bool red = (i / 2) % 2 == 0;
+        m.tube(piece, std::vector<float>(piece.size(), .0088f * k), P(red ? rgb(0xc81622) : rgb(0xf6f2ec), M_GLOSSY), 8);
+    }
+    m.computeBounds(); return m;
+}
+
+// Sculpted 3D festive velvet ribbon bow with center knot and two cascading angled ribbon tails (Item 4.2).
+MeshData bowMesh(Style s, int variant) {
+    MeshData m; float k = mini(s) ? 1.15f : 1.f;
+    V3 col = (variant & 1) ? rgb(0xd4a438) : rgb(0xc21420);
+    V3 trim = (variant & 1) ? rgb(0xb81420) : rgb(0xe4b84a);
+    uint8_t mat = mini(s) ? M_FELT : M_CLOTH;
+    // Center knot
+    m.sphere(M4::trs({0, 0, .012f * k}, {}, V3{.020f, .018f, .016f} * k), P(col, mat), 10, 8);
+    // Double puffed bow loops on left & right
+    for (int sd = -1; sd <= 1; sd += 2) {
+        m.sphere(M4::trs({sd * .048f * k, .016f * k, .006f * k}, Q::rz(sd * .34f) * Q::ry(-sd * .22f),
+                         V3{.046f, .026f, .016f} * k), P(col, mat), 12, 8);
+        m.sphere(M4::trs({sd * .042f * k, -.010f * k, .004f * k}, Q::rz(-sd * .22f) * Q::ry(-sd * .18f),
+                         V3{.038f, .020f, .013f} * k), P(col * .92f, mat), 10, 6);
+        // Flowing ribbon tails hanging down gracefully
+        std::vector<V3> tail = {
+            {sd * .010f * k, -.008f * k, .010f * k},
+            {sd * .032f * k, -.058f * k, .016f * k},
+            {sd * .048f * k, -.118f * k, .010f * k},
+        };
+        m.tube(tail, {.013f * k, .015f * k, .016f * k}, P(col, mat), 6);
+        m.sphere(M4::trs({sd * .048f * k, -.120f * k, .010f * k}, {}, V3{.011f, .007f, .007f} * k), P(trim, M_GOLD), 6, 4);
     }
     m.computeBounds(); return m;
 }
@@ -188,11 +229,12 @@ V3 lampColour(V3 local, float T, bool show) {
 }
 
 struct Meshes {
-    const GpuMesh *fir, *lamp, *ribbon, *wire, *bell, *cane, *glass[4];
+    const GpuMesh *fir, *lamp, *ribbon, *wire, *bell, *cane, *bow[2], *glass[4];
     Meshes(Library& lib, Style s) {
         fir = lib.mesh("elfFir", s, elfFir); lamp = lib.mesh("elfLamp", s, lampMesh);
         ribbon = lib.mesh("elfRibbon", s, ribbonMesh); wire = lib.mesh("elfWire", s, wireMesh);
         bell = lib.mesh("elfBell", s, bellMesh); cane = lib.mesh("elfCane", s, caneMesh);
+        for (int b = 0; b < 2; b++) bow[b] = lib.mesh("elfBow" + std::to_string(b), s, [b](Style st) { return bowMesh(st, b); });
         for (int c = 0; c < 4; c++) glass[c] = lib.mesh("elfGlass" + std::to_string(c), s, [c](Style st) { return glassMesh(st, c); });
     }
 };
@@ -201,7 +243,20 @@ struct Decorator {
     FrameDesc& f; const Meshes& M; const ElfTree& tree; bool mn; M4 place;
     int lit = 0; V3 glow{};
 
-    V3 world(const ElfPiece& p, float u) const { return place.point(p.frame.point(along(p, u))); }
+    V3 localAt(const ElfPiece& p, float u, bool hung) const {
+        V3 loc = p.frame.point(along(p, u));
+        if (hung) return clampToCone(loc, p.kind == ElfPieceKind::Strand ? 1.00f : 1.01f);
+        // Active hand-held piece: keep cleanly on the camera-facing side of the bough envelope so it never
+        // slices through the elf's legs (Item 4.2).
+        float r = std::hypot(loc.x, loc.z);
+        float R = coneR(clamp(loc.y, .18f, kCrown - .06f));
+        if (r < R * 1.04f && r > 1e-4f) {
+            float sc = (R * 1.04f) / r;
+            loc.x *= sc; loc.z *= sc;
+        }
+        return loc;
+    }
+    V3 world(const ElfPiece& p, float u, bool hung) const { return place.point(localAt(p, u, hung)); }
     void rod(const GpuMesh* m, V3 a, V3 b, float rad) {
         V3 d = b - a; float l = length(d); if (l < 1e-5f) return;
         V3 dir = d / l; Instance i; i.world = M4::trs(a - dir * (rad * .5f), fromTo({0, 1, 0}, dir), {rad, l + rad, rad});
@@ -212,25 +267,81 @@ struct Decorator {
         Instance i; i.world = M4::trs(at, {}, V3{1, 1, 1} * tree.scale); i.tint = c * .65f; f.add(M.lamp, i, false);
         if (hung) { lit++; glow += c; }
     }
-    void hang(const GpuMesh* m, V3 at, float sway) {
-        Instance i; i.world = M4::trs(at, Q::rz(sway), V3{1, 1, 1} * tree.scale); f.add(m, i, false);
+    void hang(const GpuMesh* m, V3 at, float yaw, float sway) {
+        Instance i; i.world = M4::trs(at, Q::ry(yaw) * Q::rz(sway), V3{1, 1, 1} * tree.scale); f.add(m, i, false);
     }
     void piece(const ElfPiece& p, bool hung) {
         const float k = tree.scale, T = tree.lampClock;
-        if (p.kind == ElfPieceKind::Glass) { Instance i; i.world = place * p.frame; f.add(M.glass[p.index & 3], i, false); return; }
+        if (p.kind == ElfPieceKind::Glass) {
+            M4 fm = p.frame;
+            if (hung) {
+                V3 pos{fm.m[0][3], fm.m[1][3], fm.m[2][3]};
+                V3 cl = clampToCone(pos, 0.99f);
+                fm.m[0][3] = cl.x; fm.m[1][3] = cl.y; fm.m[2][3] = cl.z;
+            }
+            Instance i; i.world = place * fm; f.add(M.glass[p.index & 3], i, false); return;
+        }
         bool strand = p.kind == ElfPieceKind::Strand;
         const int segs = strand ? 8 : 12;
-        V3 prev = world(p, 0);
-        for (int s = 1; s <= segs; s++) { V3 q = world(p, s / float(segs)); rod(strand ? M.wire : M.ribbon, prev, q, (strand ? (mn ? .003f : .0022f) : (mn ? .012f : .0095f)) * k); prev = q; }
+        V3 prev = world(p, 0, hung);
+        for (int s = 1; s <= segs; s++) { V3 q = world(p, s / float(segs), hung); rod(strand ? M.wire : M.ribbon, prev, q, (strand ? (mn ? .003f : .0022f) : (mn ? .012f : .0095f)) * k); prev = q; }
         int n = lampsOn(p);
         for (int j = 0; j < n; j++) {
-            float u = (j + .5f) / n; V3 local = p.frame.point(along(p, u));
+            float u = (j + .5f) / n; V3 local = localAt(p, u, hung);
             lamp(local, place.point(local) + V3{0, (strand ? -.011f : -.015f) * k, 0}, hung);
         }
         if (strand) return;
         for (int j = 0; j + 1 < n; j++) {
-            float u = (j + 1.f) / n, sway = .12f * std::sin(1.9f * T + 1.3f * j + p.index);
-            hang((p.index + j) & 1 ? M.cane : M.bell, world(p, u) + V3{0, -.006f * k, 0}, sway);
+            float u = (j + 1.f) / n, sway = .10f * std::sin(1.9f * T + 1.3f * j + p.index);
+            V3 loc = localAt(p, u, hung);
+            float outYaw = std::atan2(loc.x, loc.z);
+            int pick = (p.index + j) % 3;
+            const GpuMesh* om = pick == 0 ? M.cane : pick == 1 ? M.bow[(p.index + j) & 1] : M.bell;
+            hang(om, place.point(loc) + V3{0, -.006f * k, 0}, outYaw, sway);
+        }
+    }
+    // Progressive lush decoration fill across lower-center, mid, and upper crown (hero candy canes, festive velvet
+    // bows, extra baubles & warm/jewel twinkle bulbs) so the finished tree has zero bare spots (Item 4.2).
+    void fillBareSpots() {
+        const float T = tree.lampClock, clk = tree.clock, k = tree.scale;
+        struct Extra { float y, deg, commit; int kind; }; // kind: 0 cane, 1 red bow, 2 gold bow, 3..6 glass, 7 lamp-cluster
+        static const Extra extras[] = {
+            // Lower skirt & front-center fill (committed during ground decorating t = 18..55 s)
+            {0.44f,  -48.f,  18.f, 0}, {0.46f,   12.f,  22.f, 1}, {0.42f,   62.f,  26.f, 0}, {0.50f,  -15.f,  30.f, 3},
+            {0.56f,  -72.f,  34.f, 2}, {0.58f,   38.f,  38.f, 4}, {0.62f,    2.f,  42.f, 0}, {0.66f,   78.f,  46.f, 1},
+            // Mid-lower & mid belly fill (committed during festoons t = 55..115 s)
+            {0.82f,  -36.f,  58.f, 1}, {0.86f,   24.f,  62.f, 0}, {0.90f,  -66.f,  68.f, 5}, {0.94f,   56.f,  72.f, 2},
+            {1.02f,   -6.f,  78.f, 0}, {1.06f,  -48.f,  84.f, 6}, {1.10f,   36.f,  90.f, 1}, {1.16f,  -18.f,  96.f, 3},
+            {1.22f,   64.f, 102.f, 0}, {1.26f,  -74.f, 108.f, 2}, {1.30f,   14.f, 114.f, 4},
+            // Mid-upper & crown fill (committed during ladder work t = 120..295 s)
+            {1.42f,  -38.f, 128.f, 0}, {1.46f,   30.f, 138.f, 1}, {1.52f,   -4.f, 148.f, 5}, {1.58f,  -62.f, 160.f, 2},
+            {1.64f,   52.f, 172.f, 0}, {1.72f,  -22.f, 184.f, 1}, {1.78f,   18.f, 196.f, 6}, {1.86f,  -46.f, 208.f, 0},
+            {1.94f,   38.f, 220.f, 2}, {2.02f,   -8.f, 232.f, 3}, {2.10f,   26.f, 246.f, 0}, {2.18f,  -30.f, 260.f, 1},
+            {2.26f,    8.f, 274.f, 4}, {2.34f,  -18.f, 286.f, 2}, {2.40f,   20.f, 296.f, 5},
+        };
+        int idx = 0;
+        for (const auto& e : extras) {
+            idx++;
+            if (clk < e.commit) continue;
+            float a = e.deg * PI / 180.f;
+            float R = coneR(e.y) * .99f;
+            V3 loc{std::sin(a) * R, e.y, std::cos(a) * R};
+            V3 wpos = place.point(loc);
+            float sway = .08f * std::sin(1.7f * T + idx * 1.13f);
+            if (e.kind == 0) hang(M.cane, wpos + V3{0, .03f * k, 0}, a, sway);
+            else if (e.kind == 1 || e.kind == 2) hang(M.bow[e.kind - 1], wpos, a, sway * .4f);
+            else {
+                Instance i; i.world = M4::trs(wpos + V3{0, .02f * k, 0}, Q::ry(a) * Q::rz(sway * .5f), V3{1, 1, 1} * k);
+                f.add(M.glass[(e.kind - 3) & 3], i, false);
+            }
+            // Pair each filled cluster with 2 twinkling fairy lights right beside the bough tip so the whole crown glows evenly!
+            for (int sd = -1; sd <= 1; sd += 2) {
+                float la = a + sd * .14f;
+                float ly = e.y + sd * .035f;
+                float lR = coneR(clamp(ly, .20f, kCrown - .08f)) * 1.00f;
+                V3 lloc{std::sin(la) * lR, ly, std::cos(la) * lR};
+                lamp(lloc, place.point(lloc), true);
+            }
         }
     }
 };
@@ -250,6 +361,7 @@ void addElfTree(FrameDesc& f, Library& lib, Style s, const ElfTree& tree) {
     Decorator d{f, M, tree, mini(s), M4::translate(tree.pos) * M4::scale({tree.scale, tree.scale, tree.scale})};
     Instance fir; fir.world = d.place; fir.variation = .3f; f.add(M.fir, fir);
     for (auto& p : elfPieces()) if (p.commit <= tree.clock) d.piece(p, true);
+    d.fillBareSpots();
     for (auto& p : tree.moving) d.piece(p, false);
     // The lamps warm the boughs, the snow and the elves as they go up (and colour them in the show).
     if (d.lit > 0) {
