@@ -2,6 +2,20 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 10
+- **Claudia has realistic five-fingered hands** in both styles (`realHands` in `src/art/characters.cpp`), matching
+  her realistic face (`M_SKINFINE`), with slender curved fingers, opposable thumb, subtle knuckle/fingertip warmth,
+  natural fingernails and tailored sweater cuffs (`wp-tool portrait <out> [style] hands`; evidence in
+  `studies/r1/s10/polish/`).
+- **Parcel / Avenue staging (Story 19, Plate 11):** gave each background `roadWalker` (and its carried lantern) a
+  distinct rigid lane across the avenue and the 4 m cross-street gap, and paused Claudia's departure in `ParcelVisit`
+  by 2.0 s after her wave so she clears the courier's exit (`choreo.cpp`, `Winter Postcards 2 (3D)`). Pairwise
+  clearance improved from −0.40 m to +0.14 m with unchanged foot slip (3.6 mm p99) and 0 obstacle hits.
+- **Transitions follow-ups:** balanced foreground actor-wipe lighting so close-up faces and white polar-bear fur hold
+  shading detail across both daylight and moonlit photographic backdrops; froze the outgoing postcard's shadow map
+  and planar reflection after `t > 0.6` during fades (`RenderReuse` in `Renderer`), keeping the card live while
+  skipping those two passes late in the fade.
+
 ### Session 9 (photographic backdrops, real trees, water, the whale, the cubs' vests)
 - **Photographic backgrounds** from public-domain photographs (`textures/backdrops/SOURCES.md`), seen through each
   card's lens behind the 3D set, mirrored by water and graded to the plate's light:

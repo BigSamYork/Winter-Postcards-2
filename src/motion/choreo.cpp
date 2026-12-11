@@ -101,6 +101,46 @@ void collection(const Scene& s, std::vector<Draw>& out) {
     // Magi pass in front of the round firs (the original's flat tree cards stood among them). A rigid move keeps
     // every planted foot.
     if (s.story == Story::Nativity && s.plate == 4) for (size_t i = cast; i < out.size(); i++) out[i].pose.world.z += kNativityForward;
+    // Winter Postcards 2 (3D): in Gifts on plate 11, all five roadWalkers and ParcelVisit share AvenueTurn's single
+    // cross-street row (py 591), so opposite-direction walkers pass head-on through each other at the frame edge.
+    // Give each roadWalker (and walker 2's carried lantern) a fixed rigid z-lane inside the 4 m cross-street gap,
+    // leaving ParcelVisit at z + 0 and keeping every planted foot intact. Also pause Claudia's departure in
+    // ParcelVisit by 2.0 s at t = 17.85 (after her wave ends and before her exit turn starts) so her rightward exit
+    // clears the courier's leftward exit instead of crossing through him at t = 21.0.
+    if (s.story == Story::Gifts && s.plate == 11 && out.size() >= cast + 6) {
+        constexpr float kCrossSlots[2][5] = {
+            {-0.60f, 0.60f, -1.18f, 1.18f, -1.68f},
+            { 0.60f, -0.60f, 1.18f, -1.18f, 1.68f},
+        };
+        // Keep roadWalker lanes 2 and 3 clear of ParcelVisit's meeting spot in the centre of the avenue.
+        constexpr float kLaneDx[5] = {0.f, 0.f, -2.10f, 1.45f, 0.f};
+        constexpr size_t kWalkerIdx[5] = {0, 1, 2, 4, 5};
+        int sideCount[2] = {0, 0};
+        for (int lane = 0; lane < 5; ++lane) {
+            int si = (((s.seed >> (lane + 2)) ^ lane) & 1) ? 1 : 0;
+            float dx = kLaneDx[lane], dz = kCrossSlots[si][sideCount[si]++];
+            out[cast + kWalkerIdx[lane]].pose.world.x += dx;
+            out[cast + kWalkerIdx[lane]].pose.world.z += dz;
+            if (lane == 2 && out[cast + 3].model == 10) {
+                out[cast + 3].pose.world.x += dx;
+                out[cast + 3].pose.world.z += dz;
+            }
+        }
+        if (s.time > 17.85 && s.time <= 44.0) {
+            for (size_t i = cast + 6; i < out.size(); ++i) {
+                if (out[i].group == Group::Cast && out[i].model == town::Claudia) {
+                    float tc = float(s.time < 19.85 ? 17.85 : s.time - 2.0);
+                    town::ParcelVisit pv(s);
+                    auto a = pv.body(0, tc), b = pv.body(1, tc);
+                    auto p = pv.parcels(a, b, tc);
+                    pv.hands(b, 1, tc, p);
+                    out[i].pose = b.pose;
+                    out[i].scale = b.scale;
+                    break;
+                }
+            }
+        }
+    }
     depot::perform(s, out); sled_hill::perform(s, out);
     if (s.story == Story::ShoreSkate) superior::perform(s, out, kShoreScarf);
     town::backgroundSnowballs(s, out);

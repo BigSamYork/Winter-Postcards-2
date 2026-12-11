@@ -1,8 +1,50 @@
-# HANDOFF: Winter Postcards 2 (session 9 → next session)
+# HANDOFF: Winter Postcards 2 (session 10, Agent B)
 
 Read this first, then `PLAN.md`. Everything listed as done below was compiled, run and inspected.
 `README.md` (build, keys, tools) and `docs/ARCHITECTURE.md` (how a frame is made) are now the stable overview.
 This file holds the working state.
+
+## Session 10, Agent B (transitions merge, wipe follow-ups, Claudia's hands, Story 19 staging)
+Merged `session-9-transitions` into `session-9` (`261a3c6`, worktree and branch removed), then branched
+`session-10-polish` from `session-9` for Agent B's work (`docs/WORK-SPLIT.md` B1–B3; not pushed, ready to merge
+with Agent A's `session-10-sets`).
+- **B1 (transitions merge into `session-9`, commit `261a3c6`):** resolved `PLAN.md` keeping both sides, updated
+  `CHANGELOG.md`, `ARCHITECTURE.md` and `HANDOFF.md`, clean rebuild 0 warnings under `fxc /WX`, both 41-card sheets
+  matched `sheet9-s0|s1` (MAE ≤ 0.0003), motion study identical (0 diffs), `transition-batch all` (42 dual-style
+  sheets), `route` (0 violations), player `/w` + `/c` + fades + **S** + fullscreen, `bench-wipe`, and Defender clean.
+- **B2 (transitions follow-ups):**
+  - **Wipe lighting over photo backdrops:** inspected Claudia, Santa and Polar Bear wipes into and out of plates 1,
+    21 and 22 (`studies/r1/s10/polish/wipe_*`). Softened `World::composeWipe` key/fill (`sunColor` 2.45 → 1.90,
+    front light 1.15 → 0.82, cooler ambients) so Claudia's face no longer blows out and the polar bear keeps 3D fur
+    shading against dark moonlit plate 22 while reading naturally over daylight plate 1.
+  - **Polar bear wipe frequency:** checked across 5,000 fades (`route 7777 5000`): 188 / 5,000 = 3.8 % (against
+    Claudia 4.3 %, Horse 4.8 %, Santa 4.3 %, Deer 3.9 %, Owl 3.8 %), matching its 15/100 weight within ~25 %
+    ActorWipe share; 0 in `route 42` is normal Poisson variance (21 % per 41-card round). Weights left unchanged.
+  - **Outgoing shadow/reflection freeze after `t > 0.6`:** added `RenderReuse` (`None` / `Capture` / `Frozen`) and
+    frozen copies (`shadowFrozen`, `reflFrozen`) in `Renderer`, wired in `player_main.cpp` and `tool_main.cpp`.
+    At `t > 0.6` the outgoing card copies its shadow cascades and planar reflection once, then skips both passes
+    (saving ~4 ms shadows + ~5.8 ms reflection on reflective cards) while keeping actors, snow and water live.
+    Verified visually on `15/13 -> 2/4` (`fade_frozen_rink_deer_s0.jpg`) and timed on the laptop (`bench-wipe`
+    1280×600 4× MSAA Storybook: Claudia 62.1 ms total / 5.1 ms wipe; Santa 69.2 ms total / 7.9 ms wipe).
+- **B3 (Claudia's realistic hands):** replaced her Storybook mittens with sculpted 5-fingered hands
+  (`realHands()` in `src/art/characters.cpp`) using `M_SKINFINE` in both styles to match `realHead`: 2.0 mm SDF
+  grid in canonical local cm (slender gently curled fingers, opposable thumb, cupped palm, knuckles, subtle skin
+  warmth, curved glossy fingernails), mapped symmetrically onto `LWRIST`/`RWRIST` from a relaxed hanging-arm basis
+  (palm inward while walking, forward while waving, cradling parcels, holding the sled rope), with tailored sweater
+  cuffs. Added `wp-tool portrait <out> [style] hands`. Verified on portrait, macro close-ups, Sled Hill, Superior,
+  Parcel Visit and the screen-sized Claudia wipe in both styles (`studies/r1/s10/polish/claudia_*`).
+- **B3 (Story 19 / Plate 11 staging, formerly noted as Lantern walk):** in `src/motion/choreo.cpp` (marked
+  `Winter Postcards 2 (3D)`, `upstream` untouched):
+  - Assigned each of the 5 `roadWalker`s (and walker 2's lantern) a distinct rigid Z-lane inside Plate 11's 4 m
+    cross-street gap (`crossZ ± 2 m`) and rigid X offsets for lanes 2 and 3 (`-2.10 m`, `+1.45 m`) clear of
+    `ParcelVisit`'s centre-avenue meeting spot, preserving 0.0 mm added foot slip.
+  - Paused Claudia's departure in `ParcelVisit` by 2.0 s at `t = 17.85` (after her wave ends and before her exit
+    turn begins) so her rightward exit clears the courier's leftward exit instead of crossing through him at `t = 21.0`.
+  - Measured clearance on Story 19 / Plate 11 improved from **−0.40 m to +0.14 m** (slip unchanged at 3.6 / 6.3 mm,
+    ground contact 0.0 cm, obstacles −3 cm clear, 0 tree hits). Only the Glacier elves' intended side-by-side elbow
+    contact (−0.14 m) remains negative across all 41 cards.
+- **Ready for integration:** merge `session-10-sets` and `session-10-polish`, run the combined verification pass,
+  and run the RTX 2080 desktop bench (`WORK-SPLIT.md` "After both").
 
 ## 0000000. Session 9 summary (Defender, characters, the whale, water, photographic backdrops)
 Branch `session-9` (not pushed, no PR yet). The user's requests: photorealistic backgrounds compared with the real

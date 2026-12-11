@@ -8,12 +8,16 @@
 
 namespace wp {
 
+// Controls whether Renderer::render() captures or reuses a frozen shadow map + planar reflection
+// for an outgoing postcard late in a fade (t > 0.6), skipping those two passes while keeping the card live.
+enum class RenderReuse { None, Capture, Frozen };
+
 class Renderer {
 public:
     void init(Gpu& gpu, int width, int height, int msaa = 4);
     void resize(int width, int height);
     // Renders a postcard into the given LDR slot (0 or 1).
-    void render(const FrameDesc& f, int slot, uint32_t frameIndex);
+    void render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderReuse reuse = RenderReuse::None);
     // Renders a foreground wipe actor into wipeTex (premultiplied RGBA, transparent background).
     void renderWipe(const FrameDesc& f, uint32_t frameIndex);
     // Draws slot 0 (transitioning toward slot 1 via tr) into a target viewport.
@@ -41,7 +45,9 @@ private:
     int W = 0, H = 0, samples = 4;
     ComPtr<ID3D11Query> qDisjoint, qStamp[12];
     void stamp(int i);
-    Target hdrMS, depthMS, hdr, reflection, reflDepth, shadow, ldr[2], blendOut, wipeTex, dofT, bloom[6];
+    Target hdrMS, depthMS, hdr, reflection, reflDepth, shadow, shadowFrozen, reflFrozen, ldr[2], blendOut, wipeTex, dofT, bloom[6];
+    M4 frozenSvp[2];
+    bool hasFrozenShadow = false, hasFrozenRefl = false;
     ComPtr<ID3D11VertexShader> vsMesh, vsShadow, vsSky, vsSnow, vsPart, vsFull;
     ComPtr<ID3D11PixelShader> psMesh, psDepthClip, psSky, psSnow, psPart, psPrefilter, psDown, psUp, psDof, psComposite, psBlend;
     ComPtr<ID3D11DepthStencilView> shadowDsv[2];

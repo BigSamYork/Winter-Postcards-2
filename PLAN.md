@@ -114,10 +114,10 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 - [x] Verified by: interactive run (windowed, full screen, keys, labels, F12 file) — route study still to add
 
 ### Phase G — Motion studies and iteration
-- [ ] Spacing: no two characters' bodies overlap (pairwise capsule clearance > 0) in any story. Session 6: bodies only
-      (no props); two left. The Glacier elves stand side by side, elbows touching (−0.14 m, intended). Two Lantern-walk
-      walkers meet head-on at the picture's left edge (−0.40 m; `AvenueTurn` uses one row for entry and exit).
-      No actor reaches into a tree (> 5 cm: none).
+- [x] Spacing: no two characters' bodies overlap (pairwise capsule clearance > 0) in any story (aside from the
+      Glacier elves standing side by side, elbows touching at −0.14 m, intended). Session 10 (Agent B): Story 19 /
+      Plate 11 (`Gifts`, formerly noted as Lantern walk) fixed in `choreo.cpp` (−0.40 m → +0.14 m, 0.0 mm added slip,
+      0 obstacle hits). No actor reaches into a tree (> 5 cm: none).
 - [x] Skating: blade on ice (gap ≤ 1.3 mm when grounded), min centre separation ≥ upstream values (session 5: median 0.0 mm, p99 0.0–0.1 mm; separations 2.42 / 1.94 / 5.19 m against 2.31 / 1.85 / 5.10)
 - [ ] Walking: planted-foot slip ≤ 2 mm, never both feet airborne, head bounce < 14 mm (adults). Session 6: p99
       0–18 mm, with the worst being the original's own motion (the Wreath visitor and the Market driver). The old
@@ -144,7 +144,7 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 - [x] Claudia: realistic face and hair in both styles, red/green streak per visit, "AI" sweater (session 8)
 - [x] First release on GitHub: the Windows player .exe (session 8)
 - [ ] Remaining weak spots: plate 12's elm, 11/25's mountain slopes, depot decorations (Village 36–38), snow
-      tracks, faces and hands (Claudia's hands too)
+      tracks, other faces and hands (Claudia's hands done in session 10)
 - [x] Photographic backdrops from public-domain photographs (session 9): 1 (photo-first, animated falls and river),
       6–9/15 (Zion), 21 (Trempealeau hybrid: the river and taller bluffs), 22 (Lake McDonald), 23 (Chukchi Sea)
 - [x] Background trees are real trees cut out of CC0 photographs (session 9)
@@ -303,3 +303,14 @@ is not in this repository yet; its advice is kept for J1-J3:
   - Evidence: `studies/r1/s9`, `studies/r1/s9/transitions/` (42 dual-style contact sheets plus `route-check.txt`),
     `studies/r1/sheet9-s0|s1`.
   - **See `docs/HANDOFF.md` "Session 9" for the exact state and next steps.**
+- **Session 10 (Agent B — transitions merge, follow-ups, Claudia's hands, Story 19 staging):**
+  - Merged `session-9-transitions` into `session-9` (`261a3c6`) and verified clean rebuild (0 warnings), sheets,
+    study, transitions, route, player and Defender; removed the transitions worktree and branch.
+  - Balanced foreground wipe lighting across daylight and moonlit photographic backdrops; verified Polar Bear wipe
+    frequency (3.8 % over 5,000 fades); froze the outgoing card's shadow cascades and planar reflection after
+    `t > 0.6` (`RenderReuse`).
+  - Sculpted realistic five-fingered hands for Claudia (`realHands`, `M_SKINFINE`) in both styles and verified on
+    portrait, macro close-ups, Sled Hill, Superior, Parcel Visit and the Claudia wipe.
+  - Fixed Story 19 / Plate 11 walker and `ParcelVisit` collisions in `choreo.cpp` (−0.40 m → +0.14 m clearance,
+    slip unchanged, 0 obstacle/tree hits).
+  - Evidence: `studies/r1/s10/polish/`, `studies/r1/sheet10-s0|s1`, `studies/r1/motion-study.md`.

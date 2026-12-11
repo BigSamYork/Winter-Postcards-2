@@ -122,14 +122,15 @@ static void relaxedPose(const Bind& j, Pose& p, float armDown = .95f) {
     }
 }
 
-static int portrait(const std::wstring& out, Style st, bool head, bool face = false, bool back = false) {
+static int portrait(const std::wstring& out, Style st, bool head, bool face = false, bool back = false, bool hands = false) {
     Gpu gpu; gpu.create(false);
     Renderer r; r.init(gpu, 1280, 600, 4);
     FrameDesc f; baseScene(f, st);
-    f.lens = face ? Lens{300, 11000, 1.6f} : back ? Lens{300, 3600, 1.12f} : head ? Lens{300, 5000, 1.58f} : Lens{270, 1350, 1.05f};
+    f.lens = face ? Lens{300, 11000, 1.6f} : hands ? Lens{300, 8200, .86f} : back ? Lens{300, 3600, 1.12f} : head ? Lens{300, 5000, 1.58f} : Lens{270, 1350, 1.05f};
     if (face) f.lens.pos = {-.36f, 0, 0};   // the front view, close
+    if (hands) f.lens.pos = {-.36f, 0, 0};  // front view hands close-up
     if (back) f.lens.pos = {.36f, 0, 0};    // the back view: her sweater's back
-    head = head || face || back;
+    head = head || face || back || hands;
     f.post.focusDist = 4.2f; f.post.focusRange = 1.2f; f.post.dofAmount = st == Style::Miniature ? 4.f : 0.f; f.post.tiltShift = .2f;
     f.shadowFocus = {0, 0, -4}; f.shadowRadius = 3;
     f.sunDir = normalize({-.5f, .55f, .7f}); f.snowfall = .15f;
@@ -783,13 +784,16 @@ static void renderTransitionSheet(Studio& s, const std::wstring& out, int tid, i
 
     double tStart0 = s0 == 16 ? 200.0 : 14.0, tStart1 = s1 == 16 ? 200.0 : 14.0;
     double dur = tid < 0 ? 0.8 : JourneyClock::fadeSeconds;
+    bool outFrozen = false;
     for (int fIdx = 0; fIdx < frames; ++fIdx) {
         float u = (frames == 1) ? 0.5f : (0.04f + 0.92f * float(fIdx) / float(frames - 1));
         double phase = u * dur;
         PostcardIn in0; in0.story = s0; in0.plate = p0; in0.time = tStart0 + phase; in0.seed = c0.seed; in0.style = (tid < 0) ? (st == Style::Storybook ? Style::Miniature : Style::Storybook) : st; in0.evening = 300 + phase; in0.showKey = 7; in0.frameIndex = uint32_t(fIdx + 1);
         PostcardIn in1; in1.story = s1; in1.plate = p1; in1.time = tStart1 + phase; in1.seed = c1.seed; in1.style = st; in1.evening = 300 + phase; in1.showKey = 7; in1.frameIndex = uint32_t(fIdx + 1);
+        RenderReuse outReuse = RenderReuse::None;
+        if (tid >= 0 && u > 0.6f) { outReuse = outFrozen ? RenderReuse::Frozen : RenderReuse::Capture; outFrozen = true; }
         FrameDesc f0, f1;
-        s.world->compose(f0, in0); s.r->render(f0, 0, uint32_t(fIdx + 1));
+        s.world->compose(f0, in0); s.r->render(f0, 0, uint32_t(fIdx + 1), outReuse);
         s.world->compose(f1, in1); s.r->render(f1, 1, uint32_t(fIdx + 1));
 
         TransitionParams tr;
@@ -901,12 +905,16 @@ static int benchWipe(int argc, wchar_t** argv) {
     auto sync = [&] { s.gpu.ctx->End(q.Get()); BOOL done = FALSE; while (s.gpu.ctx->GetData(q.Get(), &done, sizeof done, 0) != S_OK) Sleep(0); };
 
     std::vector<double> cardsMs, wipeMs, blendMs, totalMs;
+    bool frozen = false;
     for (int i = 0; i < frames + 5; ++i) {
         float u = 0.08f + 0.84f * float(i % std::max(frames, 1)) / float(std::max(frames, 1));
         in0.time = 14.0 + u * 3.2; in1.time = 14.0 + u * 3.2;
+        RenderReuse outReuse = RenderReuse::None;
+        if (u > 0.6f) { outReuse = frozen ? RenderReuse::Frozen : RenderReuse::Capture; frozen = true; }
+        else frozen = false;
         double t0 = now();
         FrameDesc f0, f1;
-        s.world->compose(f0, in0); s.r->render(f0, 0, uint32_t(i));
+        s.world->compose(f0, in0); s.r->render(f0, 0, uint32_t(i), outReuse);
         s.world->compose(f1, in1); s.r->render(f1, 1, uint32_t(i));
         sync();
         double t1 = now();
@@ -952,7 +960,7 @@ int wmain(int argc, wchar_t** argv) {
         if (argc >= 3 && std::wstring(argv[1]) == L"sheet") return sheet(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"portrait") return portrait(argv[2], argc >= 4 && std::wstring(argv[3]) == L"1" ? Style::Miniature : Style::Storybook,
                                                                                  argc >= 5 && std::wstring(argv[4]) == L"head", argc >= 5 && std::wstring(argv[4]) == L"face",
-                                                                                 argc >= 5 && std::wstring(argv[4]) == L"back");
+                                                                                 argc >= 5 && std::wstring(argv[4]) == L"back", argc >= 5 && std::wstring(argv[4]) == L"hands");
         if (argc >= 2 && std::wstring(argv[1]) == L"inventory") return inventory();
         if (argc >= 3 && std::wstring(argv[1]) == L"lineup") return lineup(argv[2], argc >= 4 && std::wstring(argv[3]) == L"1" ? Style::Miniature : Style::Storybook);
         printf("usage: wp-tool lineup <out.png> [0|1]\n");

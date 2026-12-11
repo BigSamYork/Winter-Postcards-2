@@ -271,7 +271,7 @@ private:
         // Style switch once the current postcard(s) and any active wipe actor exist in the new style.
         if (targetStyle != style && cardReady(clock->now, targetStyle) &&
             (!clock->fading || (cardReady(clock->incoming, targetStyle) && wipeReady(clock->fade, targetStyle)))) {
-            fromStyle = style; style = targetStyle; styleFade = clock->fading ? -1 : 0;
+            fromStyle = style; style = targetStyle; styleFade = clock->fading ? -1 : 0; outgoingFrozen = false;
             saveStyle(style); say(widen(styleName(style)));
         }
         if (!paused) {
@@ -282,10 +282,12 @@ private:
         }
     }
 
-    void renderCard(const Playing& p, Style s, int slot) {
+    void renderCard(const Playing& p, Style s, int slot, RenderReuse reuse = RenderReuse::None) {
         FrameDesc f; world->compose(f, postcard(p, s));
-        renderer->render(f, slot, frameIndex);
+        renderer->render(f, slot, frameIndex, reuse);
     }
+
+    bool outgoingFrozen = false;
 
     void frame(double dt) {
         if (resized) { resized = false; resizeSwapChain(); }
@@ -302,7 +304,19 @@ private:
         tr.time = float(std::fmod(clock->weather, 3600.0));
         if (started) {
             timer.begin(c);
-            renderCard(clock->now, styleFade >= 0 ? fromStyle : style, 0); cards = 1;
+            RenderReuse outReuse = RenderReuse::None;
+            if (clock->fading) {
+                float p = clamp(float(clock->phase / JourneyClock::fadeSeconds), 0.f, 1.f);
+                if (p > 0.6f) {
+                    outReuse = outgoingFrozen ? RenderReuse::Frozen : RenderReuse::Capture;
+                    outgoingFrozen = true;
+                } else {
+                    outgoingFrozen = false;
+                }
+            } else {
+                outgoingFrozen = false;
+            }
+            renderCard(clock->now, styleFade >= 0 ? fromStyle : style, 0, outReuse); cards = 1;
             if (clock->fading) {
                 renderCard(clock->incoming, style, 1); cards = 2;
                 tr.id = int(clock->fade.id);

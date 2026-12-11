@@ -3,8 +3,9 @@
 Winter Postcards 2 is a C++17 / Direct3D 11 program with no third-party code. The motion of every character comes
 from the original show's choreography, kept verbatim except for a few staging changes the solid 3D sets need. Those
 are marked `Winter Postcards 2 (3D)` in `motion/upstream` and `motion/choreo.cpp`: the bears bend around the photo
-firs on plates 2 and 4, and the plate-4 Nativity stands 0.8 m nearer the lens (so, like the deer and bears, the Yeti
-does not visit it there). Everything that is drawn (sets, characters, skies) is generated in code; the materials
+firs on plates 2 and 4, the plate-4 Nativity stands 0.8 m nearer the lens (so, like the deer and bears, the Yeti
+does not visit it there), and in `Gifts` on plate 11 the background `roadWalker`s take distinct rigid lanes while
+Claudia pauses 2 s before exiting so she clears the courier. Everything that is drawn (sets, characters, skies) is generated in code; the materials
 are shader code plus GIMP-made textures from public-domain scans (`textures/`), and the photographs of the
 original are not used. This page explains how one postcard frame is made and where each piece lives.
 
@@ -53,10 +54,12 @@ Only `render/` and `app/` touch the graphics API. `motion/`, `show/`, `world/` a
    7. The composite: ACES tonemap, grade, vignette, grain and gate weave, into an LDR postcard slot.
 
    For foreground actor-wipe fades, `renderWipe()` draws the near-lens wipe actor into a premultiplied 4× MSAA
-   `wipeTex` target (one tight shadow cascade, no sky or fog, `counts.y = 1` for coverage alpha). `present()` takes
-   a `TransitionParams` struct (`frame.hpp`) and runs `PS_Blend` across the two LDR slots (and optional `wipeTex`)
-   for all 17 card-to-card transitions (id ≥ 0, chosen per fade by `show/transitions.cpp`) and the plain unstepped
-   **S** style dissolve (id −1).
+   `wipeTex` target (one tight shadow cascade, no sky or fog, `counts.y = 1` for coverage alpha). During any
+   card-to-card fade, once progress passes `t > 0.6`, the outgoing card captures and reuses a frozen copy of its
+   shadow cascades and planar reflection (`RenderReuse::Capture` / `Frozen`) while keeping its main pass live.
+   `present()` takes a `TransitionParams` struct (`frame.hpp`) and runs `PS_Blend` across the two LDR slots (and
+   optional `wipeTex`) for all 17 card-to-card transitions (id ≥ 0, chosen per fade by `show/transitions.cpp`) and
+   the plain unstepped **S** style dissolve (id −1).
 5. **Player** (`app/player_main.cpp`, `app/player.cpp`):
    - It letterboxes the 1280:600 picture.
    - It picks a dynamic render scale (100–50 %) that keeps one postcard inside 85 % of a 60 Hz frame.
@@ -117,6 +120,9 @@ sculpted to the claudia.gallery face sheets (`realHead` in `characters.cpp`):
 - Her streak is Christmas red or green, chosen per visit (`claudiaStreak(seed)`, the mesh variant in
   `World::compose`/`prepare`); the clip stays clay. Her sweater's microchip reads "AI"; its back has two snowflakes
   and a green A and a red I (`aiSweaterPainter`).
+- Her realistic five-fingered hands (`realHands` in `characters.cpp`) use `M_SKINFINE` in both styles, polygonised
+  once in canonical local centimetres and mapped symmetrically onto `LWRIST` and `RWRIST` from a relaxed hanging-arm
+  basis, with curved glossy fingernails and tailored knitted sweater cuffs.
 
 ## The Glacier fir (`world/glacier.cpp`)
 

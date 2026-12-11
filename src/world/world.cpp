@@ -330,13 +330,14 @@ void World::composeWipe(FrameDesc& f, Transition id, float progress, float dir, 
     f.time = double(t) * JourneyClock::fadeSeconds;
     f.stepTime = float(f.time);
 
-    // Warm festive key + cool winter sky fill + strong warm rim light so the near-lens actor feels integrated.
+    // Balanced festive key + cool winter sky fill + warm rim light so close-up faces and white fur
+    // keep shading detail over both daylight (plate 1, 23) and moonlit/night (plate 6-9, 21, 22) photo backdrops.
     f.sunDir = normalize({dir >= 0 ? -.45f : .45f, .58f, .68f});
-    f.sunColor = V3{2.45f, 2.15f, 1.78f};
-    f.skyAmbient = V3{.38f, .46f, .64f};
-    f.groundAmbient = V3{.42f, .44f, .50f};
-    f.rimColor = V3{1.15f, .92f, .62f};
-    f.lights.push_back({{0.f, 1.8f, -1.2f}, 12.f, {1.15f, .88f, .58f}, mini ? .35f : .05f});
+    f.sunColor = V3{1.90f, 1.70f, 1.44f};
+    f.skyAmbient = V3{.30f, .38f, .54f};
+    f.groundAmbient = V3{.30f, .32f, .38f};
+    f.rimColor = V3{1.05f, .86f, .58f};
+    f.lights.push_back({{0.f, 1.8f, -1.2f}, 12.f, {0.82f, .65f, .46f}, mini ? .35f : .05f});
 
     V3 focus{}; int count = 0;
     for (const auto& a : wc.actors) {

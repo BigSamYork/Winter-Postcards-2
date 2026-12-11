@@ -103,7 +103,7 @@ The motion, timing and routes are identical in both, and only the rendering diff
 | `transition <out.jpg> <id or name> <s0> <p0> <s1> <p1> <style> [seed] [frames]` | Contact sheet of frames through one transition between two live postcards |
 | `transition-batch <dir> [shaders, wipes, matchcut, or all]` | Renders dual-style transition contact sheets in one pass |
 | `actors <story> <plate> <seed> <time> [bears or yeti]` | Every actor the choreography places at that moment (people with hip, knee and sole heights) |
-| `lineup`, `portrait <out> [style] [head, face or back]`, `inventory` | Character sheets (`portrait`: Claudia whole, her heads, her face or her sweater's back close up) and the mesh inventory |
+| `lineup`, `portrait <out> [style] [head, face, hands or back]`, `inventory` | Character sheets (`portrait`: Claudia whole, her heads, her face, her hands or her sweater's back close up) and the mesh inventory |
 
 `tools\devshot.ps1 -Plates a,b -Story n -Style s` builds and renders one shot per plate for set work.
 `tools\texture-ab.ps1` renders 14 cards in both styles with and without textures (`studies\r1\s7\ab`).

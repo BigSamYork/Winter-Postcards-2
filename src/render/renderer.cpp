@@ -136,6 +136,11 @@ void Renderer::init(Gpu& g, int width, int height, int msaa) {
             dv.Texture2DArray.FirstArraySlice = UINT(k); dv.Texture2DArray.ArraySize = 1;
             check(d.CreateDepthStencilView(shadow.tex.Get(), &dv, &shadowDsv[k]), "shadow dsv");
         }
+        // Frozen shadow copy for outgoing cards after t > 0.6 during a fade.
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        check(d.CreateTexture2D(&td, nullptr, &shadowFrozen.tex), "shadow frozen tex");
+        check(d.CreateShaderResourceView(shadowFrozen.tex.Get(), &sv, &shadowFrozen.srv), "shadow frozen srv");
+        shadowFrozen.w = shadowFrozen.h = 2048;
     }
     resize(width, height);
 }
@@ -144,10 +149,12 @@ void Renderer::resize(int width, int height) { if (width <= 0 || height <= 0) re
 
 void Renderer::createTargets() {
     auto& g = *gpu;
+    hasFrozenShadow = false; hasFrozenRefl = false;
     hdrMS = g.color(W, H, DXGI_FORMAT_R16G16B16A16_FLOAT, samples, false);
     depthMS = g.depth(W, H, samples);
     hdr = g.color(W, H, DXGI_FORMAT_R16G16B16A16_FLOAT, 1);
     reflection = g.color(W / 2, H / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, 1);
+    reflFrozen = g.color(W / 2, H / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, 1);
     reflDepth = g.depth(W / 2, H / 2, 1);
     for (auto& l : ldr) l = g.color(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, 1);
     blendOut = g.color(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, 1);
@@ -215,7 +222,7 @@ void Renderer::stamp(int i) {
     gpu->ctx->End(qStamp[i].Get());
 }
 
-void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
+void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderReuse reuse) {
     auto* c = gpu->ctx.Get();
     if (profiling) { stamp(0); c->Begin(qDisjoint.Get()); stamp(0); }
     // Sort draws by (dither, mesh) so instanced runs share state; shadow casters are picked via instance order.
@@ -254,6 +261,12 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
         return M4::ortho(-R, R, -R, R, 0.1f, R * 6) * lv;
     };
     M4 svp[2] = {lightVP(f.shadowFocus, f.shadowRadius), lightVP(f.shadowFarFocus, f.shadowFarRadius)};
+    const bool wantFrozen = (reuse == RenderReuse::Frozen);
+    const bool useFrozenShadow = wantFrozen && hasFrozenShadow;
+    const bool useFrozenRefl = wantFrozen && (!f.reflections || hasFrozenRefl);
+    const bool captureShadow = (reuse == RenderReuse::Capture) || (wantFrozen && !hasFrozenShadow);
+    const bool captureRefl = (reuse == RenderReuse::Capture) || (wantFrozen && f.reflections && !hasFrozenRefl);
+    if (useFrozenShadow) { svp[0] = frozenSvp[0]; svp[1] = frozenSvp[1]; }
 
     // Culling: a world-space bounding sphere per instance (in upload order) tested against each pass's frustum.
     // Skinned actors are never culled - their bones, not the instance matrix, place them.
@@ -316,31 +329,38 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
 
     // ---- shadow cascades (casters only)
     std::vector<char> visMask;
-    c->RSSetState(rsShadow.Get()); c->OMSetDepthStencilState(dsShadow.Get(), 0); c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff);
-    for (int k = 0; k < 2; k++) {
-        // Casters inside this cascade's box (instance index == position in sorted order).
-        cullMask(svp[k], visMask);
-        std::vector<int> casters; casters.reserve(order.size());
-        for (size_t q = 0; q < order.size(); q++) if (visMask[q] && f.draws[size_t(order[q])].shadow) casters.push_back(int(q));
-        ID3D11DepthStencilView* dsv = shadowDsv[k].Get();
-        c->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1, 0);
-        c->OMSetRenderTargets(0, nullptr, dsv);
-        D3D11_VIEWPORT v{0, 0, 2048, 2048, 0, 1}; c->RSSetViewports(1, &v);
-        fillCB(svp[k], eye, false);
-        // Draw caster runs (instance index == position in sorted order).
-        c->IASetInputLayout(meshLayout.Get()); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        c->VSSetShader(vsShadow.Get(), nullptr, 0); c->PSSetShader(nullptr, nullptr, 0);
-        UINT stride[2] = {sizeof(Vertex), sizeof(GpuInstance)}, off[2] = {0, 0};
-        size_t j = 0;
-        while (j < casters.size()) {
-            size_t s = j; const GpuMesh* m = f.draws[size_t(order[size_t(casters[j])])].mesh;
-            while (j < casters.size() && casters[j] == casters[s] + int(j - s) && f.draws[size_t(order[size_t(casters[j])])].mesh == m) j++;
-            ID3D11Buffer* vbs[2] = {m->vb, instanceVB.Get()}; c->IASetVertexBuffers(0, 2, vbs, stride, off);
-            c->IASetIndexBuffer(m->ib, DXGI_FORMAT_R32_UINT, 0);
-            c->DrawIndexedInstanced(m->count, UINT(j - s), 0, 0, UINT(casters[s]));
+    if (!useFrozenShadow) {
+        c->RSSetState(rsShadow.Get()); c->OMSetDepthStencilState(dsShadow.Get(), 0); c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff);
+        for (int k = 0; k < 2; k++) {
+            // Casters inside this cascade's box (instance index == position in sorted order).
+            cullMask(svp[k], visMask);
+            std::vector<int> casters; casters.reserve(order.size());
+            for (size_t q = 0; q < order.size(); q++) if (visMask[q] && f.draws[size_t(order[q])].shadow) casters.push_back(int(q));
+            ID3D11DepthStencilView* dsv = shadowDsv[k].Get();
+            c->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1, 0);
+            c->OMSetRenderTargets(0, nullptr, dsv);
+            D3D11_VIEWPORT v{0, 0, 2048, 2048, 0, 1}; c->RSSetViewports(1, &v);
+            fillCB(svp[k], eye, false);
+            // Draw caster runs (instance index == position in sorted order).
+            c->IASetInputLayout(meshLayout.Get()); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            c->VSSetShader(vsShadow.Get(), nullptr, 0); c->PSSetShader(nullptr, nullptr, 0);
+            UINT stride[2] = {sizeof(Vertex), sizeof(GpuInstance)}, off[2] = {0, 0};
+            size_t j = 0;
+            while (j < casters.size()) {
+                size_t s = j; const GpuMesh* m = f.draws[size_t(order[size_t(casters[j])])].mesh;
+                while (j < casters.size() && casters[j] == casters[s] + int(j - s) && f.draws[size_t(order[size_t(casters[j])])].mesh == m) j++;
+                ID3D11Buffer* vbs[2] = {m->vb, instanceVB.Get()}; c->IASetVertexBuffers(0, 2, vbs, stride, off);
+                c->IASetIndexBuffer(m->ib, DXGI_FORMAT_R32_UINT, 0);
+                c->DrawIndexedInstanced(m->count, UINT(j - s), 0, 0, UINT(casters[s]));
+            }
+        }
+        c->RSSetState(rsSolid.Get());
+        if (captureShadow) {
+            c->OMSetRenderTargets(0, nullptr, nullptr);
+            c->CopyResource(shadowFrozen.tex.Get(), shadow.tex.Get());
+            frozenSvp[0] = svp[0]; frozenSvp[1] = svp[1]; hasFrozenShadow = true;
         }
     }
-    c->RSSetState(rsSolid.Get());
     stamp(1);
 
     auto drawSky = [&]() {
@@ -354,7 +374,9 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
         c->OMSetRenderTargets(0, nullptr, dsv); c->OMSetDepthStencilState(dsWrite.Get(), 0);
         drawMeshes(f, order, true, vis);
         c->OMSetRenderTargets(1, &rtv, dsv); c->OMSetDepthStencilState(dsRead.Get(), 0);
-        ID3D11ShaderResourceView* srv[3] = {nullptr, shadow.srv.Get(), reflectPass ? nullptr : reflection.srv.Get()};
+        ID3D11ShaderResourceView* shSrv = useFrozenShadow ? shadowFrozen.srv.Get() : shadow.srv.Get();
+        ID3D11ShaderResourceView* rfSrv = reflectPass ? nullptr : (useFrozenRefl ? reflFrozen.srv.Get() : reflection.srv.Get());
+        ID3D11ShaderResourceView* srv[3] = {nullptr, shSrv, rfSrv};
         c->PSSetShaderResources(0, 3, srv);
         drawMeshes(f, order, false, vis);
         c->PSSetShaderResources(0, 3, nullSRV);
@@ -385,7 +407,7 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
     };
 
     // ---- planar reflection (ice / water)
-    if (f.reflections) {
+    if (f.reflections && !useFrozenRefl) {
         M4 R; R.m[1][1] = -1; R.m[1][3] = 2 * f.waterLevel;
         V3 reye{eye.x, 2 * f.waterLevel - eye.y, eye.z};
         float clr[4] = {0, 0, 0, 0}; c->ClearRenderTargetView(reflection.rtv.Get(), clr);
@@ -395,6 +417,13 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex) {
         fillCB(vp * R, reye, true);
         cullMask(vp * R, visMask);
         drawSky(); drawScene(true, reflection.rtv.Get(), reflDepth.dsv.Get(), &visMask);
+        if (captureRefl) {
+            c->OMSetRenderTargets(0, nullptr, nullptr);
+            c->CopyResource(reflFrozen.tex.Get(), reflection.tex.Get());
+            hasFrozenRefl = true;
+        }
+    } else if (captureRefl && !f.reflections) {
+        hasFrozenRefl = false;
     }
     stamp(2);
 
