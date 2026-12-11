@@ -81,6 +81,12 @@ float4 photoTreeAt(float3 op) { return treeTex.Sample(wrapAniso, float3(saturate
 #define T_FALLS 25
 #define T_HORSE_COAT 26
 #define T_REINDEER_FUR 27
+#define T_SHEEP_WOOL 28
+#define T_WORKSHOP_FLOOR 29
+#define T_WORKSHOP_WALL 30
+#define T_BENCH_WOOD 31
+#define T_LIMESTONE_ASHLAR 32
+#define T_RUNDLE_STONE 33
 
 static const float PI = 3.14159265;
 #define STYLE (sunDir.w)
@@ -869,6 +875,56 @@ Surf material(PSIn i, float3 V) {
         s.hairT = normalize(T + N * ((clump - .5) * .12 + (fine - .5) * .08));
         s.aniso = .65 + .7 * fine;
         s.rough = .42; s.spec = .03; s.wrap = .32; s.sheen = .2; s.rim = .28;
+    } else if (m == 50) { // dense crimped winter sheep fleece (layer 28)
+        s.rough = .90; s.spec = .018; s.sheen = 1.35; s.wrap = .58;
+        s.sss = .52; s.sssColor = float3(1.0, .94, .84) * s.albedo; s.rim = .95;
+        if (tex) {
+            applyTex(s, texObject(T_SHEEP_WOOL, op + var * 2.9, N, .19), T_SHEEP_WOOL, N, .95, .90, .45);
+        } else {
+            float wool = vnoise(op * 65 + var * 7) * .65 + vnoise(op * 150) * .35;
+            s.albedo *= .86 + .24 * wool;
+            s.n = bumpNormal(N, op + var, 75, .38);
+        }
+    } else if (m == 51) { // photorealistic wide-plank workshop hardwood floor (layer 29)
+        s.rough = .46; s.spec = .045; s.wrap = .14; s.rim = .12;
+        if (tex) {
+            applyTex(s, texWorld(T_WORKSHOP_FLOOR, wp, N, 1.65), T_WORKSHOP_FLOOR, N, .95, .92, .75);
+        } else {
+            s.albedo *= .88 + .22 * vnoise(wp * float3(8, 1, 1.2));
+            s.n = bumpNormal(N, wp * float3(8, 1, 1), 16, .25);
+        }
+    } else if (m == 52) { // hand-troweled rustic cottage workshop plaster wall (layer 30)
+        s.rough = .86; s.spec = .02; s.wrap = .24; s.rim = .08;
+        if (tex) {
+            applyTex(s, texWorld(T_WORKSHOP_WALL, wp, N, 1.85), T_WORKSHOP_WALL, N, .92, .95, .55);
+        } else {
+            s.albedo *= .90 + .16 * fbm3(wp * 2.4);
+            s.n = bumpNormal(N, wp, 14, .25);
+        }
+    } else if (m == 53) { // seasoned oak carpenter workbench & wainscot planks (layer 31)
+        s.rough = .48; s.spec = .045; s.wrap = .16; s.rim = .18;
+        if (tex) {
+            applyTex(s, texObject(T_BENCH_WOOD, op + var * 3.7, N, 1.15), T_BENCH_WOOD, N, .95, .92, .70);
+        } else {
+            s.albedo *= .85 + .25 * vnoise(op * float3(2, 12, 12));
+            s.n = bumpNormal(N, op, 22, .25);
+        }
+    } else if (m == 54) { // dressed cut-limestone ashlar masonry (layer 32)
+        s.rough = .82; s.spec = .028; s.wrap = .14; s.rim = .10;
+        if (tex) {
+            applyTex(s, texObject(T_LIMESTONE_ASHLAR, op, N, 1.55), T_LIMESTONE_ASHLAR, N, .92, .90, .50);
+        } else {
+            s.albedo *= .90 + .16 * fbm3(wp * 3.5);
+            s.n = bumpNormal(N, wp, 14, .18);
+        }
+    } else if (m == 55) { // coursed alpine Rundle stone quarry masonry (layer 33)
+        s.rough = .84; s.spec = .032; s.wrap = .12; s.rim = .12;
+        if (tex) {
+            applyTex(s, texObject(T_RUNDLE_STONE, op, N, 1.45), T_RUNDLE_STONE, N, .95, .95, .55);
+        } else {
+            s.albedo *= .78 + .35 * fbm3(wp * 4.5);
+            s.n = bumpNormal(N, wp, 16, .35);
+        }
     }
     else if (m == 17) { // fire
         float f = vnoise(float3(op.x * 6, op.y * 6 - TIME * 4, op.z * 6 + TIME));

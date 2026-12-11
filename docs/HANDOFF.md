@@ -1,8 +1,38 @@
-# HANDOFF: Winter Postcards 2 (session 11)
+# HANDOFF: Winter Postcards 2 (session 12)
 
-Read this first, then `PLAN.md` and `docs/SESSION-11-PLAN.md`. Everything listed as done below was compiled (0 warnings
-under MSVC and `fxc /WX`), rendered and visually inspected, measured by `wp-tool study`, and scanned clean by Windows
-Defender.
+Read this first, then `PLAN.md` and `CHANGELOG.md`. Everything listed as done below was compiled (0 warnings under
+MSVC and `fxc /WX`), rendered and visually inspected, measured by `wp-tool study` & `wp-tool route`, and scanned clean
+by Windows Defender.
+
+## Session 12 (`session-12`, forked from `main` at `196e1b9`)
+- **Photorealistic Sheep & Motion Study (`Cast` 13, `Beast::Lamb`, `studies/r1/s12/sheep-study.md`):**
+  - Fixed the `cast_bind.inc` bone-0 pivot mismatch (`j[0] = {0, 0.34, 0}` in `src/art/actors.cpp`) that had detached
+    the sheep's torso onto the snow 34 cm below its spine.
+  - Added GIMP 3 `sheep_wool` crimped winter fleece texture (Layer 28, `M_SHEEPWOOL = 50`, RCDATA 328/428) and rebuilt
+    `Beast::Lamb` (`src/art/characters.cpp`) with a plump winter-fleeced barrel, upper-leg wool breeches, convex Roman
+    dark face (`M_HORSECOAT`), woolly topknot, articulated cupped leaf ears (bone 15), amber eyes with horizontal
+    rectangular pupils, slender dark legs, cloven black hooves with dewclaws, and an articulated woolly tail (bone 16).
+  - Implemented `animateLifelikeSheep` (`src/motion/choreo.cpp`): four-beat lateral-sequence walk with world-locked
+    zero-slip hooves and 2× stride head-bob, exploratory right-foreleg snow-pawing, natural grazing with 2.4 Hz
+    nibble-pluck micro-tugs & lateral forage sweeps, alert panoramic vigilance scans with ear perks, standing
+    cud-chewing, and tail flicks.
+- **Photorealistic Santa's Workshop Interior & Real Winter Wonderland Window (Plate 33, `Story::Workshop`):**
+  - Added three CC0 ambientCG textures processed in GIMP 3 (`tools/gimp/make_textures.py`): `workshop_floor`
+    (`WoodFloor040`, Layer 29, `M_FLOORWOOD = 51`), `workshop_wall` (`Plaster003`, Layer 30, `M_WORKSHOPWALL = 52`),
+    and `bench_wood` (`Planks023A`, Layer 31, `M_BENCHWOOD = 53`), RCDATA 329–331 / 429–431.
+  - Added real CC0 photograph backdrop `winter_wonderland` (Backdrop 15, RCDATA 515/615, `Frozen winter forest
+    (Unsplash).jpg`) behind the widened 3×2 recessed dark-oak picture window (removing the exterior low-poly cone trees).
+  - Rebuilt Plate 33 (`src/world/sets.cpp`) with wide-plank hardwood flooring, hand-troweled cottage plaster walls,
+    oak wainscoting with vertical stiles & timber post-and-beam knee-braces, a dressed-fieldstone masonry fireplace
+    with firewood logs/embers/andirons/garland/candlesticks/braided rug, bracket-supported shelves, brass wall clock,
+    detailed carpenter workbenches with front wood vises, slatted tool shelves, brush jars, hand plane & wood shavings,
+    and balanced warm-vs-cool cinema lighting.
+- **Removed Plate 12 (downtown scene with bare tree sticking out of building roof):** removed from `show.cpp`,
+  `transitions.cpp`, `tool_main.cpp`, and `sets.cpp`. Deck is now **42 cards**.
+- **Checks passed:** 0 MSVC / `fxc /WX` warnings; `wp-tool study` 0.0 cm ground contact, 0 tree hits > 5 cm, `+0.35 m`
+  Nativity clearance (`-124 cm` trunk / `-12 cm` boughs); `wp-tool route 42 200` & `12345 400` 0 rule violations (Plate
+  12 never dealt); both Release executables scanned clean by Windows Defender (`MpCmdRun`). Evidence in
+  `studies/r1/s12/`.
 
 ## Session 11 (`session-11`, forked from `main` at `cb17f1e`)
 All **19 user-requested items** from `docs/SESSION-11-PLAN.md` are implemented and verified across 6 milestone commits

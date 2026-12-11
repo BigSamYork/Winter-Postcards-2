@@ -1782,22 +1782,136 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
         break;
     }
     case Beast::Lamb: {
-        m.cell = .007f; m.weightSharpness = 1.f / .015f;
-        Paint wool = P(rgb(0xf3eee2), M_COTTON);
-        auto& b = m.ellipsoid(j[0] + V3{0, .03f, 0}, {.12f, .12f, .21f}, 0, wool, .04f);
-        b.noiseAmp = .012f;
+        // Photorealistic winter-fleeced hill sheep (Ovis aries, Suffolk/Blackface type):
+        // dense crimped wool barrel & breeches (M_SHEEPWOOL), convex Roman dark nasal profile & tapered muzzle
+        // (M_HORSECOAT), woolly poll topknot, articulated cupped leaf ears (bone 15), amber eyes with horizontal
+        // rectangular pupils, slender dark cannon bones, cloven black hooves with dewclaws, and woolly tail (bone 16).
+        m.cell = .0055f; m.weightSharpness = 1.f / .018f;
+        const V3 woolIvory = rgb(0xf4efe3), woolWarm = rgb(0xe4d9c5);
+        const V3 faceDark = rgb(0x26211e), muzzleDust = rgb(0x3a3430), innerEar = rgb(0x6e5e56);
+        const Paint woolP = P(woolIvory, M_SHEEPWOOL);
+        const Paint faceP = P(faceDark, M_HORSECOAT);
+        const Paint muzzP = P(muzzleDust, M_HORSECOAT);
+        const Paint hoofP = P(rgb(0x141210), M_GLOSSY);
+
+        // Deep, plump winter-fleeced barrel torso (bone 0, smooth shoulder blend to bone 1).
+        V3 bodyC = j[0] + V3{0, .042f, -.005f};
+        auto& core = m.capsule(bodyC + V3{0, .005f, -.195f}, bodyC + V3{0, .005f, .190f}, .148f, .155f, 0, woolP, .048f, 1);
+        core.noiseAmp = .013f;
+        auto& ribs = m.ellipsoid(bodyC + V3{0, -.005f, -.010f}, {.184f, .162f, .248f}, 0, woolP, .052f);
+        ribs.noiseAmp = .015f;
+        auto& brisket = m.ellipsoid(j[0] + V3{0, .018f, .212f}, {.142f, .132f, .112f}, 0, woolP, .044f);
+        brisket.noiseAmp = .012f;
+        auto& rump = m.ellipsoid(j[0] + V3{0, .052f, -.215f}, {.158f, .142f, .122f}, 0, woolP, .044f);
+        rump.noiseAmp = .013f;
+        auto& withers = m.ellipsoid(j[1] + V3{0, .022f, -.045f}, {.122f, .098f, .105f}, 0, woolP, .042f);
+        withers.noiseAmp = .010f;
+
+        // Thick woolly neck & soft throat fleece (bone 1 -> bone 2).
+        auto& neck = m.capsule(j[1] + V3{0, -.010f, -.025f}, j[2] + V3{0, -.028f, -.026f}, .102f, .072f, 1, woolP, .036f, 2);
+        neck.noiseAmp = .011f;
+        auto& throat = m.ellipsoid(mix(j[1], j[2], .42f) + V3{0, -.042f, .018f}, {.074f, .062f, .078f}, 1, woolP, .032f);
+        throat.noiseAmp = .009f;
+
+        // Articulated plump woolly hanging tail on bone 16.
+        V3 tRoot = j[16];
+        auto& tail = m.capsule(tRoot, tRoot + V3{0, -.155f, -.042f}, .042f, .028f, 16, woolP, .024f);
+        tail.noiseAmp = .008f;
+
+        // Anatomical Suffolk/Blackface sheep head (bone 2): cranium, brow ridges, convex Roman nose, jaw & muzzle.
         V3 hc = j[2];
-        m.capsule(j[1], j[2], .07f, .05f, 1, wool, .03f, 2).noiseAmp = .008f;
-        m.ellipsoid(hc + V3{0, -.01f, .03f}, {.045f, .05f, .07f}, 2, P(rgb(0x2b2522), M_FUR), .02f).priority = .005f;
-        m.ellipsoid(hc + V3{0, .03f, -.01f}, {.055f, .04f, .05f}, 2, wool, .015f).noiseAmp = .006f;
-        for (int sd = -1; sd <= 1; sd += 2) m.capsule(hc + V3{sd * .04f, .02f, -.01f}, hc + V3{sd * .09f, -.01f, -.02f}, .018f, .012f, 2, P(rgb(0x2b2522), M_FUR), .01f);
+        m.ellipsoid(hc + V3{0, -.002f, .008f}, {.054f, .054f, .064f}, 2, faceP, .020f).priority = .006f;
+        // Plush woolly poll topknot & jowl cheek fringe.
+        auto& poll = m.ellipsoid(hc + V3{0, .044f, -.016f}, {.064f, .044f, .058f}, 2, woolP, .022f);
+        poll.noiseAmp = .009f; poll.priority = .008f;
+        for (int sd = -1; sd <= 1; sd += 2) {
+            auto& jowl = m.ellipsoid(hc + V3{sd * .048f, -.018f, -.028f}, {.034f, .038f, .038f}, 2, woolP, .018f);
+            jowl.noiseAmp = .007f;
+            // Subtle bony brow arch framing each lateral eye.
+            m.ellipsoid(hc + V3{sd * .044f, .020f, .032f}, {.018f, .012f, .024f}, 2, faceP, .010f).priority = .008f;
+        }
+        // Gently convex ("Roman") nasal bridge sloping down to tapered velvety muzzle.
+        V3 noseMid = hc + V3{0, -.016f, .076f};
+        V3 noseTip = hc + V3{0, -.052f, .134f};
+        m.capsule(hc + V3{0, .006f, .025f}, noseMid, .044f, .034f, 2, faceP, .016f).priority = .008f;
+        m.capsule(noseMid, noseTip, .033f, .025f, 2, muzzP, .014f).priority = .009f;
+        // Tapered lower jaw & soft chin.
+        m.capsule(hc + V3{0, -.036f, .024f}, noseTip + V3{0, -.016f, -.012f}, .034f, .020f, 2, faceP, .014f).priority = .007f;
+        // Sculpted dark nostril pads & central ovine philtrum cleft at muzzle tip.
+        for (int sd = -1; sd <= 1; sd += 2) {
+            m.ellipsoid(noseTip + V3{sd * .014f, .004f, .014f}, {.007f, .006f, .008f}, 2, P(rgb(0x161312), M_SKIN), .004f).priority = .012f;
+        }
+        m.ellipsoid(noseTip + V3{0, -.005f, .020f}, {.016f, .011f, .010f}, 2, P(rgb(0x201b19), M_SKIN), .005f).priority = .011f;
+
+        // Articulated broad cupped leaf-shaped ovine ears on bone 15 (relative to head pivot j[15] = j[2]).
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 e0 = hc + V3{sd * .046f, .022f, -.014f};
+            V3 e1 = hc + V3{sd * .108f, .012f, .004f};
+            V3 e2 = hc + V3{sd * .148f, -.008f, .022f};
+            m.capsule(e0, e1, .020f, .024f, 15, faceP, .009f).priority = .010f;
+            m.capsule(e1, e2, .023f, .010f, 15, faceP, .008f).priority = .010f;
+            auto& ein = m.capsule(e0 + V3{0, -.005f, .011f}, mix(e1, e2, .65f) + V3{0, -.004f, .010f}, .013f, .009f, 15, P(innerEar, M_HORSECOAT), .006f);
+            ein.paintOnly = true; ein.priority = .012f;
+        }
+
+        // Four legs: woolly upper-leg breeches transitioning cleanly into slender dark cannon bones, fetlocks & cloven hooves!
         for (int k = 0; k < 4; k++) {
             int a = 3 + k * 3;
-            m.capsule(j[a], j[a + 1], .03f, .02f, a, P(rgb(0x2b2522), M_FUR), .02f, a + 1);
-            m.capsule(j[a + 1], j[a + 2] + V3{0, -.04f, .01f}, .02f, .017f, a + 1, P(rgb(0x2b2522), M_FUR), .01f, a + 2);
+            bool hind = (j[a].z < 0.f);
+            // Thick wool fleece draping down upper leg (shoulder/thigh breeches) onto upper bone.
+            V3 breechEnd = mix(j[a], j[a + 1], hind ? .58f : .48f);
+            auto& br = m.capsule(j[a] + V3{0, .035f, 0}, breechEnd, hind ? .078f : .068f, .042f, a, woolP, .036f, a + 1);
+            br.noiseAmp = .008f;
+            // Lower thigh / forearm in sleek dark hair down to knee (carpus) / hock (tarsus).
+            m.capsule(mix(j[a], j[a + 1], .38f), j[a + 1], .034f, .023f, a, faceP, .016f, a + 1).priority = .005f;
+            // Subtle knee/hock joint bulb.
+            m.ellipsoid(j[a + 1], {.024f, .026f, .026f}, a + 1, faceP, .010f).priority = .006f;
+            // Slender dark cannon bone down to fetlock.
+            m.capsule(j[a + 1], j[a + 2] + V3{0, .012f, 0}, .021f, .017f, a + 1, faceP, .010f, a + 2).priority = .006f;
+            // Fetlock bulb & angled pastern.
+            m.ellipsoid(j[a + 2] + V3{0, .004f, .002f}, {.019f, .018f, .021f}, a + 2, faceP, .008f).priority = .007f;
+            // Broad cleft / cloven dark glossy hooves resting cleanly at y = 0 (j[a+2].y = 0.050 -> bottom at 0.000).
+            V3 toeBase = j[a + 2] + V3{0, -.034f, .013f};
+            for (int cl = -1; cl <= 1; cl += 2) {
+                m.capsule(j[a + 2] + V3{cl * .009f, -.008f, .005f}, toeBase + V3{cl * .010f, -.001f, .009f},
+                          .012f, .013f, a + 2, hoofP, .005f).priority = .010f;
+            }
+            // Small rear dewclaws above the heel.
+            for (int cl = -1; cl <= 1; cl += 2) {
+                m.ellipsoid(j[a + 2] + V3{cl * .011f, -.005f, -.016f}, {.005f, .007f, .007f}, a + 2, hoofP, .003f).priority = .010f;
+            }
         }
+
+        // Organic winter wool shading variation via SDF painter (warm lanolin underbelly/crevices, sun-bleached back,
+        // subtle dusty muzzle sheen).
+        m.painter = [=, bodyC = bodyC, noseTip = noseTip](V3 p, V3 n, const Paint& base) -> Paint {
+            Paint out = base;
+            if (base.mat == M_SHEEPWOOL) {
+                float belly = smoothstep(bodyC.y - .04f, bodyC.y - .16f, p.y);
+                float patch = .5f + .5f * std::sin(p.x * 19.f + p.z * 14.f) * std::cos(p.y * 17.f - p.z * 11.f);
+                V3 col = mix(woolIvory, woolWarm, belly * .65f + (1.f - std::max(0.f, n.y)) * .22f);
+                out.color = col * (.93f + .11f * patch);
+            } else if (base.mat == M_HORSECOAT) {
+                float muzzD = length(p - noseTip);
+                if (muzzD < .055f) out.color = mix(muzzleDust, faceDark, muzzD / .055f);
+            }
+            return out;
+        };
+
+        // Lifelike wide-set lateral ovine eyes: golden-amber iris + iconic horizontal rectangular dark pupil + catchlight!
         MeshData eyes;
-        for (int sd = -1; sd <= 1; sd += 2) eyes.sphere(M4::trs(hc + V3{sd * .035f, .0f, .05f}, {}, V3{.008f, .008f, .008f}), P(rgb(0x0b0b0b), M_EYE), 8, 6);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 ec = hc + V3{sd * .045f, .006f, .039f};
+            V3 outDir = normalize(V3{sd * .78f, .06f, .62f});
+            Q eyeQ = fromTo({0, 0, 1}, outDir);
+            float r = .0115f;
+            // Golden-amber ovine iris globe.
+            eyes.sphere(M4::trs(ec, eyeQ, {r * 1.08f, r * .92f, r * .72f}), P(rgb(0xc89a44), M_EYE), 12, 8);
+            // Iconic horizontal rectangular ovine pupil!
+            eyes.roundBox(M4::trs(ec + outDir * (r * .56f), eyeQ), {r * .58f, r * .22f, r * .22f}, r * .10f, P(rgb(0x0b0908), M_EYE), 2);
+            // Tiny crisp sky catchlight.
+            eyes.sphere(M4::trs(ec + outDir * (r * .74f) + V3{0, r * .28f, .002f}, {}, V3{1, 1, 1} * (r * .20f)), P({3, 3, 3}, M_LAMP), 6, 4);
+        }
         rigidParts[2].append(eyes, M4{});
         break;
     }

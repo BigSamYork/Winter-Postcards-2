@@ -200,9 +200,13 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
         out.computeBounds(); return out;
     }
     case 12: { MeshData m = nativityShelter(s); return rigidOn(m, 0); }
-    case 13: {  // lamb faces +x in the original rig
+    case 13: {  // sheep faces +x in the original rig; buildBeast builds facing +z then rotates back to +x
         Bind up = bindFor(ActorGroup::Cast, 13), j{};
         for (size_t i = 0; i < 19; i++) j[i] = {-up[i].z, up[i].y, up[i].x};
+        // cast_bind.inc leaves joints[13][0], [15], [16] at origin while sheep.hpp pivots bone 0 at (0, 0.34, 0).
+        j[0]  = {0.f, .34f, 0.f};
+        j[15] = j[2];
+        j[16] = {0.f, .395f, -.255f};
         BeastLook look; auto mm = buildBeast(Beast::Lamb, look, s, &j).mesh;
         M4 back = M4::rotate(Q::ry(PI / 2));
         MeshData out; out.append(mm, back); out.computeBounds(); return out;
@@ -463,6 +467,127 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
         m.append(giftBox(s, {.18f, .14f, .16f}, rgb(0x1f6e3c), rgb(0xe4b83c)), M4::trs({-.12f, .82f, .04f}, Q::rz(.25f) * Q::ry(.4f)));
         m.append(giftBox(s, {.15f, .12f, .14f}, rgb(0x225698), rgb(0xf4efe2)), M4::trs({.13f, .80f, -.05f}, Q::rz(-.28f) * Q::ry(-.5f)));
         m.append(giftBox(s, {.13f, .11f, .12f}, rgb(0xe0a828), rgb(0xc01c24)), M4::trs({0.f, .88f, .06f}, Q::rx(.22f)));
+        return rigidOn(m, 0);
+    }
+    // --- Discrete Santa's Workshop toy assembly parts (Cast 44..53, base y = 0 at part bottom) ---
+    case 44: {  // Train Part 1: wooden locomotive chassis, cowcatcher & axle pins
+        MeshData m;
+        const V3 black = rgb(0x202026), red = rgb(0xc42026), gold = rgb(0xe4b83c);
+        m.roundBox(M4::translate({0, .055f, 0}), {.26f, .032f, .108f}, .010f, P(black, M_PAINT), 1);
+        m.roundBox(M4::translate({.26f, .048f, 0}), {.045f, .026f, .095f}, .008f, P(red, M_PAINT), 1);
+        for (float x : {-.15f, 0.f, .15f})
+            m.cylinder(M4::trs({x, .046f, -.112f}, Q::rx(PI / 2)), .012f, .012f, .224f, P(gold, M_GOLD), 8);
+        return rigidOn(m, 0);
+    }
+    case 45: {  // Train Part 2: crimson wooden boiler cylinder with brass bands & steam dome
+        MeshData m;
+        const V3 red = rgb(0xc81e24), gold = rgb(0xe4b83c);
+        m.cylinder(M4::trs({-.06f, .082f, 0}, Q::rz(-PI / 2)), .082f, .082f, .28f, P(red, M_PAINT), 18);
+        for (float bx : {-.01f, .09f, .18f})
+            m.cylinder(M4::trs({bx, .082f, 0}, Q::rz(-PI / 2)), .086f, .086f, .016f, P(gold, M_GOLD), 16);
+        m.sphere(M4::trs({.05f, .165f, 0}, {}, {.036f, .036f, .036f}), P(gold, M_GOLD), 10, 6);
+        return rigidOn(m, 0);
+    }
+    case 46: {  // Train Part 3: forest-green wooden engineer cab with peaked roof & yellow window frames
+        MeshData m;
+        const V3 green = rgb(0x1f6e3a), gold = rgb(0xe8be40), roof = rgb(0x8e1c22);
+        m.roundBox(M4::translate({0, .105f, 0}), {.095f, .105f, .102f}, .014f, P(green, M_PAINT), 2);
+        m.roundBox(M4::translate({0, .218f, 0}), {.112f, .018f, .118f}, .008f, P(roof, M_PAINT), 1);
+        for (int sd = -1; sd <= 1; sd += 2)
+            m.box(M4::translate({0, .135f, sd * .104f}), {.055f, .045f, .006f}, P(gold, M_PAINT));
+        return rigidOn(m, 0);
+    }
+    case 47: {  // Train Part 4: flared black smokestack funnel + brass bell
+        MeshData m;
+        const V3 black = rgb(0x1e1e24), gold = rgb(0xe6ba3c);
+        m.cylinder(M4::translate({0, .0f, 0}), .028f, .042f, .105f, P(black, M_PAINT), 12);
+        m.torus(M4::translate({0, .102f, 0}), .038f, .009f, P(gold, M_GOLD), 12, 6);
+        return rigidOn(m, 0);
+    }
+    case 48: {  // Train Part 5: set of 6 golden spoked train wheels (snaps onto chassis axles)
+        MeshData m;
+        const V3 gold = rgb(0xe6bc3e), red = rgb(0xb81e24);
+        for (float x : {-.15f, 0.f, .15f}) for (int sd = -1; sd <= 1; sd += 2) {
+            m.cylinder(M4::trs({x, .052f, sd * .115f}, Q::rx(PI / 2)), .052f, .052f, .020f, P(gold, M_PAINT), 14);
+            m.cylinder(M4::trs({x, .052f, sd * .126f}, Q::rx(PI / 2)), .020f, .020f, .008f, P(red, M_PAINT), 10);
+        }
+        return rigidOn(m, 0);
+    }
+    case 49: {  // Rocking Horse Part 1: twin curved crimson wooden rockers & crossbars
+        MeshData m;
+        const V3 red = rgb(0xc01e24), wood = rgb(0xa87242);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            std::vector<V3> rk;
+            for (int k = 0; k <= 12; k++) {
+                float u = (k / 12.f) * 2.f - 1.f;
+                rk.push_back({u * .44f, .022f + .11f * u * u, sd * .115f});
+            }
+            m.tube(rk, std::vector<float>(rk.size(), .020f), P(red, M_PAINT), 6);
+        }
+        for (float x : {-.22f, .22f})
+            m.cylinder(M4::trs({x, .052f, -.115f}, Q::rx(PI / 2)), .014f, .014f, .23f, P(wood, M_WOOD), 8);
+        return rigidOn(m, 0);
+    }
+    case 50: {  // Rocking Horse Part 2: carved oak horse torso, splayed legs & dark hair tail
+        MeshData m;
+        const V3 wood = rgb(0xae7846), dark = rgb(0x281c14);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            m.tube({{-.22f, .0f, sd * .115f}, {-.16f, .29f, sd * .08f}}, {.024f, .028f}, P(wood, M_WOOD), 6);
+            m.tube({{ .22f, .0f, sd * .115f}, { .16f, .29f, sd * .08f}}, {.024f, .028f}, P(wood, M_WOOD), 6);
+        }
+        m.roundBox(M4::translate({0, .32f, 0}), {.225f, .105f, .092f}, .062f, P(wood, M_WOOD), 2);
+        m.tube({{-.22f, .34f, 0}, {-.32f, .18f, 0}}, {.026f, .014f}, P(dark, M_HAIR), 6);
+        return rigidOn(m, 0);
+    }
+    case 51: {  // Rocking Horse Part 3: carved arched neck, head, ears & mane crest
+        MeshData m;
+        const V3 wood = rgb(0xae7846), dark = rgb(0x281c14);
+        m.tube({{0.f, .0f, 0}, {.11f, .19f, 0}, {.23f, .11f, 0}}, {.068f, .054f, .036f}, P(wood, M_WOOD), 8);
+        for (int sd = -1; sd <= 1; sd += 2)
+            m.cone(M4::translate({.095f, .225f, sd * .032f}), .018f, .068f, P(wood, M_WOOD), 6);
+        m.tube({{-.03f, .04f, 0}, {.07f, .21f, 0}}, {.024f, .016f}, P(dark, M_HAIR), 6);
+        return rigidOn(m, 0);
+    }
+    case 52: {  // Rocking Horse Part 4: painted red saddle with golden trim
+        MeshData m;
+        m.roundBox(M4::translate({0, .025f, 0}), {.118f, .040f, .108f}, .022f, P(rgb(0xc41e26), M_PAINT), 2);
+        m.roundBox(M4::translate({0, .056f, 0}), {.104f, .012f, .112f}, .006f, P(rgb(0xe8bc40), M_GOLD), 1);
+        return rigidOn(m, 0);
+    }
+    case 53: {  // Elf painter's wooden paintbrush (grip at origin, red-tipped bristles pointing +y)
+        MeshData m;
+        m.cylinder(M4::translate({0, -.05f, 0}), .010f, .007f, .22f, P(rgb(0x8a582c), M_WOOD), 8);
+        m.cylinder(M4::translate({0, .165f, 0}), .012f, .014f, .038f, P(rgb(0xd8b044), M_GOLD), 8);
+        m.roundBox(M4::translate({0, .230f, 0}), {.018f, .032f, .007f}, .005f, P(rgb(0xc81e24), M_PAINT), 1);
+        return rigidOn(m, 0);
+    }
+    case 54: {  // Banff Avenue animated storefront swinging door (hinge at x=0, y=0..2.18, leaf extends along +x 0..1.04)
+        MeshData m;
+        const V3 cedar = rgb(0x462b1c), darkCedar = rgb(0x301c12), brass = rgb(0xdcb44c), warmGlass = rgb(0xe89e48);
+        // Solid cedar stiles & rails framing an upper 6-pane glazed window and lower raised timber panel.
+        m.box(M4::translate({.065f, 1.09f, 0}), {.065f, 1.09f, .032f}, P(cedar, M_BENCHWOOD)); // hinge stile
+        m.box(M4::translate({.975f, 1.09f, 0}), {.065f, 1.09f, .032f}, P(cedar, M_BENCHWOOD)); // latch stile
+        m.box(M4::translate({.52f,  .12f, 0}), {.42f, .12f, .032f}, P(cedar, M_BENCHWOOD));    // bottom rail
+        m.box(M4::translate({.52f,  .90f, 0}), {.42f, .07f, .032f}, P(cedar, M_BENCHWOOD));    // lock rail
+        m.box(M4::translate({.52f, 2.11f, 0}), {.42f, .07f, .032f}, P(cedar, M_BENCHWOOD));    // top rail
+        // Lower raised recessed timber panel + brass kickplate.
+        m.box(M4::translate({.52f, .52f, 0}), {.40f, .31f, .018f}, P(darkCedar, M_BENCHWOOD));
+        m.roundBox(M4::translate({.52f, .52f, .016f}), {.33f, .24f, .012f}, .006f, P(cedar, M_BENCHWOOD), 1);
+        m.box(M4::translate({.52f, .11f, .034f}), {.46f, .095f, .005f}, P(brass, M_GOLD));
+        // Upper warm glazed window with crisp wood muntin bars (2x3 panes).
+        m.box(M4::translate({.52f, 1.50f, 0}), {.40f, .54f, .010f}, P(warmGlass * .72f, M_WINDOW));
+        m.box(M4::translate({.52f, 1.50f, 0}), {.018f, .54f, .024f}, P(cedar, M_BENCHWOOD));
+        for (float my : {1.32f, 1.68f})
+            m.box(M4::translate({.52f, my, 0}), {.40f, .016f, .024f}, P(cedar, M_BENCHWOOD));
+        // Vertical brass pull handles on both sides of latch stile.
+        for (int sd = -1; sd <= 1; sd += 2) {
+            m.cylinder(M4::translate({.93f, .92f, sd * .062f}), .013f, .013f, .26f, P(brass, M_GOLD), 8);
+            m.box(M4::translate({.93f, .95f, sd * .042f}), {.014f, .014f, .022f}, P(brass, M_GOLD));
+            m.box(M4::translate({.93f, 1.15f, sd * .042f}), {.014f, .014f, .022f}, P(brass, M_GOLD));
+        }
+        // Festive holiday wreath on the outside face (+z) of the door!
+        MeshData wr = wreath(s, .24f);
+        m.append(wr, M4::trs({.52f, 1.52f, .048f}, Q::rx(PI / 2)));
         return rigidOn(m, 0);
     }
     case 200: case 201: {  // Superior collar knits (rigid to the chest)

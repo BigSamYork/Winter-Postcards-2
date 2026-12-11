@@ -57,6 +57,8 @@ BACKDROPS = {
     # 13 plates 4, 26, 10, 28, 31, 13, 30: steep snow-dusted alpine crest above winter evergreens
     'alpine_crest': dict(src='alpine_crest.jpg', crop=(0, 740, 3840, 2200), width=2048,
                          mode='flood', flood_lum=.05, flood_std=.018, flood_br=-.2, erode=2),
+    # 15 plate 33 (Santa's Workshop window view): snow-laden frozen evergreen forest winter wonderland (CC0 Unsplash)
+    'winter_wonderland': dict(src='winter_wonderland.jpg', crop=(0, 80, 1600, 980), width=1600, sky=False),
 }
 
 

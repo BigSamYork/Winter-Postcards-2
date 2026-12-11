@@ -160,8 +160,8 @@ static int portrait(const std::wstring& out, Style st, bool head, bool face = fa
 struct CardRef { int story, plate; };
 static const CardRef kDeck[] = {
     {1, 23}, {2, 4}, {3, 29}, {5, 11}, {15, 13}, {16, 22}, {9, 24}, {7, 25}, {8, 28}, {10, 26}, {11, 26}, {14, 4}, {12, 4}, {19, 11}, {6, 5}, {13, 14},
-    {17, 11}, {20, 30}, {21, 31}, {22, 20}, {4, 29}, {1, 29}, {18, 21},
-    {0, 1}, {0, 2}, {0, 3}, {0, 5}, {0, 6}, {0, 7}, {0, 8}, {0, 9}, {0, 10}, {0, 12}, {0, 14}, {0, 15}, {0, 16}, {0, 17}, {0, 18}, {0, 19}, {0, 20}, {0, 21}};
+    {17, 11}, {20, 30}, {21, 31}, {22, 20}, {4, 29}, {1, 29}, {18, 21}, {23, 32}, {24, 33},
+    {0, 1}, {0, 2}, {0, 3}, {0, 5}, {0, 6}, {0, 7}, {0, 8}, {0, 9}, {0, 10}, {0, 14}, {0, 15}, {0, 16}, {0, 17}, {0, 18}, {0, 19}, {0, 20}, {0, 21}};
 
 // Dev close-ups: WP_ZOOM="Z,px,py" turns the lens toward picture pixel (px, py) of the card (1280x600) and
 // magnifies it Z times. The set (levels of detail included) is built for the card's own view, so this shows the

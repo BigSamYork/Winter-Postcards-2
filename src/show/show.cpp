@@ -15,6 +15,7 @@ Lens lensFor(int plate, Story story) {
     switch (plate) {
     case 4: l = {275, 1020, 2.20f}; break;
     case 11: l = {344, 960, 2.03f}; break;
+    case 14: l = {472, 1020, 2.14f}; break;
     case 23: l = {243, 1000, 2.0f}; break;
     case 24: l = {211, 900, 3.80f}; break;
     case 25: l = {355, 990, 1.60f}; break;
@@ -59,13 +60,13 @@ Visits visits(Story story, int plate, uint32_t seed) {
         }
         case 2: v.fire = {716, 581, .23f}; break;
         case 26: v.fire = {643, 425, .29f}; break;
-        case 4: if (story == Story::Snowman) v.fire = {555, 546, .31f}; break;
+        case 4: if (story == Story::Snowman) v.fire = {578, 482, .28f}; break;
         case 16: v.fire = {1090, 517, .26f}; break;
         case 31: if (story == Story::Village) v.fire = {155, 576, .29f}; break;
         }
     }
     auto sky = shuffleKey(seed ^ 0x83ed2781u);
-    bool open = plate == 1 || plate == 2 || plate == 12 || plate == 19 || plate == 20 || plate == 23;
+    bool open = plate == 1 || plate == 2 || plate == 19 || plate == 20 || plate == 23;
     v.owl = open && (sky % 13 == 0) && story != Story::Owl;
     if (ticket % 100 >= 54) return v;
     Guest pool[8]; unsigned count = 0;
@@ -88,7 +89,7 @@ const std::vector<Card>& deckCards() {
                                {Story::Market, 25}, {Story::Wreath, 28}, {Story::Cutter, 26}, {Story::Sled, 26}, {Story::Snowman, 4}, {Story::Nativity, 4}, {Story::Gifts, 11},
                                {Story::Sleigh, 5}, {Story::Owl, 14}, {Story::Lantern, 11}, {Story::Pond, 30}, {Story::Village, 31}, {Story::ShoreSkate, 20}, {Story::Yeti, 29},
                                {Story::Bears, 29}, {Story::Peek, 21}, {Story::SkiHill, 32}, {Story::Workshop, 33}};
-        for (int plate : {1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 17, 18, 19, 20, 21}) d.push_back({Story::Quiet, plate});
+        for (int plate : {1, 2, 3, 5, 6, 7, 8, 9, 10, 14, 15, 16, 17, 18, 19, 20, 21}) d.push_back({Story::Quiet, plate});
         return d;
     }();
     return cards;

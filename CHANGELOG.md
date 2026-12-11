@@ -2,6 +2,40 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 12
+- **Photorealistic Sheep & Motion Study (`Beast::Lamb`, `Cast` 13, `studies/r1/s12/sheep-study.md`):**
+  - Fixed the `cast_bind.inc` bone-0 pivot mismatch (`j[0] = (0, 0.34, 0)`) in `src/art/actors.cpp` that previously
+    placed the sheep's wool torso on the ground detached from its legs and neck.
+  - Built a seamless 512×512 crimped winter wool texture (`sheep_wool`, layer 28, `M_SHEEPWOOL = 50`) in GIMP 3
+    (`tools/gimp/make_textures.py`) with warped multi-scale wool staples, crimped fibre strokes, lanolin crevice AO,
+    and plush tuft normals.
+  - Rebuilt `Beast::Lamb` in `src/art/characters.cpp` as a winter-fleeced Suffolk/Blackface sheep (5.5 mm SDF grid)
+    with a plump wool barrel, brisket, rump, upper-leg wool breeches, convex Roman dark nasal profile (`M_HORSECOAT`),
+    woolly poll topknot, articulated cupped leaf ears (bone 15), amber eyes with horizontal rectangular pupils,
+    slender dark cannon bones, cloven black hooves with rear dewclaws, and an articulated woolly tail (bone 16).
+  - Implemented `animateLifelikeSheep` in `src/motion/choreo.cpp` (four-beat lateral-sequence walk with zero-slip
+    world-locked stance hooves and 2× stride head-bob, exploratory right-foreleg snow-pawing, natural forward grazing
+    with 2.4 Hz nibble-pluck tugs and lateral sweeps, alert panoramic vigilance scans with ear perks, standing
+    rumination/cud-chewing, and woolly tail flicks) while positioning all four hooves comfortably inside Plate 4's
+    frame (`+0.35 m` clearance, `-124 cm` trunk / `-12 cm` boughs, 0.0 cm ground contact).
+- **Photorealistic Santa's Workshop Interior & Real Winter Wonderland Window (Plate 33, `Story::Workshop`):**
+  - Added three CC0 ambientCG scans processed in GIMP 3 (`tools/gimp/make_textures.py`): wide-plank honey-pine
+    floorboards (`workshop_floor` / `WoodFloor040`, layer 29, `M_FLOORWOOD = 51`), hand-troweled rustic cottage
+    plaster (`workshop_wall` / `Plaster003`, layer 30, `M_WORKSHOPWALL = 52`), and seasoned oak workbench & wainscot
+    planks (`bench_wood` / `Planks023A`, layer 31, `M_BENCHWOOD = 53`).
+  - Added a real CC0 winter wonderland photograph (`winter_wonderland`, backdrop 15, RCDATA 515/615, from Wikimedia
+    Commons `File:Frozen winter forest (Unsplash).jpg`) framed cleanly through the widened 3×2 recessed oak picture
+    window with outer snowbank and organic icicle clusters, replacing the procedural exterior cone trees.
+  - Overhauled Plate 33 (`src/world/sets.cpp`) with paneled oak wainscoting, exposed post-and-beam timber framing
+    with 45° knee-braces, a dressed-fieldstone masonry fireplace with split firewood logs, glowing ember bed,
+    wrought-iron andirons, pine mantel garland, brass candlesticks, stockings, and a woven oval hearth rug, plus
+    bracket-supported toy shelves, a brass wall clock, detailed oak carpenter workbenches with front vises, slatted
+    lower shelves, brush jars, hand plane & wood shavings, and balanced warm-vs-cool cinema lighting.
+- **Removed Plate 12 (downtown scene with bare tree protruding from building roof):** removed `{Story::Quiet, 12}`
+  from `deckCards()` and `visits()` (`src/show/show.cpp`), `cardAnchors()` (`src/show/transitions.cpp`), `kDeck[]`
+  (`src/app/tool_main.cpp`), and `case 12:` (`src/world/sets.cpp`). Deck is now **42 cards** (`wp-tool route` 0
+  violations, Plate 12 never dealt).
+
 ### Session 11
 - **Polar Bear scene (Plate 23):** live 3D Gerstner ocean waves extending all the way to the horizon (`z = -3000 m`),
   conformal curved ice-shelf edge with blue-green undercut face, low pancake/slush ice rafts and animated wave-lap foam,

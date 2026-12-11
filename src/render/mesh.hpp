@@ -37,7 +37,13 @@ enum Mat : uint8_t {
     M_HORSECOAT = 46,   // horse coat (short directional glossy hair texture, layer 26)
     M_REINDEERFUR = 47, // reindeer winter pelage (coarse clumped fur texture, layer 27)
     M_BLINKLAMP = 48,   // festive Christmas bulb that twinkles, blinks and flashes in the shader
-    M_ANIMALHAIR = 49   // real animal hair (horse mane & tail): anisotropic strand shading along setStrand's direction
+    M_ANIMALHAIR = 49,  // real animal hair (horse mane & tail): anisotropic strand shading along setStrand's direction
+    M_SHEEPWOOL = 50,   // dense crimped winter sheep fleece (layer 28)
+    M_FLOORWOOD = 51,   // photorealistic wide-plank workshop hardwood floor (layer 29)
+    M_WORKSHOPWALL = 52,// hand-troweled rustic cottage workshop plaster wall (layer 30)
+    M_BENCHWOOD = 53,   // seasoned oak carpenter workbench & wainscot planks (layer 31)
+    M_LIMESTONE = 54,   // dressed cut-limestone ashlar masonry (layer 32)
+    M_RUNDLESTONE = 55  // coursed alpine Rundle quarry stone masonry (layer 33)
 };
 
 struct Vertex {

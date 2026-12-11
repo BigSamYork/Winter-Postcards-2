@@ -22,6 +22,7 @@ $files = @(
     @{ Name = "robson_snow.jpg"; Title = "Snow covered mountains in Mount Robson (Unsplash).jpg"; Width = 2992 },
     @{ Name = "pictured_rocks.jpg"; Title = "Gfp-michigan-pictured-rocks-national-lakeshore-lake-landscape.jpg"; Width = 3311 },
     @{ Name = "alpine_crest.jpg"; Title = "Snow mountain background photo (Unsplash).jpg"; Width = 3840 },
+    @{ Name = "winter_wonderland.jpg"; Title = "Frozen winter forest (Unsplash).jpg"; Width = 1600 },
     # Trees (tools/make_trees.py)
     @{ Name = "tree_gallman.jpg"; Title = "Snow covered spruce trees (Unsplash).jpg"; Width = 2448 },
     @{ Name = "tree_fir_cold.jpg"; Title = "Fir trees in the cold snow (Unsplash).jpg"; Width = 3840 },

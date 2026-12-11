@@ -138,9 +138,6 @@ std::vector<FocalAnchor> cardAnchors(Story story, int plate) {
     case 11: // Mountain Avenue: lit street spruces
         add(AnchorCategory::Tree, 420, 400, 3.3f);
         break;
-    case 12: // Open-sky town vista: town tree
-        add(AnchorCategory::Tree, 640, 350, 3.4f);
-        break;
     case 13: // Ribbon Rink: glossy pond ice + grand tree at (845, 27m)
         add(AnchorCategory::Water, 640, 465, 3.5f);
         add(AnchorCategory::Tree, 845, 290, 3.4f);
