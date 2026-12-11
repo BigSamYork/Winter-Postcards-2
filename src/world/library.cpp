@@ -11,7 +11,9 @@ Library::Library(Gpu& g) : gpu(g) {
     unsigned n = std::max(2u, std::thread::hardware_concurrency() > 2 ? std::thread::hardware_concurrency() - 2 : 2u);
     n = std::min(n, 8u);
     for (unsigned i = 0; i < n; i++) workers.emplace_back([this] {
+#ifdef _WIN32
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
         for (;;) {
             std::shared_ptr<Entry> e;
             {
