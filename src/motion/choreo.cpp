@@ -124,8 +124,133 @@ Draw makeNativityDonkey(V pos, float yaw, float scale, float t) {
     return d;
 }
 
-// Winter Postcards 2 (3D): keep the Nativity lamb clear of Plate 4's foreground trees/shelter and add the
-// background Donkey behind/left of the shelter. Called for both Plate 4 Nativity and guest Nativity visits.
+// Winter Postcards 2 (3D): lifelike ovine locomotion, snow-pawing, grazing nibbles, vigilance scans, ear perks &
+// tail flicks for the Nativity sheep (Cast model 13). Grounded in studies/r1/s12/sheep-study.md.
+void animateLifelikeSheep(Draw& d, V baseStart, float scale, float clock) {
+    const auto& j = town::joints[13];
+    const float period = 0.92f;
+    // Two calm, bounded lateral-sequence strolls separated by grazing, vigilance, and cud-chewing (stays inside open snow).
+    auto travelAt = [](float x) {
+        float c = std::clamp(x, 0.f, 34.f);
+        auto leg = [&](float a, float b, float spd) {
+            return spd * (rampIntegral(c - a, .56f) - rampIntegral(c - b, .56f));
+        };
+        return leg(.65f, 3.65f, .195f) + leg(28.4f, 31.3f, .165f);
+    };
+    const float yaw = -2.82f;
+    const Rot turn = ry(yaw);
+    const float travel = travelAt(clock);
+    d.scale = scale;
+    d.pose.world = baseStart + turn({travel * scale, 0.f, 0.f});
+    d.pose.yaw = yaw;
+    auto& b = d.pose.bones;
+
+    // Velocity activation (0 when standing still, 1 during full walk).
+    const float act = std::clamp((travelAt(clock + .035f) - travelAt(clock - .035f)) / .013f, 0.f, 1.f);
+    const float beat = 2.f * pi * clock / period;
+    const float breath = std::sin(clock * 2.02f); // calm ~19 breaths/min ovine respiratory cycle
+
+    // Repeating 26 s grazing / vigilance / rumination behavioral cycle after initial arrival.
+    const float cyc = std::fmod(clock, 26.0f);
+    // Brief exploratory snow-paw with right foreleg (RF, k=3) right before the first graze (t = 4.1..5.3 s).
+    float pawU = (clock >= 4.05f && clock <= 5.25f) ? (clock - 4.05f) / 1.20f : 0.f;
+    float pawAmt = (pawU > 0.f && pawU < 1.f) ? std::sin(pi * pawU) : 0.f;
+    // Active grazing envelope (smooth descent, steady nibble window, smooth lift).
+    float graze = (curve(cyc, 5.45f, 6.85f) * (1.f - curve(cyc, 13.0f, 14.35f))) * (1.f - act);
+    // Brief sniffing dip during the exploratory snow-paw.
+    float sniff = pawAmt * .52f * (1.f - act);
+    // Alert vigilance head-up scan right after grazing (t = 14.4..20.4 s in cycle).
+    float alert = (curve(cyc, 14.3f, 15.2f) * (1.f - curve(cyc, 20.0f, 21.2f))) * (1.f - act);
+    // Calm standing rumination / cud-chewing when neither walking nor grazing.
+    float chew = (1.f - act) * (1.f - graze) * (1.f - sniff) * (.45f + .55f * (1.f - alert));
+
+    // Spine / barrel motion (bone 0 pivoted at {0, 0.34, 0}): stride bob, lateral weight shift, subtle paw weight-shift & breathing.
+    const V p0{0.f, .34f, 0.f};
+    const float latShift = act * .0075f * std::sin(beat) - pawAmt * .014f; // shift slightly left (-z) when pawing RF
+    const float vertBob = -.004f + act * .005f * std::cos(2.f * beat) + .0024f * breath - graze * .008f;
+    const float bodyRoll = act * .019f * std::sin(beat) - pawAmt * .022f;
+    const float bodyPitch = act * .015f * std::cos(2.f * beat) - graze * .032f + alert * .016f;
+    b[0] = attach(p0, p0 + V{0.f, vertBob, latShift}, rx(bodyRoll) * rz(bodyPitch));
+
+    // Four-beat lateral-sequence walk (LH -> LF -> RH -> RF) with world-locked zero-slip stance hooves!
+    auto hoofBind = [&](int k) { return j[5 + 3 * k] + V{.013f, -.050f, 0.f}; };
+    for (int k = 0; k < 4; ++k) {
+        int f = 3 + k * 3;
+        float duty = (k % 2) ? .635f : .665f;
+        float u = clock / period - k * .25f;
+        u -= std::floor(u);
+        float mid = clock + (.5f * duty - u) * period;
+        float a = travelAt(mid), next = travelAt(mid + period);
+        float sw = sat((u - duty) / (1.f - duty));
+        float arc = std::sin(pi * sw);
+        float loft = arc * arc * std::min(.048f, .28f * (next - a));
+        float smooth = sw * sw * sw * (10.f + sw * (-15.f + 6.f * sw));
+        Rot shoe = rz(-.22f * std::sin(2.f * pi * sw) * arc * arc * sat((next - a) / .09f));
+        V target = hoofBind(k) + V{mix(a, next, smooth) - travel, loft, 0.f};
+
+        // Gentle right-foreleg exploratory snow pawing (k == 3) while the other 3 legs remain planted!
+        if (k == 3 && pawAmt > .001f) {
+            float reach = std::sin(pi * pawU);
+            float scrape = std::sin(2.f * pi * pawU);
+            float pawLift = (pawU < .55f) ? .052f * std::sin(pi * pawU / .55f) : .012f * std::sin(pi * (pawU - .55f) / .45f);
+            target.x += .082f * reach;
+            target.y += pawLift;
+            shoe = rz(-.32f * std::max(0.f, scrape) - .14f * reach);
+        }
+
+        V ankle = target - shoe(hoofBind(k) - j[f + 2]);
+        V root = b[0](j[f]);
+        V line = ankle - root;
+        float dist = std::max(1e-4f, len(line));
+        V axis = line * (1.f / dist);
+        V pole{(k % 2) ? 1.f : -1.f, 0.f, 0.f}; // front carpus bends forward (+x), hind hock points back (-x)
+        float la = len(j[f + 1] - j[f]), lb = len(j[f + 2] - j[f + 1]);
+        float clamped = std::clamp(dist, std::fabs(la - lb) + 1e-4f, la + lb - 1e-4f);
+        float along = (la * la - lb * lb + clamped * clamped) / (2.f * clamped);
+        V joint = root + axis * along + unit(pole - axis * dot(pole, axis)) * std::sqrt(std::max(0.f, la * la - along * along));
+        b[f]     = attach(j[f], root, aim(j[f + 1] - j[f], joint - root));
+        b[f + 1] = attach(j[f + 1], joint, aim(j[f + 2] - j[f + 1], ankle - joint));
+        b[f + 2] = attach(j[f + 2], ankle, shoe);
+    }
+
+    // Grazing nibble-pluck micro-tugs (2.4 Hz) + slow lateral forage sweep + alert vigilance panoramic scan!
+    float nibbleBurst = .5f + .5f * std::sin(clock * 1.15f);
+    float nibble = graze * nibbleBurst * .075f * std::sin(clock * 15.1f);
+    float forageSweep = graze * .24f * std::sin(clock * .85f + .6f);
+    // Vigilance scan turns toward the Nativity crib (right/-z in local +x-forward -> positive/negative ry) and meadow.
+    float vigScan = alert * (.38f * std::sin((cyc - 14.3f) * .95f) + .14f * std::cos((cyc - 14.3f) * 1.7f));
+    float idleScan = (1.f - graze) * (1.f - alert) * .16f * std::sin(clock * .42f + .4f);
+    float headYaw = forageSweep + vigScan + idleScan;
+
+    // Walk locomotion head-bob (2x stride frequency counter-phase to forelimb strike) + rumination micro-nod!
+    float walkBob = act * .065f * std::cos(2.f * beat - .35f);
+    float cudChew = chew * .026f * std::sin(clock * 8.4f) * (.55f + .45f * std::sin(clock * .65f));
+    float neckPitch = -1.52f * graze - .82f * sniff + .11f * alert - .08f * act + walkBob * .75f + nibble * .45f;
+    float headPitch = -.74f * graze - .42f * sniff + .09f * alert + walkBob * .55f + nibble + cudChew + .025f * breath;
+    float headRoll = .05f * std::sin(clock * .73f) * (1.f - act) + .04f * forageSweep;
+
+    Rot neckR = ry(headYaw * .44f) * rz(neckPitch);
+    b[1] = attach(j[1], b[0](j[1]), neckR);
+    Rot headR = ry(headYaw) * rz(headPitch) * rx(headRoll);
+    b[2] = attach(j[2], b[1](j[2]), headR);
+
+    // Bone 15: articulated cupped leaf ears — perk up & swivel forward during alert scans, relax slightly during grazing,
+    // with occasional crisp independent ovine ear flicks!
+    float flick = std::pow(.5f + .5f * std::sin(clock * 1.63f + .9f), 14.f) * std::sin(clock * 22.f);
+    float earPerk = .16f * alert - .10f * graze + .18f * flick;
+    float earSwivel = .14f * alert * std::cos(clock * 1.4f) + .12f * flick;
+    b[15] = attach(j[2], b[2](j[2]), headR * ry(earSwivel) * rz(earPerk));
+
+    // Bone 16: articulated plump woolly tail — gentle walk sway + happy relaxed flicks while grazing/standing!
+    const V tailRoot{-.255f, .395f, 0.f};
+    float tailFlick = std::pow(.5f + .5f * std::sin(clock * .88f + 2.1f), 10.f) * std::sin(clock * 14.5f);
+    float tailWag = act * .10f * std::sin(beat) + (.14f + .24f * graze) * tailFlick;
+    float tailLift = .05f * act + .12f * std::fabs(tailFlick);
+    b[16] = attach(tailRoot, b[0](tailRoot), rx(bodyRoll + tailWag) * rz(bodyPitch - tailLift));
+}
+
+// Winter Postcards 2 (3D): keep the Nativity sheep clear of Plate 4's foreground trees/shelter, drive it with our
+// lifelike ovine locomotion & grazing controller, and add the background Donkey behind/right of the shelter.
 void polishNativityCast(std::vector<Draw>& out, size_t first, float t) {
     // Locate the Nativity shelter (Cast model 12) to derive exact center and scale.
     V center{}; float scale = 0.f;
@@ -133,12 +258,13 @@ void polishNativityCast(std::vector<Draw>& out, size_t first, float t) {
         if (out[i].group == Group::Cast && out[i].model == 12) { center = out[i].pose.world; scale = out[i].scale; break; }
     }
     if (scale <= 0.f) return;
-    // Relocate the lamb (Cast model 13) out of photoTree(1137, 568) into the wide open snow foreground-right
-    // (clear of all trees, shelter posts, Mary, Joseph and the Magi; rigid translation preserves planted hooves).
+    // Place the sheep (Cast model 13) in the wide-open foreground-right snow (clear of photoTree(1137, 568),
+    // shelter posts, Mary, Joseph and the Magi, with all four hooves comfortably inside the bottom frame edge)
+    // and animate with full lifelike ovine biomechanics!
     for (size_t i = first; i < out.size(); i++) {
         if (out[i].group == Group::Cast && out[i].model == 13) {
-            out[i].pose.world.x -= 0.72f * scale;
-            out[i].pose.world.z += 0.96f * scale;
+            V sheepStart = center + V{1.28f * scale, 0.f, 1.08f * scale};
+            animateLifelikeSheep(out[i], sheepStart, 1.05f * scale, t);
             break;
         }
     }

@@ -55,6 +55,10 @@ a material's detail and local colour shifts. The set keeps its overall colour.
 | 25 | `falls` | Hand-made | Falling water (the Lower Falls) | Long vertical strands and finer threads (solid noise stretched along y), clumped where the curtain breaks up |
 | 26 | `horse_coat` | Hand-made (Python/NumPy procedural) | Horse coat (`M_HORSECOAT`) | Seamless FFT-filtered directional short hair shafts, subtle organic flow warp, delicate dappling, satin coat normal & roughness |
 | 27 | `reindeer_fur` | Hand-made (Python/NumPy procedural) | Reindeer & Donkey winter pelage (`M_REINDEERFUR`) | Seamless FFT-filtered coarse Arctic hollow-hair winter tufts, guard hairs with frosted peaks, clumped fur normal & matte-velvet roughness |
+| 28 | `sheep_wool` | Hand-made (GIMP 3) | Sheep winter fleece (`M_SHEEPWOOL`) | Two-scale warped Voronoi wool locks bridged by 8-angle GIMP crimped fibre strokes, lanolin crevice AO, plush tuft normals |
+| 29 | `workshop_floor` | ambientCG WoodFloor040 | Santa's Workshop wide-plank floor (`M_FLOORWOOD`) | Seamless LoHalo resample, preserved plank variation & knots, height-derived plank-groove normals, satin-varnish roughness |
+| 30 | `workshop_wall` | ambientCG Plaster003 | Santa's Workshop hand-troweled walls (`M_WORKSHOPWALL`) | Seamless LoHalo resample, height-derived trowel-swirl normals, matte limewash plaster roughness |
+| 31 | `bench_wood` | ambientCG Planks023A | Santa's Workshop oak benches & wainscot (`M_BENCHWOOD`) | Seamless LoHalo resample, rich dark oak plank seams & grain, height-derived normals, hand-rubbed linseed-oil sheen |
 
 ## Rebuilding
 

@@ -39,6 +39,10 @@ const char* const kTextureLayers[] = {
     "falls",         // 25 falling water: strands (normals), density in the roughness channel
     "horse_coat",    // 26 short sleek directional equine coat hair + subtle dappling
     "reindeer_fur",  // 27 coarse clumped Arctic hollow-hair winter pelage (reindeer & donkey)
+    "sheep_wool",    // 28 crimped winter sheep fleece locks & soft fibrous curls
+    "workshop_floor",// 29 wide-plank seasoned hardwood workshop floorboards (WoodFloor040)
+    "workshop_wall", // 30 hand-troweled aged rustic workshop plaster (Plaster003)
+    "bench_wood",    // 31 seasoned oak carpenter workbench & wainscot planks (Planks023A)
 };
 constexpr int kLayers = int(std::size(kTextureLayers));
 constexpr int kSize = 512;

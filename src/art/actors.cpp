@@ -200,9 +200,13 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
         out.computeBounds(); return out;
     }
     case 12: { MeshData m = nativityShelter(s); return rigidOn(m, 0); }
-    case 13: {  // lamb faces +x in the original rig
+    case 13: {  // sheep faces +x in the original rig; buildBeast builds facing +z then rotates back to +x
         Bind up = bindFor(ActorGroup::Cast, 13), j{};
         for (size_t i = 0; i < 19; i++) j[i] = {-up[i].z, up[i].y, up[i].x};
+        // cast_bind.inc leaves joints[13][0], [15], [16] at origin while sheep.hpp pivots bone 0 at (0, 0.34, 0).
+        j[0]  = {0.f, .34f, 0.f};
+        j[15] = j[2];
+        j[16] = {0.f, .395f, -.255f};
         BeastLook look; auto mm = buildBeast(Beast::Lamb, look, s, &j).mesh;
         M4 back = M4::rotate(Q::ry(PI / 2));
         MeshData out; out.append(mm, back); out.computeBounds(); return out;

@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Force $dest | Out-Null
 $ids = @(
     "Rock061", "Rock030", "Rock062", "Bark004", "Bark001", "Wood049", "PaintedWood009C", "Snow006", "Snow008A",
     "Ice003", "Fabric030", "Fabric034", "Fabric018", "Leather030", "Bricks085", "RoofingTiles013A", "Plaster001",
-    "Asphalt031", "Ground049A", "Ground097"
+    "Asphalt031", "Ground049A", "Ground097", "WoodFloor040", "Plaster003", "Planks023A"
 )
 foreach ($id in $ids) {
     $dir = Join-Path $dest $id

@@ -2097,97 +2097,6 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         out->actionCenter = tb;
         break;
     }
-    // ------------------------------------------------------------------ 12 Town tree (blue night, multicolour tree, brick block, bare tree)
-    // As the photograph, looking up from the street: the town tree (star at row ~104) on the left, a big bare
-    // tree behind it in the middle and a low two-storey block - white clapboard, then brick - along the bottom
-    // right, all under a deep navy sky. Quiet cards only; the street lies 18.5 m below the lens so the level
-    // camera sees everything from below the horizon, as the tilted photograph does.
-    case 12: {
-        envBlueNight(e); e.sky.moon = 0; e.sky.stars = .15f; e.climate = .5f; e.exposure = 1.4f; e.bloom = 1.0f;
-        e.sky.zenith = {.003f, .007f, .036f}; e.sky.horizon = {.007f, .018f, .075f}; e.sky.groundHaze = {.007f, .018f, .075f};
-        e.skyAmb = {.05f, .07f, .15f}; e.groundAmb = {.05f, .05f, .08f};
-        e.fog = {{.007f, .018f, .075f}, .004f, 0, 60};
-        const float g = -18.5f;
-        // Only a patch of street under the block: anywhere else below the horizon shows the night sky, as the
-        // upward photograph does.
-        k.stat.grid(-12, -72, 48, -24, 60, 48, [g](float x, float z) { return g + .05f * fbm2(x * .2f, z * .2f, 2, 12); },
-                    [](float, float, float, V3) { return Paint{SNOW * .8f, M_SNOW}; });
-        {   // Town tree: ~22 m, dense multicolour bulbs, white star.
-            V3 p{(376 - 640) * 30 / lens.focal, g, -30}; M4 t = M4::trs(p, Q{}, {1.2f, 1, 1.2f});
-            k.add(townTree(s, 1201, 21.9f, &k.lights, &t), t);
-        }
-        // The bare American elm: a fluted trunk flaring smoothly from 6.5 m into 7 gracefully arching main limbs
-        // that spread into a wide vase-shaped crown with a dense, weeping lacework of outer branches catching the
-        // warm street uplight (replaces the sparse multi-stick session-4 crown).
-        {
-            V3 p{(832 - 640) * 60 / lens.focal, g, -60};
-            MeshData elm; Rng er(1203);
-            const V3 barkCol = rgb(0x524236);
-            // Fluted main trunk from ground to 7.2 m
-            std::vector<V3> trPts; std::vector<float> trR;
-            for (int q = 0; q <= 7; q++) {
-                float f = q / 7.f;
-                trPts.push_back({.25f * std::sin(f * 2.1f), f * 7.2f, .15f * std::cos(f * 1.7f)});
-                trR.push_back(mix(.78f, .44f, f) * (q == 0 ? 1.25f : 1.f));
-            }
-            elm.tube(trPts, trR, P(barkCol, M_BARK), 10);
-            // Recursive arching vase branches with weeping fine twig clusters
-            std::function<void(V3, V3, float, float, int)> archBranch = [&](V3 a, V3 dir, float len, float rad, int depth) {
-                std::vector<V3> pts; std::vector<float> rr;
-                V3 cur = a, d = normalize(dir);
-                const int segs = depth >= 3 ? 6 : 4;
-                for (int q = 0; q <= segs; q++) {
-                    float f = q / float(segs);
-                    pts.push_back(cur);
-                    rr.push_back(std::max(.018f, mix(rad, rad * .56f, f)));
-                    // Graceful elm arch: rises steeply then curves outward and droops gently at the outer tips
-                    float droop = depth <= 1 ? -.24f : (depth == 2 ? -.08f : .06f);
-                    V3 horiz = normalize(V3{d.x, 0, d.z} + V3{1e-4f, 0, 0});
-                    d = normalize(d + horiz * (.16f * (depth >= 2 ? 1.f : .5f)) + V3{er.range(-.08f, .08f), droop, er.range(-.08f, .08f)});
-                    cur = cur + d * (len / segs);
-                }
-                elm.tube(pts, rr, P(barkCol * er.range(.85f, 1.15f), M_BARK), depth >= 3 ? 7 : 5);
-                if (depth == 0) return;
-                // Sub-branches from mid-limb and tip for a rich winter lacework silhouette
-                int forks = depth >= 3 ? 3 : 2;
-                for (int q = 0; q < forks; q++) {
-                    float atF = q == 0 ? .58f : (q == 1 ? .82f : 1.f);
-                    size_t idx = std::min(pts.size() - 1, size_t(atF * (pts.size() - 1)));
-                    float spread = (q == 0 ? -.65f : q == 1 ? .65f : er.range(-.35f, .35f));
-                    V3 side = normalize(cross(d, V3{0, 1, 0}) + V3{.01f, 0, .01f});
-                    V3 nd = normalize(d + side * spread + V3{er.range(-.2f, .2f), er.range(.05f, .35f) - (depth == 1 ? .25f : 0.f), er.range(-.2f, .2f)});
-                    archBranch(pts[idx], nd, len * er.range(.62f, .76f), rad * .58f, depth - 1);
-                }
-            };
-            V3 crownBase = trPts.back();
-            for (int q = 0; q < 7; q++) {
-                float a = TAU * q / 7.f + er.range(-.15f, .15f);
-                V3 d = normalize(V3{std::cos(a) * .58f, 1.0f, std::sin(a) * .58f});
-                archBranch(crownBase - V3{0, .4f, 0}, d, er.range(10.5f, 13.5f), .32f, 4);
-            }
-            elm.computeBounds();
-            k.add(elm, M4::translate(p));
-            k.lights.push_back({p + V3{0, 9, 12}, V3{1.45f, 1.05f, .75f} * 48, 36, 0});
-        }
-        // The block: the white clapboard building recedes to the left, the brick one carries on to the right.
-        auto block = [&](float px0, float px1, float d0, float d1, BuildingOpts o) {
-            V3 a{(px0 - 640) * d0 / lens.focal, g, -d0}, b{(px1 - 640) * d1 / lens.focal, g, -d1}, along = b - a;
-            o.w = length(along); V3 nrm = normalize(V3{-along.z, 0, along.x});
-            M4 t = M4::trs((a + b) * .5f - nrm * (o.d * .5f), Q::ry(std::atan2(nrm.x, nrm.z))); k.add(building(s, o, &k.lights, &t), t);
-        };
-        BuildingOpts o; o.d = 9; o.h = 3.7f; o.floors = 2; o.flatRoof = true; o.chimney = false; o.wreath = false; o.lit = false; o.shopfront = false;
-        o.roofSnow = false; o.roof = rgb(0x1c2030);
-        { BuildingOpts w = o; w.wall = rgb(0xdcd8d0); w.wallMat = M_WOOD; w.trim = rgb(0xf0ece4); w.seed = 1202; block(520, 900, 40, 46, w); }
-        { BuildingOpts b = o; b.brick = true; b.wall = rgb(0x8a4a34); b.trim = rgb(0xd8d0c4); b.seed = 1204; block(900, 1240, 46, 47, b); }
-        { BuildingOpts b = o; b.brick = true; b.wall = rgb(0x5a3a30); b.h = 4.2f; b.seed = 1205; block(1240, 1420, 47, 47, b); }
-        // Shop windows and street lamps glow along the bottom of the frame.
-        for (float px : {600.f, 700.f, 860.f, 1010.f, 1160.f}) {
-            float dd = 43; V3 p{(px - 640) * dd / lens.focal, g + 3.2f, -dd + 2.5f};
-            k.lights.push_back({p, V3{1.6f, 1.f, .5f} * 30, 12, .05f});
-        }
-        out->actionCenter = {0, g, -30};
-        break;
-    }
     // ------------------------------------------------------------------ 16 Grand Canyon rim at sunset
     case 16: {
         e.sunDir = normalize({-.85f, .16f, .25f}); e.sunColor = V3{1.6f, .95f, .65f} * 1.5f;
@@ -2328,103 +2237,299 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         out->actionCenter = {0, skiSlopeY(0, -15), -15};
         break;
     }
-    // ------------------------------------------------------------------ 33 Santa's Workshop (cozy North Pole interior)
+    // ------------------------------------------------------------------ 33 Santa's Workshop (photorealistic North Pole interior)
     case 33: {
-        // Warm indoor cozy glow with cool winter twilight peeking through the frosted back picture window.
+        // Cinema warm-vs-cool lighting: cozy amber pendant lamps & crackling hearth firelight balanced against
+        // crisp winter daylight streaming through the back picture window (real winter wonderland photograph!).
         envWarmNight(e);
         e.night = false; e.sky.stars = 0.f; e.climate = 0.f; // no snow falling inside the workshop!
-        e.sunDir = normalize({.35f, .85f, .45f}); e.sunColor = V3{1.45f, 1.15f, .82f} * 1.15f;
-        e.skyAmb = {.34f, .27f, .20f}; e.groundAmb = {.28f, .21f, .16f}; e.rim = {1.0f, .82f, .55f};
-        e.sky.zenith = {.02f, .05f, .16f}; e.sky.horizon = {.08f, .15f, .34f}; e.sky.groundHaze = {.08f, .14f, .28f};
-        e.fog = {{.22f, .16f, .12f}, .003f, 0, 28}; e.exposure = 1.25f; e.bloom = 1.25f;
-        // Pegged warm plank timber floor (y = 0).
-        k.stat.grid(-8, -11.5f, 8, 2, 36, 30, [](float, float) { return 0.f; }, [](float x, float, float z, V3) {
-            int plank = int(std::floor((x + 12.f) * 3.5f));
-            float shade = .86f + .24f * hash01(uint32_t(plank * 31 + int(std::floor(z * .6f)) * 7));
-            return Paint{rgb(0x7c502e) * shade, M_WOOD};
+        e.sunDir = normalize({.28f, .82f, .50f}); e.sunColor = V3{1.12f, .90f, .66f} * .82f;
+        e.skyAmb = {.24f, .21f, .18f}; e.groundAmb = {.20f, .15f, .11f}; e.rim = {.95f, .78f, .56f};
+        e.sky.zenith = {.14f, .24f, .44f}; e.sky.horizon = {.42f, .54f, .72f}; e.sky.groundHaze = {.36f, .46f, .62f};
+        e.fog = {{.18f, .13f, .09f}, .0022f, 0, 32}; e.exposure = 1.04f; e.bloom = .92f;
+        // Real CC0 winter wonderland photograph (1600x900) framed cleanly through the back picture window!
+        // Window opening x in [-2.35,+2.35], y in [1.32,3.55] at z=-10.2 projects to card px [428..852] x [101..302].
+        e.backdrop = {15, 392.f, 52.f, .31f, 1.0f, {.94f, .98f, 1.06f}, 0.f, .96f};
+
+        // Photorealistic wide-plank seasoned honey-pine hardwood floor (M_FLOORWOOD, WoodFloor040 via GIMP 3)
+        // with subtle realistic ambient occlusion darkening near the walls, hearth & room corners.
+        k.stat.grid(-7.0f, -10.6f, 7.0f, 1.8f, 40, 34, [](float, float) { return 0.f; }, [](float x, float, float z, V3) {
+            float wallEdge = std::min(6.35f - std::fabs(x), std::max(0.f, z + 10.15f));
+            float ao = .80f + .22f * smoothstep(0.f, 1.65f, wallEdge);
+            float warmCenter = 1.f + .06f * std::exp(-(x * x * .08f + (z + 6.4f) * (z + 6.4f) * .08f));
+            return Paint{rgb(0xb8844e) * (ao * warmCenter), M_FLOORWOOD};
         });
-        // Cozy timber workshop room: log/wainscot walls, heavy ceiling beams, rafters, shelves & frosted picture window!
+
+        // Cozy timber-framed North Pole workshop room: hand-troweled aged plaster upper walls (M_WORKSHOPWALL),
+        // paneled oak wainscoting & heavy exposed timber posts/beams (M_BENCHWOOD), stone masonry hearth,
+        // deep recessed multi-pane picture window, and heirloom carpenter workbenches!
         MeshData room;
-        const V3 logCol = rgb(0x6e4426), trimCol = rgb(0x4a2c18), plasterCol = rgb(0xe6d8be), stoneCol = rgb(0x6a645c);
-        // Left & right timber walls + wainscot panels.
+        const V3 wallCol   = rgb(0xc2a886); // warm aged parchment limewash plaster (never clips to flat white)
+        const V3 oakPanel  = rgb(0x885c36); // rich seasoned oak wainscot panels
+        const V3 timberCol = rgb(0x56351d); // heavy dark walnut/oak posts, beams, window casing & rails
+        const V3 ceilCol   = rgb(0x644024); // dark planked timber ceiling
+        const V3 benchTop  = rgb(0xa87646); // oil-rubbed oak carpenter tabletops
+
+        // Left & right walls: hand-troweled plaster above, paneled oak wainscoting with stiles/baseboard/chair rail below.
         for (int sd = -1; sd <= 1; sd += 2) {
             float wx = sd * 6.4f;
-            room.box(M4::translate({wx, 2.5f, -4.5f}), {.18f, 2.55f, 7.2f}, P(plasterCol, M_PLASTER));
-            room.box(M4::translate({wx - sd * .14f, .62f, -4.5f}), {.08f, .62f, 7.2f}, P(logCol, M_WOOD));
-            room.box(M4::translate({wx - sd * .16f, 1.26f, -4.5f}), {.10f, .06f, 7.2f}, P(trimCol, M_WOOD));
-        }
-        // Back wall at z = -10.2 with a large recessed multi-pane winter picture window (x in [-2.1, +2.1], y in [1.35, 3.45])!
-        room.box(M4::translate({-4.35f, 2.5f, -10.2f}), {2.25f, 2.55f, .22f}, P(plasterCol, M_PLASTER));
-        room.box(M4::translate({ 4.35f, 2.5f, -10.2f}), {2.25f, 2.55f, .22f}, P(plasterCol, M_PLASTER));
-        room.box(M4::translate({0.f, .68f, -10.2f}), {2.2f, .68f, .22f}, P(logCol, M_WOOD));
-        room.box(M4::translate({0.f, 4.25f, -10.2f}), {2.2f, .82f, .22f}, P(plasterCol, M_PLASTER));
-        // Window frame, deep timber sill & cross muntins looking out onto twilight snowy pines!
-        room.roundBox(M4::translate({0.f, 1.35f, -10.02f}), {2.28f, .07f, .22f}, .02f, P(trimCol, M_WOOD), 1);
-        room.roundBox(M4::translate({0.f, 3.48f, -10.05f}), {2.28f, .08f, .18f}, .02f, P(trimCol, M_WOOD), 1);
-        for (float mx : {-2.15f, -.72f, .72f, 2.15f})
-            room.box(M4::translate({mx, 2.42f, -10.08f}), {.055f, 1.08f, .08f}, P(trimCol, M_WOOD));
-        room.box(M4::translate({0.f, 2.42f, -10.08f}), {2.15f, .048f, .08f}, P(trimCol, M_WOOD));
-        // Snowy sill outside the window + exterior twilight pine trees visible through the glass!
-        room.roundBox(M4::translate({0.f, 1.40f, -10.42f}), {2.2f, .10f, .20f}, .06f, P(SNOW, M_SNOW), 2);
-        k.tree({-1.8f, .2f, -15.5f}, 6.5f, 3381, 1.0f, 1);
-        k.tree({ 1.4f, .2f, -17.0f}, 7.2f, 3382, 1.0f, 1);
-        k.tree({ 0.0f, .2f, -21.0f}, 8.5f, 3383, 1.0f, 0);
-        // Ceiling planks & heavy exposed timber beams overhead (y = 4.65 m).
-        room.box(M4::translate({0.f, 4.82f, -4.5f}), {6.6f, .14f, 7.2f}, P(rgb(0x52341e), M_WOOD));
-        for (float bz : {-3.5f, -6.2f, -8.9f}) {
-            room.roundBox(M4::translate({0.f, 4.55f, bz}), {6.5f, .16f, .18f}, .02f, P(trimCol, M_WOOD), 1);
-            // Warm glowing brass pendant workshop lamps hanging from the center beam!
-            if (bz < -4.0f) {
-                for (float lx : {-2.1f, 0.f, 2.1f}) {
-                    room.cylinder(M4::translate({lx, 3.65f, bz}), .014f, .014f, .88f, P(rgb(0xd4aa3a), M_GOLD), 6);
-                    room.cone(M4::translate({lx, 3.55f, bz}), .26f, .18f, P(rgb(0x1f5634), M_METAL), 14);
-                    room.sphere(M4::trs({lx, 3.50f, bz}, {}, {.07f, .08f, .07f}), P(V3{2.0f, 1.55f, .85f}, M_LAMP), 10, 6);
-                    k.lights.push_back({{lx, 3.35f, bz}, V3{1.85f, 1.30f, .72f} * 2.4f, 12.f, .04f});
-                }
+            room.box(M4::translate({wx, 3.05f, -4.5f}), {.18f, 1.85f, 7.2f}, P(wallCol, M_WORKSHOPWALL));
+            // Recessed wainscot backing + baseboard plinth + profiled chair rail.
+            room.box(M4::translate({wx - sd * .10f, .64f, -4.5f}), {.06f, .64f, 7.2f}, P(oakPanel, M_BENCHWOOD));
+            room.box(M4::translate({wx - sd * .14f, .09f, -4.5f}), {.05f, .09f, 7.2f}, P(timberCol, M_BENCHWOOD));
+            room.roundBox(M4::translate({wx - sd * .15f, 1.28f, -4.5f}), {.08f, .055f, 7.2f}, .015f, P(timberCol, M_BENCHWOOD), 1);
+            // Vertical wainscot panel stiles & heavy structural timber posts with 45-deg ceiling knee-braces!
+            for (float wz = -9.6f; wz <= -2.0f; wz += 1.05f) {
+                room.box(M4::translate({wx - sd * .135f, .66f, wz}), {.035f, .54f, .055f}, P(timberCol, M_BENCHWOOD));
+            }
+            for (float pz : {-3.4f, -6.1f, -9.85f}) {
+                room.roundBox(M4::translate({wx - sd * .18f, 2.35f, pz}), {.12f, 2.35f, .12f}, .018f, P(timberCol, M_BENCHWOOD), 1);
+                // Diagonal timber knee-brace tying wall post to ceiling beam.
+                room.roundBox(M4::trs({wx - sd * .58f, 4.10f, pz}, Q::rz(sd * .78f)), {.075f, .56f, .075f}, .012f, P(timberCol, M_BENCHWOOD), 1);
             }
         }
-        // Festive garland with blinking lights draped across the back wall beam!
-        k.add(stringLights(s, {{-5.8f, 3.95f, -9.85f}, {-2.0f, 3.72f, -9.85f}, {2.0f, 3.72f, -9.85f}, {5.8f, 3.95f, -9.85f}}, 44, 3310u, &k.lights, .22f, false, true), M4{});
-        // Stone hearth & fireplace on the left wall (x = -5.5, z = -7.6) with wooden mantel & red/green Christmas stockings!
-        V3 fp{-5.55f, 0, -7.6f};
-        room.roundBox(M4::translate(fp + V3{0, 1.45f, 0}), {.75f, 1.48f, 1.15f}, .06f, P(stoneCol, M_STONE), 2);
-        room.roundBox(M4::translate(fp + V3{-.15f, 3.65f, 0}), {.55f, 1.15f, .75f}, .05f, P(stoneCol * .92f, M_STONE), 2);
-        room.box(M4::translate(fp + V3{.52f, .52f, 0}), {.30f, .52f, .56f}, P(rgb(0x14100e), M_ROCK)); // firebox opening
-        room.roundBox(M4::translate(fp + V3{.32f, 1.42f, 0}), {.56f, .08f, 1.28f}, .02f, P(trimCol, M_WOOD), 2); // mantel shelf
-        for (int st = 0; st < 3; st++) {
-            float sz = fp.z - .48f + st * .48f;
-            V3 sc = (st & 1) ? rgb(0x1f6838) : rgb(0xb81c24);
-            room.roundBox(M4::trs({fp.x + .88f, 1.18f, sz}, Q::rx(.08f)), {.04f, .16f, .07f}, .02f, P(sc, M_KNIT), 2);
-            room.roundBox(M4::translate({fp.x + .88f, 1.33f, sz}), {.045f, .04f, .075f}, .015f, P(rgb(0xf4f0e6), M_COTTON), 1);
-            room.sphere(M4::trs({fp.x + .88f, 1.02f, sz + .06f}, {}, {.042f, .055f, .09f}), P(sc, M_KNIT), 8, 6);
+
+        // Back wall (z = -10.2) with wide recessed picture window (x in [-2.35, +2.35], y in [1.32, 3.55])!
+        room.box(M4::translate({-4.45f, 3.05f, -10.2f}), {2.10f, 1.85f, .24f}, P(wallCol, M_WORKSHOPWALL));
+        room.box(M4::translate({ 4.45f, 3.05f, -10.2f}), {2.10f, 1.85f, .24f}, P(wallCol, M_WORKSHOPWALL));
+        room.box(M4::translate({ 0.00f, 4.28f, -10.2f}), {2.45f, .73f, .24f}, P(wallCol, M_WORKSHOPWALL));
+        // Full back-wall paneled oak wainscoting (y = 0..1.30), baseboard, chair rail & stiles.
+        room.box(M4::translate({0.f, .65f, -10.12f}), {6.45f, .65f, .10f}, P(oakPanel, M_BENCHWOOD));
+        room.box(M4::translate({0.f, .09f, -10.06f}), {6.45f, .09f, .05f}, P(timberCol, M_BENCHWOOD));
+        room.roundBox(M4::translate({0.f, 1.29f, -10.04f}), {6.45f, .055f, .08f}, .015f, P(timberCol, M_BENCHWOOD), 1);
+        for (float bx = -5.6f; bx <= 5.61f; bx += 1.12f) {
+            room.box(M4::translate({bx, .67f, -10.05f}), {.055f, .54f, .035f}, P(timberCol, M_BENCHWOOD));
         }
-        out->fires.push_back({fp + V3{.58f, .05f, 0}, .68f});
-        // Wall toy shelves on the back left & right packed with colorful wrapped presents!
-        for (float sx : {-3.6f, 3.6f}) {
-            for (float sy : {1.85f, 2.65f}) {
-                room.roundBox(M4::translate({sx, sy, -9.75f}), {1.15f, .04f, .28f}, .01f, P(logCol, M_WOOD), 1);
+        // Heavy timber posts flanking the picture window + ceiling knee-braces.
+        for (int sd = -1; sd <= 1; sd += 2) {
+            room.roundBox(M4::translate({sd * 2.48f, 2.35f, -10.02f}), {.12f, 2.35f, .12f}, .018f, P(timberCol, M_BENCHWOOD), 1);
+            room.roundBox(M4::trs({sd * 2.86f, 4.12f, -10.02f}, Q::rz(-sd * .78f)), {.07f, .52f, .07f}, .012f, P(timberCol, M_BENCHWOOD), 1);
+        }
+
+        // Deep recessed dark-oak picture window casing, profiled sill, slim 3x2 cottage muntins, outer snow bank & icicles!
+        room.roundBox(M4::translate({0.f, 1.32f, -10.04f}), {2.48f, .068f, .26f}, .018f, P(timberCol, M_BENCHWOOD), 2);
+        room.roundBox(M4::translate({0.f, 3.57f, -10.06f}), {2.52f, .085f, .22f}, .018f, P(timberCol, M_BENCHWOOD), 2);
+        room.roundBox(M4::translate({0.f, 3.68f, -10.00f}), {2.62f, .045f, .18f}, .012f, P(timberCol, M_BENCHWOOD), 1);
+        for (float mx : {-2.35f, -.78f, .78f, 2.35f})
+            room.box(M4::translate({mx, 2.44f, -10.14f}), {std::fabs(mx) > 2.f ? .065f : .036f, 1.13f, .08f}, P(timberCol, M_BENCHWOOD));
+        room.box(M4::translate({0.f, 2.44f, -10.14f}), {2.35f, .034f, .08f}, P(timberCol, M_BENCHWOOD));
+        // Soft natural snowbank piled on the outer sill & organic clusters of slender icicles near window corners/muntins!
+        room.roundBox(M4::translate({0.f, 1.40f, -10.38f}), {2.32f, .095f, .16f}, .055f, P(SNOW, M_SNOW), 2);
+        const float icicleX[] = {-2.24f, -2.14f, -2.02f, -1.78f, -.92f, -.80f, -.68f, .64f, .76f, .90f, 1.96f, 2.12f, 2.23f};
+        for (int ic = 0; ic < int(std::size(icicleX)); ic++) {
+            float ix = icicleX[ic];
+            float ih = .10f + .22f * hash01(3390u + uint32_t(ic) * 13u);
+            float ir = .009f + .007f * hash01(3410u + uint32_t(ic) * 7u);
+            room.cone(M4::trs({ix, 3.53f - ih, -10.35f}, Q::rx(PI)), ir, ih, P(rgb(0xd8ecff), M_ICE), 7);
+        }
+        // Soft crisp winter-sky bounce light entering through the picture window!
+        k.lights.push_back({{0.f, 2.35f, -9.45f}, V3{.52f, .74f, 1.05f} * 1.35f, 9.5f, 0.f});
+
+        // Planked timber ceiling & heavy exposed beams overhead (y = 4.58 m).
+        room.box(M4::translate({0.f, 4.82f, -4.5f}), {6.6f, .14f, 7.2f}, P(ceilCol, M_FLOORWOOD));
+        for (float bz : {-3.4f, -6.1f, -8.8f}) {
+            room.roundBox(M4::translate({0.f, 4.56f, bz}), {6.5f, .16f, .19f}, .02f, P(timberCol, M_BENCHWOOD), 1);
+        }
+        // Three warm green-enamel brass workshop pendant lamps suspended cleanly over the central workbenches!
+        for (float lx : {-2.05f, 0.f, 2.05f}) {
+            float bz = -6.1f;
+            room.cylinder(M4::translate({lx, 3.36f, bz}), .014f, .014f, 1.16f, P(rgb(0x2c2824), M_METAL), 8);
+            room.cylinder(M4::translate({lx, 3.36f, bz}), .052f, .038f, .10f, P(rgb(0xd4a838), M_GOLD), 12);
+            room.cone(M4::translate({lx, 3.20f, bz}), .29f, .19f, P(rgb(0x1b4e2e), M_METAL), 18);
+            room.torus(M4::translate({lx, 3.20f, bz}), .29f, .012f, P(rgb(0xd8ae3e), M_GOLD), 18, 6);
+            room.sphere(M4::trs({lx, 3.16f, bz}, {}, {.065f, .078f, .065f}), P(V3{1.85f, 1.42f, .78f}, M_LAMP), 10, 6);
+            // Warm focused downward amber pools illuminating the benches, elves, and hardwood floorboards.
+            k.lights.push_back({{lx, 2.95f, bz}, V3{1.65f, 1.15f, .62f} * 1.95f, 10.5f, .03f});
+        }
+        // Soft warm accent lights toward the left/right back corners (gentle so the plaster never blows out!).
+        k.lights.push_back({{-3.6f, 2.85f, -8.3f}, V3{1.45f, 1.02f, .58f} * 1.05f, 7.5f, .02f});
+        k.lights.push_back({{ 3.6f, 2.85f, -8.3f}, V3{1.45f, 1.02f, .58f} * 1.05f, 7.5f, .02f});
+
+        // Festive evergreen pine garland with blinking warm/multicolour lights draped across the back wall beam!
+        k.add(stringLights(s, {{-5.9f, 4.02f, -9.85f}, {-2.3f, 3.78f, -9.85f}, {2.3f, 3.78f, -9.85f}, {5.9f, 4.02f, -9.85f}}, 46, 3310u, &k.lights, .16f, false, true), M4{});
+
+        // Photorealistic dressed-fieldstone masonry fireplace & hearth on the left wall (x = -5.55, z = -7.6)!
+        {
+            V3 fp{-5.55f, 0.f, -7.6f};
+            Rng sr(3340u);
+            auto stonePaint = [&]() {
+                float u = sr.range(0.f, 1.f);
+                V3 sc = (u < .35f) ? rgb(0x766e64) : (u < .70f) ? rgb(0x635d56) : rgb(0x887a6a);
+                return P(sc * sr.range(.88f, 1.12f), M_STONE);
+            };
+            // Raised flagstone hearth slab extending onto the hardwood floor.
+            room.roundBox(M4::translate(fp + V3{.42f, .06f, 0.f}), {.92f, .065f, 1.38f}, .025f, P(rgb(0x6e6860), M_STONE), 2);
+            // Mortar core chimney backing + staggered 3D dressed fieldstone courses framing the firebox and breast!
+            room.roundBox(M4::translate(fp + V3{-.06f, 1.48f, 0.f}), {.68f, 1.48f, 1.12f}, .04f, P(rgb(0x524c46), M_STONE), 1);
+            room.roundBox(M4::translate(fp + V3{-.18f, 3.68f, 0.f}), {.52f, 1.15f, .76f}, .04f, P(rgb(0x544e48), M_STONE), 1);
+            // Individual protruding fieldstones along the jambs, lintel & chimney breast for authentic masonry depth!
+            for (int row = 0; row < 12; row++) {
+                float ry = .20f + row * .24f;
+                bool upper = row >= 6;
+                float zHalf = upper ? .74f : 1.10f;
+                float xFace = upper ? .34f : .62f;
+                int cols = upper ? 4 : 6;
+                for (int c = 0; c < cols; c++) {
+                    float fz = mix(-zHalf + .14f, zHalf - .14f, (c + .5f + ((row & 1) ? .18f : -.18f)) / float(cols));
+                    if (!upper && ry < 1.05f && std::fabs(fz) < .54f) continue; // open firebox!
+                    float sw = (zHalf * 2.f / float(cols)) * sr.range(.42f, .48f);
+                    room.roundBox(M4::translate(fp + V3{xFace + sr.range(-.02f, .03f), ry, fz}),
+                                  {.09f, .105f, sw}, .028f, stonePaint(), 1);
+                }
+            }
+            // Recessed soot-darkened firebrick firebox cavity.
+            room.box(M4::translate(fp + V3{.26f, .56f, 0.f}), {.32f, .52f, .56f}, P(rgb(0x281a16), M_BRICK));
+            // Wrought-iron hearth grate, brass-topped andirons, stacked firewood logs & glowing ember bed!
+            for (float az : {-.34f, .34f}) {
+                room.box(M4::translate(fp + V3{.58f, .16f, az}), {.24f, .022f, .022f}, P(rgb(0x1e1c1a), M_METAL));
+                room.cylinder(M4::translate(fp + V3{.78f, .13f, az}), .024f, .018f, .24f, P(rgb(0x1e1c1a), M_METAL), 8);
+                room.sphere(M4::trs(fp + V3{.78f, .39f, az}, {}, V3{1, 1, 1} * .038f), P(rgb(0xd8ae40), M_GOLD), 10, 8);
+            }
+            // Three split firewood logs stacked over glowing embers.
+            room.cylinder(M4::trs(fp + V3{.56f, .20f, -.28f}, Q::rx(PI * .5f) * Q::ry(.18f)), .065f, .058f, .56f, P(rgb(0x4a2e1a), M_BARK), 10);
+            room.cylinder(M4::trs(fp + V3{.62f, .20f, -.24f}, Q::rx(PI * .5f) * Q::ry(-.24f)), .060f, .055f, .52f, P(rgb(0x3e2616), M_BARK), 10);
+            room.cylinder(M4::trs(fp + V3{.58f, .29f, -.22f}, Q::rx(PI * .5f) * Q::rz(.12f)), .055f, .052f, .48f, P(rgb(0x523420), M_BARK), 10);
+            room.sphere(M4::trs(fp + V3{.58f, .16f, 0.f}, {}, {.18f, .055f, .28f}), P(V3{1.9f, .55f, .12f}, M_FIRE), 10, 6);
+            out->fires.push_back({fp + V3{.60f, .16f, 0.f}, .72f});
+            // Warm flickering hearth firelight casting orange glow across the rug and oak floorboards!
+            k.lights.push_back({fp + V3{1.15f, .68f, 0.f}, V3{1.95f, .88f, .32f} * 2.2f, 9.5f, .22f});
+
+            // Carved heavy dark-oak mantel beam on sculpted wooden corbel brackets!
+            room.roundBox(M4::translate(fp + V3{.42f, 1.46f, 0.f}), {.48f, .095f, 1.34f}, .022f, P(timberCol, M_BENCHWOOD), 2);
+            for (float cz : {-.86f, .86f}) {
+                room.roundBox(M4::translate(fp + V3{.64f, 1.28f, cz}), {.16f, .13f, .075f}, .02f, P(timberCol, M_BENCHWOOD), 1);
+            }
+            // Evergreen pine garland & two glowing brass candlesticks on the mantel!
+            for (int g = 0; g < 9; g++) {
+                float gz = fp.z - 1.05f + g * .26f;
+                room.sphere(M4::trs({fp.x + .84f, 1.56f, gz}, {}, {.10f, .085f, .14f}), P(rgb(0x1f5228), M_NEEDLES), 8, 6);
+                if (g % 2 == 0)
+                    room.sphere(M4::trs({fp.x + .92f, 1.58f, gz}, {}, V3{1, 1, 1} * .022f), P(rgb(0xc81c24), M_GLOSSY), 6, 4);
+            }
+            for (float cz : {-.98f, .98f}) {
+                room.cylinder(M4::translate({fp.x + .72f, 1.56f, fp.z + cz}), .055f, .022f, .16f, P(rgb(0xd8ae40), M_GOLD), 10);
+                room.cylinder(M4::translate({fp.x + .72f, 1.72f, fp.z + cz}), .020f, .019f, .16f, P(rgb(0xf4eee2), M_GLOSSY), 8);
+                room.sphere(M4::trs({fp.x + .72f, 1.90f, fp.z + cz}, {}, {.016f, .034f, .016f}), P(V3{2.2f, 1.4f, .45f}, M_LAMP), 6, 4);
+            }
+            // Three cozy hand-knitted Christmas stockings hanging from the oak mantel!
+            for (int st = 0; st < 3; st++) {
+                float sz = fp.z - .46f + st * .46f;
+                V3 sc = (st == 1) ? rgb(0x1c6236) : rgb(0xb81a24);
+                room.roundBox(M4::trs({fp.x + .91f, 1.18f, sz}, Q::rx(.06f)), {.038f, .16f, .072f}, .02f, P(sc, M_KNIT), 2);
+                room.roundBox(M4::translate({fp.x + .91f, 1.34f, sz}), {.045f, .042f, .078f}, .015f, P(rgb(0xf4eee4), M_KNIT), 1);
+                room.sphere(M4::trs({fp.x + .91f, 1.01f, sz + .065f}, {}, {.042f, .054f, .092f}), P(sc, M_KNIT), 8, 6);
+            }
+            // Woven crimson, forest-green & cream braided oval hearth rug resting flush on the oak floor!
+            const V3 rugC{fp.x + 2.15f, .009f, fp.z + .15f};
+            room.cylinder(M4::trs(rugC, {}, {1.f, 1.f, 1.42f}), 1.02f, 1.02f, .012f, P(rgb(0x8e1e22), M_KNIT), 28);
+            room.cylinder(M4::trs(rugC + V3{0, .003f, 0}, {}, {1.f, 1.f, 1.42f}), .78f, .78f, .012f, P(rgb(0x215232), M_KNIT), 28);
+            room.cylinder(M4::trs(rugC + V3{0, .006f, 0}, {}, {1.f, 1.f, 1.42f}), .52f, .52f, .012f, P(rgb(0xd4c2a2), M_KNIT), 24);
+            room.cylinder(M4::trs(rugC + V3{0, .009f, 0}, {}, {1.f, 1.f, 1.42f}), .28f, .28f, .012f, P(rgb(0x9a2024), M_KNIT), 20);
+        }
+
+        // Back-wall oak toy shelves supported by real timber brackets, packed with varied gifts, toys & wrapping rolls!
+        for (float sx : {-3.95f, 3.95f}) {
+            for (float sy : {1.88f, 2.72f}) {
+                room.roundBox(M4::translate({sx, sy, -9.76f}), {1.12f, .042f, .28f}, .012f, P(oakPanel, M_BENCHWOOD), 1);
+                // Timber corbel brackets under each shelf (no floating shelves!).
+                for (float bx : {-.82f, .82f}) {
+                    room.roundBox(M4::translate({sx + bx, sy - .13f, -9.90f}), {.038f, .12f, .14f}, .01f, P(timberCol, M_BENCHWOOD), 1);
+                }
                 for (int b = 0; b < 4; b++) {
-                    V3 gc = (b % 3 == 0) ? rgb(0xc21e24) : (b % 3 == 1) ? rgb(0x1e6a3a) : rgb(0x225698);
-                    room.append(giftBox(s, {.17f, .16f, .15f}, gc, rgb(0xe8be44)), M4::translate({sx - .78f + b * .52f, sy + .04f, -9.72f}));
+                    float gx = sx - .80f + b * .52f;
+                    if (sy > 2.4f && b == 2) {
+                        // Stack of colorful wooden alphabet/toy blocks!
+                        room.roundBox(M4::translate({gx - .06f, sy + .11f, -9.74f}), {.075f, .075f, .075f}, .01f, P(rgb(0xc82424), M_PAINT), 1);
+                        room.roundBox(M4::translate({gx + .09f, sy + .11f, -9.74f}), {.075f, .075f, .075f}, .01f, P(rgb(0x2268a4), M_PAINT), 1);
+                        room.roundBox(M4::trs({gx + .01f, sy + .25f, -9.74f}, Q::ry(.25f)), {.070f, .070f, .070f}, .01f, P(rgb(0xe8b434), M_PAINT), 1);
+                    } else if (sy < 2.2f && b == 3) {
+                        // Rolled festive wrapping paper tubes!
+                        room.cylinder(M4::trs({gx, sy + .09f, -9.76f}, Q::rz(PI * .5f) * Q::ry(.18f)), .042f, .042f, .34f, P(rgb(0xb81c24), M_PAINT), 10);
+                        room.cylinder(M4::trs({gx + .02f, sy + .15f, -9.72f}, Q::rz(PI * .5f) * Q::ry(-.14f)), .038f, .038f, .32f, P(rgb(0x1f6e3a), M_PAINT), 10);
+                    } else {
+                        V3 gc = ((b + (sy > 2.4f ? 1 : 0)) % 3 == 0) ? rgb(0xc21e24) : ((b + (sy > 2.4f ? 1 : 0)) % 3 == 1) ? rgb(0x1e6a3a) : rgb(0x225698);
+                        float gh = .14f + .04f * ((b + int(sy)) & 1);
+                        room.append(giftBox(s, {.15f, gh, .14f}, gc, rgb(0xe8be44)), M4::translate({gx, sy + .04f, -9.74f}));
+                    }
                 }
             }
         }
-        // Three sturdy carpenter toy workbenches!
-        auto addBench = [&](V3 bp, float yaw) {
+        // Brass North Pole workshop wall clock mounted on the back plaster wall above the left shelves!
+        {
+            V3 cp{-3.95f, 3.45f, -9.96f};
+            room.cylinder(M4::trs(cp, Q::rx(PI * .5f)), .24f, .24f, .055f, P(rgb(0x4a2c18), M_BENCHWOOD), 24);
+            room.torus(M4::trs(cp + V3{0, 0, .056f}, Q::rx(PI * .5f)), .228f, .018f, P(rgb(0xd8ae40), M_GOLD), 24, 8);
+            room.cylinder(M4::trs(cp + V3{0, 0, .052f}, Q::rx(PI * .5f)), .215f, .215f, .012f, P(rgb(0xf4ece0), M_PLASTER), 24);
+            // 12 crisp clock hour ticks + minute/hour hands reading ~11:50 (almost Christmas midnight!).
+            for (int hr = 0; hr < 12; hr++) {
+                float a = TAU * hr / 12.f;
+                bool major = (hr % 3) == 0;
+                room.box(M4::trs(cp + V3{std::sin(a) * .175f, std::cos(a) * .175f, .068f}, Q::rz(-a)),
+                         {major ? .008f : .005f, major ? .022f : .014f, .004f}, P(rgb(0x1e1814), M_METAL));
+            }
+            room.box(M4::trs(cp + V3{-.038f, .048f, .072f}, Q::rz(.62f)), {.007f, .068f, .004f}, P(rgb(0x181412), M_METAL));
+            room.box(M4::trs(cp + V3{-.018f, .072f, .074f}, Q::rz(.22f)), {.009f, .086f, .004f}, P(rgb(0x181412), M_METAL));
+            room.sphere(M4::trs(cp + V3{0, 0, .076f}, {}, V3{1, 1, 1} * .014f), P(rgb(0xd8ae40), M_GOLD), 8, 6);
+        }
+
+        // Three photorealistic heirloom oak carpenter workbenches (M_BENCHWOOD, Planks023A via GIMP 3)!
+        // Tabletop surface remains at exact y = 0.795 m so choreo.cpp's toy train, rocking horse & nutcracker sit flush.
+        auto addBench = [&](V3 bp, float yaw, int styleKind) {
             MeshData bm;
-            bm.roundBox(M4::translate({0, .74f, 0}), {1.05f, .055f, .48f}, .018f, P(rgb(0x9a6b3e), M_WOOD), 2);
-            for (float lx : {-.92f, .92f}) for (float lz : {-.36f, .36f})
-                bm.roundBox(M4::translate({lx, .36f, lz}), {.055f, .36f, .055f}, .012f, P(trimCol, M_WOOD), 1);
-            bm.roundBox(M4::translate({0, .20f, 0}), {.92f, .035f, .36f}, .01f, P(logCol, M_WOOD), 1);
-            // Tiny paint pots & wooden blocks resting on the benchtop.
-            bm.cylinder(M4::translate({-.76f, .795f, .14f}), .045f, .045f, .08f, P(rgb(0xc81c24), M_GLOSSY), 10);
-            bm.cylinder(M4::translate({-.64f, .795f, .20f}), .042f, .042f, .08f, P(rgb(0x1f6e3c), M_GLOSSY), 10);
-            bm.cylinder(M4::translate({ .72f, .795f, .16f}), .045f, .045f, .08f, P(rgb(0xe8b838), M_GLOSSY), 10);
+            // Thick laminated oak butcher-block tabletop with beveled edges (top surface = 0.745 + 0.050 = 0.795 m).
+            bm.roundBox(M4::translate({0.f, .745f, 0.f}), {1.08f, .050f, .50f}, .014f, P(benchTop, M_BENCHWOOD), 2);
+            // Front & back mortised oak apron rails + side stretchers.
+            bm.roundBox(M4::translate({0.f, .645f,  .37f}), {.92f, .055f, .028f}, .008f, P(oakPanel, M_BENCHWOOD), 1);
+            bm.roundBox(M4::translate({0.f, .645f, -.37f}), {.92f, .055f, .028f}, .008f, P(oakPanel, M_BENCHWOOD), 1);
+            for (float lx : {-.93f, .93f}) {
+                bm.roundBox(M4::translate({lx, .645f, 0.f}), {.028f, .055f, .37f}, .008f, P(oakPanel, M_BENCHWOOD), 1);
+                bm.roundBox(M4::translate({lx, .20f, 0.f}),  {.032f, .035f, .38f}, .008f, P(timberCol, M_BENCHWOOD), 1);
+                for (float lz : {-.38f, .38f}) {
+                    bm.roundBox(M4::translate({lx, .355f, lz}), {.052f, .355f, .052f}, .012f, P(timberCol, M_BENCHWOOD), 1);
+                }
+            }
+            // Slatted oak lower tool shelf (3 real spaced planks instead of one flat slab!).
+            for (float sz : {-.22f, 0.f, .22f}) {
+                bm.roundBox(M4::translate({0.f, .205f, sz}), {.92f, .020f, .095f}, .006f, P(oakPanel, M_BENCHWOOD), 1);
+            }
+            // Front woodworker's vise (oak jaw block + steel leadscrew + turned hardwood tommy bar) on benches 0 & 1!
+            if (styleKind < 2) {
+                float vx = styleKind == 0 ? .56f : -.56f;
+                bm.roundBox(M4::translate({vx, .71f, .535f}), {.22f, .062f, .034f}, .010f, P(timberCol, M_BENCHWOOD), 1);
+                bm.cylinder(M4::trs({vx, .70f, .58f}, Q::rx(PI * .5f)), .018f, .018f, .075f, P(rgb(0x4a4c52), M_STEEL), 10);
+                bm.cylinder(M4::trs({vx, .70f, .605f}, Q::rz(PI * .5f + .35f)), .011f, .011f, .26f, P(benchTop, M_WOOD), 8);
+            }
+            // Authentic tabletop craftsman details (kept near outer bench corners, clear of centered animated toys!).
+            // Ceramic stoneware brush jar + paint pots.
+            bm.cylinder(M4::translate({-.82f, .795f, .16f}), .044f, .048f, .11f, P(rgb(0xc4b69e), M_GLOSSY), 12);
+            bm.cylinder(M4::trs({-.84f, .90f, .15f}, Q::rz(.16f)), .007f, .005f, .14f, P(rgb(0x7c4824), M_WOOD), 6);
+            bm.cylinder(M4::trs({-.80f, .91f, .17f}, Q::rz(-.14f)), .007f, .005f, .15f, P(rgb(0x9a5c2c), M_WOOD), 6);
+            bm.cylinder(M4::translate({-.68f, .795f, .24f}), .038f, .038f, .072f, P(rgb(0xc81c24), M_GLOSSY), 10);
+            bm.cylinder(M4::translate({-.57f, .795f, .26f}), .036f, .036f, .068f, P(rgb(0x1f6e3c), M_GLOSSY), 10);
+            if (styleKind == 0) {
+                // Carpenter's wooden block plane & brass knob + golden wood shavings on the toymaker bench!
+                bm.roundBox(M4::trs({.76f, .825f, .18f}, Q::ry(-.35f)), {.11f, .030f, .042f}, .008f, P(timberCol, M_BENCHWOOD), 1);
+                bm.sphere(M4::trs({.82f, .868f, .16f}, {}, V3{1, 1, 1} * .022f), P(rgb(0xd8ae40), M_GOLD), 8, 6);
+                for (int sh = 0; sh < 5; sh++) {
+                    bm.torus(M4::trs({.58f + sh * .05f, .806f, .28f - (sh & 1) * .06f}, Q::rx(.6f + sh * .4f)), .022f, .005f, P(rgb(0xdfbc7e), M_WOOD), 8, 4);
+                }
+            } else if (styleKind == 1) {
+                // Extra gold paint pot & stacked painted blocks on painter bench!
+                bm.cylinder(M4::translate({.78f, .795f, .18f}), .040f, .040f, .074f, P(rgb(0xe8b838), M_GLOSSY), 10);
+                bm.roundBox(M4::trs({.66f, .835f, .26f}, Q::ry(.28f)), {.042f, .042f, .042f}, .007f, P(rgb(0x2268a4), M_PAINT), 1);
+            } else {
+                // Spools of festive red & gold satin ribbon on the back wrapping bench!
+                bm.cylinder(M4::translate({.74f, .795f, .16f}), .052f, .052f, .09f, P(rgb(0xc41c24), M_CLOTH), 12);
+                bm.cylinder(M4::translate({.86f, .795f, .22f}), .046f, .046f, .08f, P(rgb(0xe8be40), M_GOLD), 12);
+            }
+            // Spare lumber planks & gift box tucked neatly onto the lower shelf!
+            bm.roundBox(M4::translate({-.32f, .248f, 0.f}), {.42f, .024f, .12f}, .005f, P(benchTop, M_BENCHWOOD), 1);
+            bm.append(giftBox(s, {.16f, .15f, .15f}, styleKind == 1 ? rgb(0x1f6a3a) : rgb(0xb81c24), rgb(0xe8be44)), M4::translate({.48f, .225f, 0.f}));
             k.add(bm, M4::trs(bp, Q::ry(yaw)));
         };
-        addBench({-2.05f, 0, -5.85f},  .16f); // Left toymaker bench (toy train + hammering elf)
-        addBench({ 2.00f, 0, -6.10f}, -.18f); // Right painter bench (rocking horse + nutcracker + painter elf)
-        addBench({ 0.05f, 0, -8.35f},  .00f); // Back wrapping bench (presents + runner elf)
+        addBench({-2.05f, 0, -5.85f},  .16f, 0); // Left toymaker bench (toy train + hammering elf)
+        addBench({ 2.00f, 0, -6.10f}, -.18f, 1); // Right painter bench (rocking horse + nutcracker + painter elf)
+        addBench({ 0.05f, 0, -8.35f},  .00f, 2); // Back wrapping bench (presents + runner elf)
         k.add(room);
         // Decorated indoor workshop Christmas tree with blinking lights & heaped presents in the right-back corner!
         V3 treeP{4.45f, 0, -8.25f};

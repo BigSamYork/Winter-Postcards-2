@@ -607,6 +607,60 @@ def make_falls():
     save('falls', *pack(alb, bytes([255]) * (N * N), nx, ny, h, rough))
 
 
+def make_sheep_wool():
+    """Photorealistic crimped sheep fleece: softly warped two-scale wool staples bridged by dense swirling
+    crimped wool fibres, gentle warm lanolin crevice shading, and plush tuft normals."""
+    wx = solid(91, 3.5, 4, turbulent=True)
+    wy = solid(92, 3.5, 4, turbulent=True)
+    # Dense swirling curly wool fibres in 8 angles to bridge staple boundaries with soft fuzzy wool strands.
+    fibres = [streaks(93 + k, 3.5, 18, ang, .65) for k, ang in enumerate((0, 23, 47, 71, 95, 118, 141, 164))]
+    crimp = levels(mix_max(*fibres), 2, 99.0, .82)
+    tuft_n = levels(solid(98, 7.5, 5), 3, 97, .95)
+    fine_n = solid(99, 20.0, 4)
+
+    def worley_domes(grid, seed, warp_amp):
+        rnd = random.Random(seed)
+        pts = [[(gx + rnd.uniform(.10, .90), gy + rnd.uniform(.10, .90)) for gx in range(grid)] for gy in range(grid)]
+        out = bytearray(N * N)
+        inv = grid / float(N)
+        for y in range(N):
+            for x in range(N):
+                i = y * N + x
+                fx = (x + (wx[i] / 255.0 - .5) * warp_amp) * inv
+                fy = (y + (wy[i] / 255.0 - .5) * warp_amp) * inv
+                cx, cy = int(math.floor(fx)), int(math.floor(fy))
+                d1, d2 = 9.0, 9.0
+                for dy in (-1, 0, 1):
+                    row = pts[(cy + dy) % grid]
+                    for dx in (-1, 0, 1):
+                        px, py = row[(cx + dx) % grid]
+                        rx = (cx + dx) + (px - math.floor(px)) - fx
+                        ry = (cy + dy) + (py - math.floor(py)) - fy
+                        d = rx * rx + ry * ry
+                        if d < d1:
+                            d2 = d1; d1 = d
+                        elif d < d2:
+                            d2 = d
+                e = math.sqrt(d2) - math.sqrt(d1)
+                dome = max(0.0, 1.0 - d1 * 1.15)
+                crease = min(1.0, e * 1.9 + .22)
+                out[i] = to8(dome * .48 + crease * .52)
+        return bytes(out)
+
+    macro = worley_domes(8, 101, 42.0)
+    micro = worley_domes(16, 202, 22.0)
+    macro_s = chan(wrapped_blur(from_grey(macro), N, 3.0), 0)
+    micro_s = chan(wrapped_blur(from_grey(micro), N, 1.4), 0)
+    h = bytes(to8(m / 255 * .34 + u / 255 * .18 + t / 255 * .22 + c / 255 * .18 + f / 255 * .08)
+              for m, u, t, c, f in zip(macro_s, micro_s, tuft_n, crimp, fine_n))
+    h = levels(h, 2, 99.2, .88)
+    alb = ramp(h, [(0.0, (176, 166, 148)), (0.35, (212, 204, 188)), (0.72, (238, 232, 220)), (1.0, (252, 249, 242))])
+    nx, ny = normals_from_height(h, N, 3.4)
+    ao = cavity_ao(h, N, 5, 1.15)
+    rough = bytes(to8(.95 - .07 * v / 255) for v in h)
+    save('sheep_wool', *pack(alb, ao, nx, ny, h, rough))
+
+
 # ------------------------------------------------------------------ the layer list
 SCANS = [
     # name,          asset,              options
@@ -629,9 +683,12 @@ SCANS = [
     ('asphalt',      'Asphalt031',       dict(sd=48, desat=.8, contrast=1.4)),
     ('sand',         'Ground049A',       dict(sd=40, desat=.5, contrast=1.2, smooth=1)),
     ('dune',         'Ground097',        dict(sd=64, desat=.7, contrast=1.0)),
+    ('workshop_floor', 'WoodFloor040',   dict(sd=96, strength=.45, desat=.15, contrast=1.30, normal_from_height=2.8, rough_bias=-35, ao_depth=1.8)),
+    ('workshop_wall',  'Plaster003',     dict(sd=64, strength=.65, desat=.65, contrast=1.55, normal_from_height=3.2, ao_depth=1.6)),
+    ('bench_wood',     'Planks023A',     dict(sd=96, strength=.45, desat=.15, contrast=1.35, normal_from_height=2.8, rough_bias=-25, ao_depth=1.8)),
 ]
 MADE = [('felt', make_felt), ('needles', make_needles), ('clay', make_clay), ('cotton', make_cotton), ('ice_rink', make_rink),
-        ('water', make_water), ('falls', make_falls)]
+        ('water', make_water), ('falls', make_falls), ('sheep_wool', make_sheep_wool)]
 
 try:
     t_all = time.time()

@@ -65,7 +65,7 @@ Visits visits(Story story, int plate, uint32_t seed) {
         }
     }
     auto sky = shuffleKey(seed ^ 0x83ed2781u);
-    bool open = plate == 1 || plate == 2 || plate == 12 || plate == 19 || plate == 20 || plate == 23;
+    bool open = plate == 1 || plate == 2 || plate == 19 || plate == 20 || plate == 23;
     v.owl = open && (sky % 13 == 0) && story != Story::Owl;
     if (ticket % 100 >= 54) return v;
     Guest pool[8]; unsigned count = 0;
@@ -88,7 +88,7 @@ const std::vector<Card>& deckCards() {
                                {Story::Market, 25}, {Story::Wreath, 28}, {Story::Cutter, 26}, {Story::Sled, 26}, {Story::Snowman, 4}, {Story::Nativity, 4}, {Story::Gifts, 11},
                                {Story::Sleigh, 5}, {Story::Owl, 14}, {Story::Lantern, 11}, {Story::Pond, 30}, {Story::Village, 31}, {Story::ShoreSkate, 20}, {Story::Yeti, 29},
                                {Story::Bears, 29}, {Story::Peek, 21}, {Story::SkiHill, 32}, {Story::Workshop, 33}};
-        for (int plate : {1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 17, 18, 19, 20, 21}) d.push_back({Story::Quiet, plate});
+        for (int plate : {1, 2, 3, 5, 6, 7, 8, 9, 10, 14, 15, 16, 17, 18, 19, 20, 21}) d.push_back({Story::Quiet, plate});
         return d;
     }();
     return cards;
