@@ -224,12 +224,27 @@ flows (`backdropFlow`: two copies half a cycle apart, as the original moved its 
 - RCDATA 500 + id (colour) and 600 + id (mask); `kBackdrops` in `backdrop.cpp` lists the names.
 - Plate 1 is photo-first (the 3D gorge is kept behind `kGorge3D`); the river plates 6–9/15 flatten their 3D walls.
 
-**Tree cards.** Unlit trees (`Kit::tree`) are real trees cut out of CC0 photographs (`python tools\make_trees.py`:
-the sky grown from the top edge through smooth sky-coloured pixels, only the tree attached to the crown kept),
-drawn as `M_PHOTOTREE` cards turned to the fixed lens. The cards' layer is the quad's object z; they are alpha-tested
-in the depth pre-pass too (`GpuMesh::cutout`). Lit Christmas trees and the photo firs (the Yeti seats stars on them,
-the bears bend round them) stay 3D. RCDATA 700 + layer and 800 + layer; `kTreeCards` (tip height, width) in
-`backdrop.cpp` must match what `make_trees.py` prints.
+**Tree cards.** Unlit trees (`Kit::tree`) are real trees cut out of public-domain / CC0 photographs
+(`python tools\make_trees.py`: the sky grown from the top edge through smooth sky-coloured pixels, only the tree
+attached to the crown kept), drawn as `M_PHOTOTREE` cards turned to the fixed lens (11 cards from 5 photographs:
+9 rimed winter conifers and 3 snow-dusted dark spruces). The cards' layer is the quad's object z; they are
+alpha-tested in the depth pre-pass too (`GpuMesh::cutout`). Because the cards cast no 3D shadow, `buildSet` softly
+darkens snow terrain vertices beneath each card's foot (shifted opposite the sun) as a contact blob shadow. Lit
+Christmas trees and the photo firs (the Yeti seats stars on them, the bears bend round them) stay 3D. RCDATA 700 +
+layer and 800 + layer; `kTreeCards` (tip height, width) in `backdrop.cpp` must match what `make_trees.py` prints.
+
+**Painted signboards (`M_SIGN`, `signTex` on `t8`).** `tools/make_signs.py` renders 20 768 × 256 RGBA PNGs
+(`textures/signs/*.png`, RCDATA 900–919) using Windows' Georgia font (no font files committed): RGB holds the painted
+board, double gold border, corner studs and lettering, while alpha holds the gold-leaf mask so `PS_Mesh` gives
+Storybook a gleaming painted-gold finish and Miniature a warmer hand-painted wood finish. `MeshData::signFace`
+packs `(u, v, layer)` into `b[1..3]` (skinned actor meshes) or `w[0..2]` (rigid static meshes). Layers 0–11 are
+plate 21's 12 Driftless Region town names, chosen per visit (`H(0xc39d5a17) % 12`) in `World::compose`; layers 12–19
+are the Station, Cutter, Sled, Market Stall, Solstice Mill, and Evergreen Express train boards.
+
+**Snow tracks (plate 26).** `World::compose` overlays non-shadowing, low-relief snow-track ribbons flush on `y = 0`
+for plate 26 (`tracks26_cutter`: twin steel-runner ruts with raised snow lips and rhythmic horse hoof prints along
+`ground(640, 494)`; `tracks26_sled`: both diagonal toboggan lanes from `SledHill/hill.hpp` with packed slat beds,
+skeg grooves, snow lips and flanking boot prints), leaving `TreadField` ground height at 0.
 
 ## Studies (`app/tool_main.cpp`)
 

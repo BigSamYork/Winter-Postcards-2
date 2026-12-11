@@ -15,11 +15,19 @@ namespace {
 // Backdrop names by id (1-based): textures/backdrops/<name>_c.jpg and _m.jpg, RCDATA 500 + id and 600 + id.
 const char* const kBackdrops[] = {
     nullptr,
-    "mcdonald",   // 1  plate 22: Lake McDonald and the range, GlacierNPS, public domain
-    "arctic",     // 2  plate 23: clouds and pack ice on the Chukchi Sea, USFWS Alaska, public domain
+    "mcdonald",      // 1  plate 22: Lake McDonald and the range, GlacierNPS, public domain
+    "arctic",        // 2  plate 23: clouds and pack ice on the Chukchi Sea, USFWS Alaska, public domain
     "yellowstone",   // 3  plate 1: the Lower Falls from Lookout Point in snow, YellowstoneNPS, public domain
     "zion",          // 4  plates 6-9, 15: the Towers of the Virgin in spring snow, Zion NP, public domain
     "trempealeau",   // 5  plate 21: the Mississippi and the Minnesota bluffs from the Trempealeau refuge (USFWS), made taller
+    "zion_overlook", // 6  plate 5: The Towers in Snow, ZionNPS, public domain (moonlit canyon walls over black night)
+    "grand_canyon",  // 7  plate 16: Grand Canyon winter-solstice sunset, Grand Canyon NPS, public domain
+    "joshua_tree",   // 8  plate 18: Sunset in Joshua Tree, Unsplash CC0
+    "death_valley",  // 9  plate 19: Mesquite Flat / Death Valley desert range at dusk, CC0
+    "rainier_peak",  // 10 plates 11, 25: Mount Rainier in Winter, NPS, public domain
+    "robson_ridge",  // 11 plates 2, 29, 24, 17: Mount Robson snowy alpine massif, Unsplash CC0
+    "superior_shore",// 12 plates 14, 20: Pictured Rocks Lake Superior headland, Public domain
+    "alpine_crest",  // 13 plates 4, 26, 10, 28, 31, 13, 30: snowy alpine crest above winter pines, Unsplash CC0
 };
 
 struct Image { UINT w = 0, h = 0; std::vector<uint8_t> rgba; };
@@ -127,6 +135,12 @@ const TreeCard kTreeCards[] = {
     {"fir_rime_big", .849f, .91f, true},
     {"fir_rime_c", .632f, .95f, true},
     {"spruce_pair", .966f, .92f, false},
+    {"pine_yosemite_r", .981f, .512f, true},
+    {"pine_yosemite_l", 1.000f, .660f, true},
+    {"spruce_norris_a", .973f, .951f, true},
+    {"spruce_norris_b", .977f, .818f, true},
+    {"spruce_dark_l", .661f, .914f, false},
+    {"spruce_dark_r", .675f, .891f, false},
 };
 constexpr int kCardW = 512, kCardH = 1024;
 
@@ -190,5 +204,54 @@ ID3D11ShaderResourceView* treeCardsTexture(Gpu& g) {
 }
 
 const TreeCard* treeCards(int& count) { count = int(std::size(kTreeCards)); return kTreeCards; }
+
+namespace {
+// tools/make_signs.py outputs: textures/signs/<name>.png, RCDATA 900 + layer.
+const char* const kSignNames[] = {
+    "town_00", "town_01", "town_02", "town_03", "town_04", "town_05",
+    "town_06", "town_07", "town_08", "town_09", "town_10", "town_11",
+    "station", "cutter", "sled", "stall", "mill", "loco", "tender", "coach",
+};
+constexpr int kSignW = 768, kSignH = 256;
+
+bool loadSignLayer(int layer, Image& out) {
+    char dir[MAX_PATH]{};
+    if (GetEnvironmentVariableA("WP_TEXTURE_DIR", dir, MAX_PATH) > 0) {
+        std::ifstream f(std::string(dir) + "\\signs\\" + kSignNames[layer] + ".png", std::ios::binary);
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        if (!bytes.empty()) return decode(bytes.data(), bytes.size(), out);
+    }
+    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(900 + layer), MAKEINTRESOURCEW(10));
+    if (!r) return false;
+    HGLOBAL h = LoadResource(nullptr, r);
+    return decode(LockResource(h), SizeofResource(nullptr, r), out);
+}
+
+ComPtr<ID3D11ShaderResourceView> buildSigns(Gpu& g) {
+    const int n = int(std::size(kSignNames));
+    std::vector<std::vector<Image>> chains;
+    for (int l = 0; l < n; l++) {
+        Image img;
+        if (!loadSignLayer(l, img) || img.w != kSignW || img.h != kSignH) return nullptr;
+        chains.push_back(mipChain(std::move(img), true));
+    }
+    D3D11_TEXTURE2D_DESC td{}; td.Width = kSignW; td.Height = kSignH; td.MipLevels = UINT(chains[0].size()); td.ArraySize = UINT(n);
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    std::vector<D3D11_SUBRESOURCE_DATA> init;
+    for (auto& ch : chains) for (auto& m : ch) init.push_back({m.rgba.data(), m.w * 4, 0});
+    ComPtr<ID3D11Texture2D> tex; if (FAILED(g.dev->CreateTexture2D(&td, init.data(), &tex))) return nullptr;
+    ComPtr<ID3D11ShaderResourceView> srv; if (FAILED(g.dev->CreateShaderResourceView(tex.Get(), nullptr, &srv))) return nullptr;
+    return srv;
+}
+} // namespace
+
+ID3D11ShaderResourceView* signCardsTexture(Gpu& g) {
+    static std::mutex lock;
+    static ComPtr<ID3D11ShaderResourceView> srv;
+    static bool tried = false;
+    std::lock_guard<std::mutex> hold(lock);
+    if (!tried) { tried = true; srv = buildSigns(g); }
+    return srv.Get();
+}
 
 } // namespace wp

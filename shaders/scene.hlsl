@@ -43,6 +43,8 @@ Texture2D<float4> backdropTex : register(t5);
 Texture2DArray<float4> treeTex : register(t6);
 // The backdrop's moving water: r river, g falls (src/render/backdrop.hpp).
 Texture2D<float4> backdropAnim : register(t7);
+// Painted wooden signboards (M_SIGN, src/render/backdrop.hpp): rgb painted board/lettering, a gold-leaf mask.
+Texture2DArray<float4> signTex : register(t8);
 SamplerComparisonState shadowCmp : register(s0);
 SamplerState linearClamp : register(s1);
 SamplerState wrapAniso : register(s2);
@@ -490,13 +492,33 @@ Surf material(PSIn i, float3 V) {
     bool mini = STYLE > .5;
     gObjScale = max(length(i.ax), 1e-4);
     gWdx = ddx(wp); gWdy = ddy(wp); gOdx = ddx(op) * gObjScale; gOdy = ddy(op) * gObjScale;
+    float2 sdx = ddx(i.flow.xy), sdy = ddy(i.flow.xy);
     { float3 ax = normalize(i.ax + 1e-7), ay = normalize(i.ay - ax * dot(i.ay, ax) + 1e-7); gObj = float3x3(ax, ay, cross(ax, ay)); }
     bool tex = TEX_ON;
     s.albedo = i.col.rgb; s.n = N; s.rough = .7; s.spec = .03; s.wrap = .15; s.sheen = 0; s.sss = 0; s.sssColor = 0;
     s.emit = 0; s.rim = .35; s.glint = 0; s.ao = 1; s.foam = 0; s.specMax = 1e9; s.hairT = 0; s.aniso = 0;
     // Texture strengths: the storybook surfaces are smoother, the miniature's are hand-made objects.
     float kS = mini ? 1 : .7;
-    if (m == 44) { // a tree cut out of a photograph, lit as a soft volume: the photograph carries its own shading
+    if (m == 45) { // painted wooden signboard (textures/signs): wood board + gold-leaf / hand-painted lettering
+        float4 sg = signTex.SampleGrad(wrapAniso, float3(saturate(i.flow.xy), round(i.flow.z * 255)), sdx, sdy);
+        float gold = sg.a;
+        s.albedo = sg.rgb * i.col.rgb;
+        s.rough = lerp(mini ? .62 : .48, mini ? .38 : .22, gold);
+        s.spec = lerp(.04, mini ? .45 : .82, gold);
+        s.wrap = lerp(.18, .08, gold);
+        s.rim = lerp(.12, .32, gold);
+        s.glint = mini ? gold * .25 : 0;
+        // Gentle self-lit sheen on the gold lettering so night signs remain legible in street/moonlight.
+        s.emit = sg.rgb * gold * (mini ? .14 : .12);
+        if (tex) {
+            Tex wd = texObject(T_WOOD_PAINT, op + var * 2.9, N, 1.1);
+            float bk = (1 - gold * .75) * (mini ? .55 : .28);
+            s.albedo *= lerp(1, wd.alb / max(texMean(T_WOOD_PAINT), .02), bk);
+            s.n = normalize(s.n + (wd.n - N) * (mini ? .55 : .25) * (1 - gold * .5));
+        } else if (mini) {
+            s.n = bumpNormal(N, wp, 60, .12 * (1 - gold * .5));
+        }
+    } else if (m == 44) { // a tree cut out of a photograph, lit as a soft volume: the photograph carries its own shading
         float4 ph = photoTreeAt(i.opos);
         clip(ph.a - .5);
         // The photographs' shadows are blue with their clear skies; part of that cast goes, so the set's light colours them.

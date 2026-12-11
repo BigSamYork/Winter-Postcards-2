@@ -24,6 +24,13 @@ TREES = {
     'fir_rime_a': dict(src='tree_fir_cold.jpg', crop=(2600, 940, 3060, 1560), sky='blue', key=(.08, .18), fade=.10),
     'fir_rime_b': dict(src='tree_fir_cold.jpg', crop=(3020, 940, 3420, 1560), sky='blue', key=(.08, .18), fade=.10),
     'fir_rime_c': dict(src='tree_fir_cold.jpg', crop=(3400, 900, 3840, 1500), sky='blue', key=(.08, .18), fade=.10),
+    # Session 10 tree cards (CC0 / Yellowstone NPS PD)
+    'pine_yosemite_r': dict(src='tree_yosemite.jpg', crop=(3180, 20, 3840, 2500), sky='blue', key=(.08, .18), fade=.10),
+    'pine_yosemite_l': dict(src='tree_yosemite.jpg', crop=(0, 0, 860, 2500), sky='blue', key=(.08, .18), fade=.12),
+    'spruce_norris_a': dict(src='tree_norris_canyon.jpg', crop=(120, 20, 1200, 2200), sky='norris', key=(.06, .15), fade=.10, flat=.035),
+    'spruce_norris_b': dict(src='tree_norris_canyon.jpg', crop=(1220, 220, 2060, 2200), sky='norris', key=(.06, .15), fade=.10, flat=.035),
+    'spruce_dark_l': dict(src='tree_two_spruce.jpg', crop=(140, 340, 1660, 2520), sky='dark', key=(.10, .24), fade=.10, flat=.045),
+    'spruce_dark_r': dict(src='tree_two_spruce.jpg', crop=(1960, 20, 3800, 2520), sky='dark', key=(.10, .24), fade=.10, flat=.045),
 }
 
 
@@ -58,6 +65,12 @@ def cut(cfg):
     chroma = a.max(axis=2) - a.min(axis=2)
     if cfg['sky'] == 'blue':
         seed = (b - (r + g) * .5 > .08) & (b > r + .06)
+    elif cfg['sky'] == 'norris':
+        # Cool grey-blue winter sky behind heavily snow-draped white conifers (sky is darker & bluer than snow).
+        seed = (b > r + .035) & (lum > .38) & (lum < .76) & (chroma < .18)
+    elif cfg['sky'] == 'dark':
+        # Blue-and-white cloudy sky behind dark green spruces: either sky-blue or bright smooth cloud.
+        seed = ((b - (r + g) * .5 > .06) & (b > r + .04)) | ((lum > .46) & (b >= r - .02))
     else:
         seed = (lum > np.percentile(lum, 85) - .04) & (chroma < .08)
     # Only trust sky seeds that are part of a smooth area.

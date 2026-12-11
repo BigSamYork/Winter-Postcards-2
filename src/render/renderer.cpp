@@ -323,9 +323,10 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
     ID3D11SamplerState* samps[3] = {cmpSampler.Get(), linSampler.Get(), wrapSampler.Get()};
     c->PSSetSamplers(0, 3, samps);
     c->PSSetShaderResources(0, 3, nullSRV);
-    ID3D11ShaderResourceView* texSRV[5] = {matTex.albedo.Get(), matTex.surface.Get(), backdropSRV, treeCardsTexture(*gpu),
-                                           f.backdrop.id > 0 ? backdropAnimTexture(*gpu, f.backdrop.id) : nullptr};
-    c->PSSetShaderResources(3, 5, texSRV);
+    ID3D11ShaderResourceView* texSRV[6] = {matTex.albedo.Get(), matTex.surface.Get(), backdropSRV, treeCardsTexture(*gpu),
+                                           f.backdrop.id > 0 ? backdropAnimTexture(*gpu, f.backdrop.id) : nullptr,
+                                           signCardsTexture(*gpu)};
+    c->PSSetShaderResources(3, 6, texSRV);
 
     // ---- shadow cascades (casters only)
     std::vector<char> visMask;

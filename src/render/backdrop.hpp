@@ -24,4 +24,9 @@ ID3D11ShaderResourceView* treeCardsTexture(Gpu& gpu);
 struct TreeCard { const char* name; float tip, width; bool rimed; };
 const TreeCard* treeCards(int& count);
 
+// Painted signboards (tools/make_signs.py): a Texture2DArray of 768 x 256 RGBA PNGs (colour in sRGB, gold-leaf
+// lettering mask in alpha), RCDATA 900 + layer (textures/signs/<name>.png). Layers 0..11 are plate 21's 12 Driftless
+// town names; 12 station, 13 cutter, 14 sled, 15 market stall, 16 mill, 17 loco, 18 tender, 19 coach.
+ID3D11ShaderResourceView* signCardsTexture(Gpu& gpu);
+
 } // namespace wp
