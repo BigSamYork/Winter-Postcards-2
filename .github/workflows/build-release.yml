@@ -67,7 +67,7 @@ jobs:
 
   build-macos:
     needs: [build-shaders]
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -98,10 +98,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: macos-universal
-          path: |
-            out/macos/WinterPostcards-macOS-Universal.zip
-            /tmp/smoke_p14.png
-          if-no-files-found: warn
+          path: out/macos/WinterPostcards-macOS-Universal.zip
+
+      - name: Upload macOS smoke render
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-smoke
+          path: /tmp/smoke_p14.png
+          if-no-files-found: ignore
 
   build-linux:
     needs: [build-shaders]
@@ -151,9 +156,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64
-          path: |
-            out/linux/WinterPostcards-Linux-x86_64.tar.gz
-            /tmp/smoke_linux_p14.png
+          path: out/linux/WinterPostcards-Linux-x86_64.tar.gz
+
+      - name: Upload Linux smoke render
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-smoke
+          path: /tmp/smoke_linux_p14.png
 
   publish-release:
     needs: [build-windows, build-macos, build-linux]

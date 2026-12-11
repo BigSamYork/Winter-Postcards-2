@@ -30,7 +30,7 @@ $env:LIB = "$msvc\lib\x64;$k\Lib\$sv\ucrt\x64;$k\Lib\$sv\um\x64"
 
 New-Item -ItemType Directory -Force out\obj | Out-Null
 $opt = if ($Config -eq "Debug") { @("/Od", "/Zi", "/D_DEBUG") } else { @("/O2", "/DNDEBUG") }
-$srcs = Get-ChildItem src -Recurse -Filter *.cpp | Where-Object { $_.Name -notlike "*_main.cpp" } | ForEach-Object { $_.FullName }
+$srcs = Get-ChildItem src -Recurse -Filter *.cpp | Where-Object { $_.Name -notlike "*_main.cpp" -and $_.FullName -notmatch "\\(linux|macos)\\" } | ForEach-Object { $_.FullName }
 $mains = Get-ChildItem src\app -Filter *_main.cpp | ForEach-Object { $_.FullName }
 $libs = @("d3d11.lib", "dxgi.lib", "d3dcompiler.lib", "windowscodecs.lib", "ole32.lib", "oleaut32.lib", "user32.lib", "gdi32.lib", "shell32.lib", "advapi32.lib", "d2d1.lib", "dwrite.lib", "winmm.lib", "uuid.lib")
 # Control Flow Guard, ASLR (high entropy) and DEP: the standard hardening of a modern Windows executable.
