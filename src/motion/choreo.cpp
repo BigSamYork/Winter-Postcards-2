@@ -101,6 +101,46 @@ void collection(const Scene& s, std::vector<Draw>& out) {
     // Magi pass in front of the round firs (the original's flat tree cards stood among them). A rigid move keeps
     // every planted foot.
     if (s.story == Story::Nativity && s.plate == 4) for (size_t i = cast; i < out.size(); i++) out[i].pose.world.z += kNativityForward;
+    // Winter Postcards 2 (3D): in Gifts on plate 11, all five roadWalkers and ParcelVisit share AvenueTurn's single
+    // cross-street row (py 591), so opposite-direction walkers pass head-on through each other at the frame edge.
+    // Give each roadWalker (and walker 2's carried lantern) a fixed rigid z-lane inside the 4 m cross-street gap,
+    // leaving ParcelVisit at z + 0 and keeping every planted foot intact. Also pause Claudia's departure in
+    // ParcelVisit by 2.0 s at t = 17.85 (after her wave ends and before her exit turn starts) so her rightward exit
+    // clears the courier's leftward exit instead of crossing through him at t = 21.0.
+    if (s.story == Story::Gifts && s.plate == 11 && out.size() >= cast + 6) {
+        constexpr float kCrossSlots[2][5] = {
+            {-0.60f, 0.60f, -1.18f, 1.18f, -1.68f},
+            { 0.60f, -0.60f, 1.18f, -1.18f, 1.68f},
+        };
+        // Keep roadWalker lanes 2 and 3 clear of ParcelVisit's meeting spot in the centre of the avenue.
+        constexpr float kLaneDx[5] = {0.f, 0.f, -2.10f, 1.45f, 0.f};
+        constexpr size_t kWalkerIdx[5] = {0, 1, 2, 4, 5};
+        int sideCount[2] = {0, 0};
+        for (int lane = 0; lane < 5; ++lane) {
+            int si = (((s.seed >> (lane + 2)) ^ lane) & 1) ? 1 : 0;
+            float dx = kLaneDx[lane], dz = kCrossSlots[si][sideCount[si]++];
+            out[cast + kWalkerIdx[lane]].pose.world.x += dx;
+            out[cast + kWalkerIdx[lane]].pose.world.z += dz;
+            if (lane == 2 && out[cast + 3].model == 10) {
+                out[cast + 3].pose.world.x += dx;
+                out[cast + 3].pose.world.z += dz;
+            }
+        }
+        if (s.time > 17.85 && s.time <= 44.0) {
+            for (size_t i = cast + 6; i < out.size(); ++i) {
+                if (out[i].group == Group::Cast && out[i].model == town::Claudia) {
+                    float tc = float(s.time < 19.85 ? 17.85 : s.time - 2.0);
+                    town::ParcelVisit pv(s);
+                    auto a = pv.body(0, tc), b = pv.body(1, tc);
+                    auto p = pv.parcels(a, b, tc);
+                    pv.hands(b, 1, tc, p);
+                    out[i].pose = b.pose;
+                    out[i].scale = b.scale;
+                    break;
+                }
+            }
+        }
+    }
     depot::perform(s, out); sled_hill::perform(s, out);
     if (s.story == Story::ShoreSkate) superior::perform(s, out, kShoreScarf);
     town::backgroundSnowballs(s, out);
@@ -224,6 +264,218 @@ void choreograph(const ChoreoIn& in, ChoreoOut& o) {
         for (auto& d : draws) d.member = members[int(d.group)][d.model & 255]++;
     }
     for (auto& d : draws) o.actors.push_back(convert(d, groupOf(d.group)));
+}
+
+void choreographWipe(WipeKind kind, float t, float dir, uint32_t seed, WipeChoreo& out) {
+    out.actors.clear();
+    t = clamp(t, 0.f, 1.f);
+    const float sgn = dir >= 0.f ? 1.f : -1.f;
+    const float dur = 3.2f;
+    const float time = t * dur;
+    std::vector<Draw> draws;
+    draws.reserve(24);
+
+    // Helper: rigid 180-deg Y rotation around (0, 0, zPivot) to flip +X rigs to -X cleanly.
+    auto flipToLeft = [](std::vector<Draw>& ds, float zPivot) {
+        for (auto& d : ds) {
+            d.pose.world.x = -d.pose.world.x;
+            d.pose.world.z = 2.f * zPivot - d.pose.world.z;
+            d.pose.yaw += pi;
+        }
+    };
+
+    // Helper: 4-legged quadruped walk/trot cycle on fauna::rigs[model] facing +Z.
+    auto quadWalk = [&](unsigned model, V pos, float yaw, float scale, float speed, float strideLen, float duty, float lift, float phaseOff, float glance, unsigned member) {
+        const auto& j = fauna::rigs[model];
+        Draw d; d.group = Group::Wildlife; d.model = model; d.scale = scale; d.member = member;
+        auto& p = d.pose; p.world = pos; p.yaw = yaw;
+        float cycle = (time * speed / strideLen) + phaseOff;
+        float beat = float(fauna::wrap(cycle, 1.0)) * 2.f * pi;
+        const float onset[4] = {.83f, .33f, 0.f, .50f};
+        bool bear = (model == fauna::Sow || model == fauna::Cub);
+
+        V soles[4]; float swing[4];
+        for (int k = 0; k < 4; ++k) {
+            float u = float(fauna::wrap(cycle + onset[k], 1.0));
+            float sw = sat((u - duty) / (1.f - duty));
+            float arc = std::sin(pi * sw);
+            swing[k] = arc;
+            // Local Z travel: stance sweeps backward from +stride/2 to -stride/2; swing recovers forward.
+            float zOff = (u < duty) ? strideLen * (0.5f - u / duty) : strideLen * (-0.5f + ease(sw));
+            V base = j[5 + 3 * k];
+            soles[k] = {base.x, lift * arc * arc, base.z + zOff / scale};
+        }
+        Rot body = rz((bear ? .032f : .020f) * std::sin(beat)) * rx(.028f * std::cos(2.f * beat));
+        V root = j[0] + V{(bear ? .020f : .012f) * std::sin(beat), -.032f + .022f * std::cos(2.f * beat), 0};
+        for (int k = 0; k < 4; ++k) {
+            int i = 3 + 3 * k;
+            V h = root + body(j[i] - j[0]), e = soles[k] + V{0, j[i + 2].y, 0};
+            float reach = (len(j[i + 1] - j[i]) + len(j[i + 2] - j[i + 1])) * .996f;
+            float dx = h.x - e.x, dz = h.z - e.z;
+            root.y -= std::max(0.f, h.y - e.y - std::sqrt(std::max(.0001f, reach * reach - dx * dx - dz * dz)));
+        }
+        p.bones[0] = attach(j[0], root, body);
+        Rot neck = body * ry(glance * 0.45f) * rx(bear ? .08f : -.04f + .035f * std::cos(2.f * beat));
+        Rot head = body * ry(glance) * rx(bear ? .06f : -.02f + .04f * std::cos(2.f * beat));
+        p.bones[1] = attach(j[1], p.bones[0](j[1]), neck);
+        p.bones[2] = attach(j[2], p.bones[1](j[2]), head);
+        p.bones[15] = p.bones[2];
+        p.bones[16] = attach(j[16], p.bones[0](j[16]), body * ry(.16f * std::sin(time * 2.8f + phaseOff * 6.f)));
+        for (int k = 0; k < 4; ++k) {
+            int i = 3 + 3 * k;
+            V h = p.bones[0](j[i]);
+            Rot paw = rx(-.16f * swing[k]);
+            V e = soles[k] + paw({0, j[i + 2].y, 0});
+            V pole{0, 0, k >= 2 ? 1.f : -1.f};
+            fauna::chain(p, j, i, h, e, pole, paw);
+        }
+        draws.push_back(d);
+    };
+
+    switch (kind) {
+    case WipeKind::Claudia: {
+        const float z = -3.50f;
+        out.lens = {300, 1200, 1.06f};
+        const float x0 = -2.55f, x1 = 2.55f;
+        const float speed = (x1 - x0) / dur;
+        auto travel = [&](float tt) -> town::Path {
+            float x = sgn * (x0 + speed * tt);
+            float yaw = sgn > 0 ? (pi * 0.5f - 0.22f) : (-pi * 0.5f + 0.22f);
+            return {{x, 0, z}, yaw};
+        };
+        auto cur = travel(time);
+        town::Rig r(town::Claudia, cur.p, cur.yaw, 1.0f);
+        auto gait = town::walkStyle(town::Claudia, seed);
+        gait.period = 0.92f; // brisk walk past the lens
+        float beat = gait.beat(time, 1.0f), arm = gait.arm * beat, sway = gait.sway * beat;
+        float glance = -sgn * 0.42f * std::sin(pi * t);
+        r.begin(r.local(town::walkSole(travel, time, 0, gait, .095f)),
+                r.local(town::walkSole(travel, time, 1, gait, .095f)),
+                .028f, .065f, .055f * sway, glance - .06f * sway, .02f * std::sin(time * 1.4f), .65f * sway, 1.0f);
+        r.palm(0, r.walkHand(0, arm));
+        r.palm(1, r.walkHand(1, arm));
+        r.emit(draws);
+        // Keep Claudia's canonical leggings (or snow pants on odd seeds) for a crisp close-up silhouette.
+        if (seed & 1u) { Draw pants = draws.back(); pants.model = 29; draws.push_back(pants); }
+        out.wipeEdgeX = out.lens.project({cur.p.x - sgn * 0.10f, 1.06f, z}).x / 1280.f;
+        out.softness = 0.075f;
+        break;
+    }
+    case WipeKind::HorseSleigh: {
+        const float z = -5.15f;
+        out.lens = {300, 1200, 1.22f};
+        // Horse sits +3.02 m ahead of sleigh seat; total rig spans [seat-1.3, seat+4.3].
+        const float seat0 = -7.55f, seat1 = 4.45f;
+        const float dist = (seat1 - seat0) * t;
+        const float seatX = seat0 + dist;
+        village_pose::cutterRig(draws, {seatX, 0, z}, dist, time);
+        if (sgn < 0) flipToLeft(draws, z);
+        // Wipe line tracks the broad sleigh cabin so the horse enters over src0 and the sleigh sweeps src1 in.
+        out.wipeEdgeX = out.lens.project({sgn * (seatX + 0.55f), 1.22f, z}).x / 1280.f;
+        out.softness = 0.090f;
+        break;
+    }
+    case WipeKind::SantaSleigh: {
+        const float z = -5.45f;
+        out.lens = {300, 1200, 1.15f};
+        const float a0 = -7.85f, a1 = 4.55f;
+        const float ax = a0 + (a1 - a0) * t;
+        const float ay = 0.48f + 0.28f * (t - 0.5f) + 0.10f * std::sin(pi * t);
+        const V anchor{ax, ay, z};
+
+        // Santa's sleigh + seated waving Santa (from cast.hpp santa())
+        town::prop(draws, 15, anchor, 1.0f).shadow = true;
+        town::Rig sr(2, anchor + V{.11f, .58f, 0}, pi * .5f, .83f);
+        sr.begin({.115f, -.54f, .30f}, {-.115f, -.54f, .30f}, .27f, .07f, 0, .28f, -.04f, .10f * std::sin(time * 2.f));
+        sr.palm(1, sr.shoulder(1) + V{-.06f, -.21f, .27f});
+        sr.palm(0, sr.shoulder(0) + V{.25f, .16f + .05f * std::sin(time * 5.f), .12f});
+        sr.emit(draws, true);
+
+        // 4 galloping harnessed reindeer in 2 ranks of 2 + leather traces (from wildlife.hpp flight())
+        const auto& j = fauna::rigs[fauna::Harnessed];
+        V hitch[2] = {anchor + V{.74f, .10f, -.28f}, anchor + V{.74f, .10f, .28f}};
+        for (int k = 0; k < 4; ++k) {
+            int rank = k / 2; float side = k % 2 ? 1.f : -1.f;
+            float wing = float(fauna::wrap(time * 1.45 + rank * .24 + k * .14, 1.0)) * 2.f * pi;
+            Draw d; d.group = Group::Wildlife; d.model = fauna::Harnessed; d.scale = .70f; d.member = unsigned(k);
+            auto& p = d.pose;
+            p.world = anchor + V{1.95f + rank * 1.85f + side * .18f, .12f * rank - .46f + .075f * std::sin(wing), side * .52f};
+            p.yaw = pi * .5f + side * .045f;
+            Rot body = rx(-.11f + .065f * std::sin(wing)); p.bones[0] = attach(j[0], j[0], body);
+            Rot n = body * rx(-.065f); p.bones[1] = attach(j[1], p.bones[0](j[1]), n);
+            Rot head = n * ry(.05f * std::sin(wing)); p.bones[2] = attach(j[2], p.bones[1](j[2]), head);
+            p.bones[15] = p.bones[2]; p.bones[16] = p.bones[0];
+            for (int a = 0; a < 4; ++a) {
+                int i = 3 + a * 3; bool fore = a < 2;
+                float ph = wing + (a % 2) * .74f + (fore ? 0.f : 2.63f);
+                V root = p.bones[0](j[i]), to = root + V{0, -.60f + .20f * std::cos(ph), .34f * std::sin(ph)};
+                fauna::chain(p, j, i, root, to, {0, 0, fore ? -1.f : 1.f}, rx(.40f + .44f * std::cos(ph)));
+            }
+            draws.push_back(d);
+            V collar = p.world + ry(p.yaw)(p.bones[0]({-side * .221f, 1.13f, .48f}) * d.scale);
+            V from = hitch[k % 2], diff = collar - from; hitch[k % 2] = collar;
+            Draw trace; trace.group = Group::Wildlife; trace.model = fauna::Trace; trace.shadow = false;
+            trace.scale = len(diff); trace.pose.world = from; trace.pose.bones[0].r = aim({0, 0, 1}, unit(diff));
+            draws.push_back(trace);
+        }
+        if (sgn < 0) flipToLeft(draws, z);
+        out.wipeEdgeX = out.lens.project({sgn * (ax + 0.55f), ay, z}).x / 1280.f;
+        out.softness = 0.105f;
+        break;
+    }
+    case WipeKind::Deer: {
+        const float z = -4.25f;
+        out.lens = {300, 1200, 1.10f};
+        const float x = sgn * (-3.55f + 7.10f * t);
+        const float yaw = sgn > 0 ? (pi * 0.5f - 0.14f) : (-pi * 0.5f + 0.14f);
+        float glance = -sgn * 0.25f * std::sin(pi * t);
+        quadWalk(fauna::Hind, {x, 0, z}, yaw, 1.00f, 2.25f, 0.88f, 0.58f, 0.14f, 0.1f, glance, 0);
+        out.wipeEdgeX = out.lens.project({x - sgn * 0.18f, 1.10f, z}).x / 1280.f;
+        out.softness = 0.085f;
+        break;
+    }
+    case WipeKind::Bear: {
+        const float z = -3.85f;
+        out.lens = {300, 1200, 0.88f};
+        const float sowX = sgn * (-3.45f + 8.10f * t);
+        const float cubX = sowX - sgn * 1.45f;
+        const float yaw = sgn > 0 ? (pi * 0.5f - 0.14f) : (-pi * 0.5f + 0.14f);
+        float glance = -sgn * 0.28f * std::sin(pi * t);
+        quadWalk(fauna::Sow, {sowX, 0, z}, yaw, 1.05f, 2.35f, 0.92f, 0.65f, 0.11f, 0.0f, glance, 0);
+        quadWalk(fauna::Cub, {cubX, 0, z + 0.22f}, yaw, 0.88f, 2.35f, 0.65f, 0.62f, 0.10f, 0.4f, glance * 1.2f, seed & 1u);
+        out.wipeEdgeX = out.lens.project({sowX - sgn * 0.55f, 0.88f, z}).x / 1280.f;
+        out.softness = 0.095f;
+        break;
+    }
+    case WipeKind::Owl: {
+        const float z = -3.25f;
+        out.lens = {300, 1200, 1.05f};
+        const float x = sgn * (-2.85f + 5.70f * t);
+        const float y = 1.18f - 0.26f * t + 0.07f * std::sin(2.f * pi * 2.15f * time);
+        const float yaw = sgn > 0 ? (pi * 0.5f - 0.48f) : (-pi * 0.5f + 0.48f);
+        Draw d; d.group = Group::Wildlife; d.model = fauna::Snowy; d.scale = 1.48f; d.shadow = true;
+        auto& p = d.pose; p.world = {x, y, z}; p.yaw = yaw;
+        const auto& j = fauna::rigs[fauna::Snowy];
+        float flap = std::sin(2.f * pi * 2.15f * time + .6f);
+        Rot bank = rz(-sgn * 0.18f) * rx(0.16f + 0.05f * std::cos(2.f * pi * 2.15f * time));
+        p.bones[0] = attach({}, {}, bank);
+        p.bones[2] = attach(j[2], bank(j[2]), bank * ry(-sgn * 0.28f * std::sin(pi * t)));
+        for (int k = 0; k < 2; ++k) {
+            int i = 3 + k * 3; float side = k ? -1.f : 1.f;
+            Rot hum = bank * rz(side * (.12f + .62f * flap));
+            Rot feathers = hum * rz(side * (-.10f + .40f * std::sin(2.f * pi * 2.15f * time - .25f)));
+            p.bones[i] = attach(j[i], bank(j[i]), hum);
+            p.bones[i + 1] = attach(j[i + 1], p.bones[i](j[i + 1]), feathers);
+            p.bones[i + 2] = p.bones[i + 1];
+        }
+        draws.push_back(d);
+        out.wipeEdgeX = out.lens.project({x - sgn * 0.08f, y, z}).x / 1280.f;
+        out.softness = 0.095f;
+        break;
+    }
+    }
+
+    for (auto& d : draws) out.actors.push_back(convert(d, groupOf(d.group)));
 }
 
 const std::array<V3, 19>& bindOf(ActorGroup g, unsigned model) {

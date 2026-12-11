@@ -98,8 +98,12 @@ The motion, timing and routes are identical in both, and only the rendering diff
 | `montage <out.jpg> <cols> <thumbW> [--crop x y w h] <dir or files…>` | Labelled contact sheet, optionally of the same crop of every image |
 | `study <out.md> [spacing or obstacles]` | The measured motion study (about 3 minutes): ground contact, spacing, planted feet, the glacier decorations, skate blades on the ice, and actors' own meshes against the set's trees and solid pieces. A section name runs only that section, plus ground contact |
 | `bench <story> <plate> [style w h msaa frames start]` | Preparation time, per-pass GPU time, frame rate |
+| `bench-wipe <id or name> [style w h msaa frames]` | Frame time during a transition or 3D actor wipe (two live cards + wipe pass + blend) |
+| `route <seed> [count]` | Lists a seeded route's card transitions and checks the anti-repetition and weight rules |
+| `transition <out.jpg> <id or name> <s0> <p0> <s1> <p1> <style> [seed] [frames]` | Contact sheet of frames through one transition between two live postcards |
+| `transition-batch <dir> [shaders, wipes, matchcut, or all]` | Renders dual-style transition contact sheets in one pass |
 | `actors <story> <plate> <seed> <time> [bears or yeti]` | Every actor the choreography places at that moment (people with hip, knee and sole heights) |
-| `lineup`, `portrait <out> [style] [head, face or back]`, `inventory` | Character sheets (`portrait`: Claudia whole, her heads, her face or her sweater's back close up) and the mesh inventory |
+| `lineup`, `portrait <out> [style] [head, face, hands or back]`, `inventory` | Character sheets (`portrait`: Claudia whole, her heads, her face, her hands or her sweater's back close up) and the mesh inventory |
 
 `tools\devshot.ps1 -Plates a,b -Story n -Style s` builds and renders one shot per plate for set work.
 `tools\texture-ab.ps1` renders 14 cards in both styles with and without textures (`studies\r1\s7\ab`).
@@ -135,7 +139,10 @@ How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Credits and licence
 
 The choreography in `src/motion/upstream` is from Winter Postcards 1.4.5 by BigSamYork, MIT licence
-(`src/motion/upstream/LICENSE-upstream.txt`). The original's photographs, shaders and assets are not used. The
+(`src/motion/upstream/LICENSE-upstream.txt`). The original's photographs, shaders and assets are not used. Some plates
+show public-domain photographs (US National Park Service and US Fish and Wildlife Service) behind their 3D sets, and
+the background trees are cut out of CC0 photographs; see [textures/backdrops/SOURCES.md](textures/backdrops/SOURCES.md)
+and [textures/trees/SOURCES.md](textures/trees/SOURCES.md). The
 sets were modelled by eye against the photographs, and every mesh, material and sky is generated in code. The
 material textures were made in GIMP from scans released into the public domain (CC0 1.0) by
 [ambientCG](https://ambientcg.com) and from GIMP's own noise and brushes; see

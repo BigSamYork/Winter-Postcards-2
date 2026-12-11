@@ -1,8 +1,155 @@
-# HANDOFF: Winter Postcards 2 (session 8 → next session)
+# HANDOFF: Winter Postcards 2 (session 10, combined A + B)
 
 Read this first, then `PLAN.md`. Everything listed as done below was compiled, run and inspected.
 `README.md` (build, keys, tools) and `docs/ARCHITECTURE.md` (how a frame is made) are now the stable overview.
 This file holds the working state.
+
+## Session 10, combined (`session-10`, merged `session-10-sets` + `session-10-polish`)
+Both agents' branches (`session-10-sets` and `session-10-polish`, forked from merged `session-9` at `261a3c6`) are
+merged together on `session-10` (not pushed yet; ready for B4 push / PR / release once you approve, plus the RTX 2080
+desktop bench).
+
+### Session 10, Agent A (places, sign text, Trempealeau buildings, backdrops, depot, tracks, tree cards)
+- **A1 — Sign lettering:** `tools/make_signs.py` generates 20 crisp 768 × 256 RGBA PNG signboards in `textures/signs/`
+  using Windows' built-in Georgia font (no font files committed), embedded as RCDATA 900–919 and bound as `signTex`
+  on `t8` (`src/render/backdrop.cpp`, `src/render/renderer.cpp`). New material `M_SIGN = 45` (`mesh.hpp`, `scene.hlsl`)
+  uses the alpha gold-leaf mask for gleaming painted gold in Storybook and warm hand-painted wood in Miniature.
+  `MeshData::signFace` encodes `(u, v, layer)` in `b[1..3]` (skinned actor meshes) or `w[0..2]` (rigid static meshes).
+  - **Plate 21:** all 12 Driftless Region town names (`TREMPEALEAU`, `STRUM`, `OSSEO`, `WHITEHALL`, `PIGEON FALLS`,
+    `WINONA`, `ARCADIA`, `BLAIR`, `ETTRICK`, `GALESVILLE`, `ALMA`, `PRAIRIE DU CHIEN`), picked per visit by
+    `H(0xc39d5a17) % 12` in `World::compose`.
+  - **Plates 24, 25, 26:** `EVERGREEN` station sign, `CUTTER LANE` and `SLED HILL` signboards (board geometry
+    re-centred on `j[17].z`, hanging icicles on bones 1–12 and corner frost/berries on 13–16 matching upstream
+    `signboard()`), plus `CANDLE & CLOVE` (market stall), `SOLSTICE MILL` (windmill), and `No. 24` / `EVERGREEN
+    VALLEY RAILWAY` / `PARLOUR` boards on the Express train. Shifted one plate-26 lit spruce slightly right so
+    `CUTTER LANE` is completely unobstructed.
+  - Evidence: `studies/r1/s10/signs/_signs_v3.jpg` (close-ups in both styles and multiple plate-21 seeds).
+- **A2 — Downtown Trempealeau's buildings (plate 21):** rebuilt `sets.cpp` case 21 from the local reference photos
+  (never committed): the **1888 Hankey Building** (deep red brick, aged limestone belt courses, mullioned storefront,
+  round-arched upper window with amber fanlight under a stone pediment, and the projecting octagonal corner turret
+  with conical shingled roof, finial, and eaves lights), the **1895 Masonic Building** (two-story red brick hall +
+  low one-story annex with dark hunter-green storefront/cornice and maroon awnings, its raised front parapet hiding
+  Peek's legs as she peeks over at px 902), and the white clapboard **Trempealeau Hotel** with forest-green trim and
+  peaked false-front gable. Widened backdrop 5 (`trempealeau`) to `x0 = 0, scale = 0.64` so no vertical backdrop edge
+  appears above the lower Hankey cornice. Evidence: `studies/r1/s10/trempealeau/_p21_v2.jpg`.
+- **A3 — Photographic backdrops for all remaining landscape plates:** 8 new public-domain / CC0 backdrops added to
+  `tools/fetch-backdrops.ps1`, `tools/make_backdrops.py` (added bottom-connected `flood_sky_mask` for cloudy/gradient
+  skies), `textures/backdrops/SOURCES.md`, `src/player.rc` (506–513 / 606–613), `backdrop.cpp` and `sets.cpp`:
+  `zion_overlook` (plate 5), `grand_canyon` (plate 16), `joshua_tree` (plate 18), `death_valley` (plate 19),
+  `rainier_peak` (plates 11 & 25), `robson_ridge` (plates 2, 17, 24 & 29), `superior_shore` (plates 14 & 20), and
+  `alpine_crest` (plates 4, 10, 26, 28, 30 & 31). Removed the replaced procedural mountain/canyon grids and rebuilt
+  plate 12's bare American elm with an arching 7-limb vase crown and fine weeping twigs.
+  Evidence: `studies/r1/s10/backdrops/_s10_places_a.jpg`, `_s10_places_b.jpg`, `_s10_tweaks.jpg`.
+- **A4 — Remaining set work:**
+  - **Depot decorations (`src/art/actors.cpp`):** implemented Village models 36 (16-segment light cable), 37 (12 sockets
+    and red/gold/green teardrop bulbs), and 38 (4 ruby/honey/teal/ivory blown-glass baubles and finials with brass caps
+    and bands) matching upstream `Depot/depot.hpp`.
+  - **Snow tracks (`src/world/world.cpp`):** plate 26 Cutter (twin steel-runner ruts with raised snow lips and rhythmic
+    horse hoof prints along `ground(640, 494)`) and Sled (both diagonal toboggan lanes from `SledHill/hill.hpp` with
+    packed slat beds, skeg grooves, snow lips, and flanking uphill boot prints).
+  - **Tree cards:** added 6 new CC0 / Yellowstone NPS PD winter tree cards (`pine_yosemite_r/l`, `spruce_norris_a/b`,
+    `spruce_dark_l/r`; 11 cards from 5 photographs, `textures/trees/SOURCES.md`, RCDATA 705–710 / 805–810), expanded
+    `Kit::cardTree` pick buffer to 16, and added soft Gaussian snow-vertex contact blob shadows under photo-tree cards.
+
+### Session 10, Agent B (transitions merge, wipe follow-ups, Claudia's hands, Story 19 staging)
+- **B1 (transitions merge into `session-9`, commit `261a3c6`):** resolved `PLAN.md` keeping both sides, updated
+  `CHANGELOG.md`, `ARCHITECTURE.md` and `HANDOFF.md`, clean rebuild 0 warnings under `fxc /WX`, both 41-card sheets
+  matched `sheet9-s0|s1` (MAE ≤ 0.0003), motion study identical (0 diffs), `transition-batch all` (42 dual-style
+  sheets), `route` (0 violations), player `/w` + `/c` + fades + **S** + fullscreen, `bench-wipe`, and Defender clean.
+  Removed the transitions worktree and branch.
+- **B2 (transitions follow-ups):**
+  - **Wipe lighting over photo backdrops:** inspected Claudia, Santa and Polar Bear wipes into and out of plates 1,
+    21 and 22 (`studies/r1/s10/polish/wipe_*`). Softened `World::composeWipe` key/fill (`sunColor` 2.45 → 1.90,
+    front light 1.15 → 0.82, cooler ambients) so Claudia's face no longer blows out and the polar bear keeps 3D fur
+    shading against dark moonlit plate 22 while reading naturally over daylight plate 1.
+  - **Polar bear wipe frequency:** checked across 5,000 fades (`route 7777 5000`): 188 / 5,000 = 3.8 % (against
+    Claudia 4.3 %, Horse 4.8 %, Santa 4.3 %, Deer 3.9 %, Owl 3.8 %), matching its 15/100 weight within ~25 %
+    ActorWipe share; 0 in `route 42` is normal Poisson variance (21 % per 41-card round). Weights left unchanged.
+  - **Outgoing shadow/reflection freeze after `t > 0.6`:** added `RenderReuse` (`None` / `Capture` / `Frozen`) and
+    frozen copies (`shadowFrozen`, `reflFrozen`) in `Renderer`, wired in `player_main.cpp` and `tool_main.cpp`.
+    At `t > 0.6` the outgoing card copies its shadow cascades and planar reflection once, then skips both passes
+    (saving ~4 ms shadows + ~5.8 ms reflection on reflective cards) while keeping actors, snow and water live.
+- **B3 (Claudia's realistic hands):** replaced her Storybook mittens with sculpted 5-fingered hands
+  (`realHands()` in `src/art/characters.cpp`) using `M_SKINFINE` in both styles to match `realHead`: 2.0 mm SDF
+  grid in canonical local cm (slender gently curled fingers, opposable thumb, cupped palm, knuckles, subtle skin
+  warmth, curved glossy fingernails), mapped symmetrically onto `LWRIST`/`RWRIST` from a relaxed hanging-arm basis,
+  with tailored sweater cuffs. Added `wp-tool portrait <out> [style] hands`. Evidence: `studies/r1/s10/polish/claudia_*`.
+- **B3 (Story 19 / Plate 11 staging, formerly noted as Lantern walk):** in `src/motion/choreo.cpp` (marked
+  `Winter Postcards 2 (3D)`, `upstream` untouched): assigned distinct rigid Z-lanes inside Plate 11's 4 m cross-street
+  gap and rigid X offsets for lanes 2 and 3 clear of `ParcelVisit`, and paused Claudia's departure by 2.0 s at
+  `t = 17.85` so she clears the courier's exit. Measured clearance improved from **−0.40 m to +0.14 m** (slip
+  unchanged at 3.6 / 6.3 mm, ground contact 0.0 cm, obstacles clear, 0 tree hits).
+
+### Combined verification & remaining before release
+- Verified on `session-10`: clean rebuild from scratch (0 warnings under `fxc /WX`), combined 41-card sheets
+  (`studies/r1/sheet10-s0|s1`), combined `studies/r1/motion-study.md` (0 non-build-time diffs vs Agent B's baseline;
+  0.0 cm ground contact, +0.14 m Story 19 clearance, 0 tree hits), `transition-batch all` (42 dual-style sheets,
+  refreshed `studies/r1/s10/matchcut/` and `studies/r1/s10/polish/wipe_*`), `route 42` & `route 12345 400` (0
+  violations), player `/w` (1.93 s start, fades + **S** + fullscreen + clean Esc exit 0) & `/c` (About box), and
+  Windows Defender scan on both executables (clean).
+- **Combined benchmark on Intel Iris Xe laptop** (1920×900, 4× MSAA, Storybook 3D, 120 frames):
+  - `2 4` (Deer): **20.72 ms** median (48.2 fps) textured vs 22.77 ms (44.4 fps) `WP_NO_TEXTURES=1`.
+  - `0 1` (Yellowstone): **4.99 ms** median (199.2 fps) textured vs 5.11 ms (193.6 fps) `WP_NO_TEXTURES=1`.
+  - `15 13` (Ribbon Rink): **33.46 ms** median (29.1 fps) textured vs 36.33 ms (27.5 fps) `WP_NO_TEXTURES=1`.
+  - `bench-wipe santa` (60 frames, Storybook): **43.60 ms** total / **5.13 ms** wipe pass (22.9 fps) at 1280×600;
+    **97.82 ms** total / **8.09 ms** wipe pass (10.2 fps) at 1920×900.
+- **Still for the desktop (RTX 2080):** this machine has Intel Iris Xe graphics, so run `wp-tool bench 2 4 0 1920 900 4 120`,
+  `0 1`, `15 13` (each with and without `WP_NO_TEXTURES=1`) and `wp-tool bench-wipe santa` on the RTX 2080 desktop
+  when convenient.
+- **B4 (when requested):** push `session-10`, open PR, merge to `main`, build release `.exe`, publish GitHub release,
+  submit to Microsoft WDSI (`microsoft.com/wdsi/filesubmission`).
+
+## 0000000. Session 9 summary (Defender, characters, the whale, water, photographic backdrops)
+Branch `session-9` (not pushed, no PR yet). The user's requests: photorealistic backgrounds compared with the real
+places (downtown Trempealeau among them), two arms on the snowman, ugly Christmas vests on the cubs, a better whale
+dive, water like Winter Postcards 1's, real-looking background trees; then, mid-session, the Defender warning on the
+released .exe (first, before another build), a plan for Christmas scene transitions (their spec), and for plate 21 a
+hybrid backdrop with the river and much taller bluffs (Queen's Bluff).
+- **Defender** (`f6688e1`): not reproducible here (MpCmdRun with cloud protection: clean). Fewer ML signals: no
+  `BCryptGenRandom` (`routeSeed()`), an asInvoker manifest (`src/app.manifest`), full version info per exe, CFG and
+  explicit ASLR/DEP (`build.ps1`, objects rebuilt when the flags change). The lasting fixes are the user's: submit the
+  next release to Microsoft (wdsi/filesubmission, "Software developer") or sign it (SignPath Foundation). Next lever if
+  it is flagged again: textures beside the .exe in a ZIP (the 6.4 MB high-entropy `.rsrc` reads as a packed payload).
+- **Snowman** (`c9b10ef`): `snowman(..., arms=false)` for the animated plate-4 snowman (it had the static twigs too).
+- **Cub vests** (`c9b10ef`): sleeveless knit painted per vertex (`SdfModel::painter`): fair-isle borders, diamonds,
+  a baubled tree (red vest) or a snowflake with a heart (green), tinsel, bobbles, a bell. `studies/r1/s9/chars`.
+- **Whale** (`dd16edb`): skinned along a 10-joint spine by z (`kWhaleSpine`, `whaleSkin`); the body follows the dive
+  track so the head goes under first and the back rolls; an arch rising under the track lifts the flukes; it rides
+  ~0.4 m out (was ~0.9 m); a crown of water, mist and a foam slick where the flukes enter (`flukeEntry()` computed
+  from the pose). `studies/r1/s9/whale` (before / after, both styles).
+- **Water** (`8975eca`): still water is reflection over a dark sky-lit body; swells and stretched ripples fading
+  below a few pixels; vertical reflection bend. Rivers: calmer ripples, long-exposure streaks. Plate 14's sea reaches
+  the horizon. `studies/r1/s9/water`.
+- **Backdrops** (`d22476f` … `be6cd67`; ARCHITECTURE "Photographic backdrops"): 22 Lake McDonald (moonlit),
+  23 Chukchi Sea (with the set's sun drawn over it), 1 the Lower Falls from Lookout Point (photo-first: falls and river
+  flow, the 3D gorge behind `kGorge3D`), 6–9/15 the Towers of the Virgin (day for night), 21 Trempealeau hybrid (the
+  refuge photograph across the frozen Mississippi, bluffs ~2.6x taller and the right-hand prow, standing in for Queen's
+  Bluff, ~3.7x; the ground falls away past the town). `studies/r1/s9/backdrops`.
+- **Tree cards** (`985efa3`): five cut-outs from two CC0 Unsplash photographs (`textures/trees`), every unlit tree.
+- **Phase J (Christmas scene transitions)** merged from `session-9-transitions` into `session-9`:
+  `src/show/transitions.hpp|cpp` (deterministic seeded picker, ~50/25/25 weights, 0 rule violations over 841 fades),
+  10 shader transitions in `PS_Blend`, Tier 1 match-cut zoom across 4 anchor categories, 6 foreground 3D actor wipes
+  (`Renderer::renderWipe` → premultiplied 4× MSAA `wipeTex`, staging in `choreo.cpp`/`world.cpp`), `TransitionParams`
+  and 8-row `PostCB`, Miniature exact 38-step twos, **S** switch unchanged (id −1), CPU shader-time wrap,
+  resize/saver guards, and `fxc /WX`. Tools: `transition`, `transition-batch`, `route`, `bench-wipe`. Evidence:
+  `studies/r1/s9/transitions/` (42 dual-style contact sheets and `route-check.txt`).
+- **Tools:** Python 3.15 with Pillow and NumPy (`pip install --user pillow numpy`) for `make_backdrops.py` and
+  `make_trees.py`; `commons-*.ps1` search helpers live in the session folder only.
+- **Licences:** only public domain / CC0 photographs are committed (SOURCES.md files). The Trempealeau photographs of
+  Main Street (GFDL / CC BY-SA, session folder `files\ref\trempealeau`) are reference only: never commit them.
+
+### Next session: start here
+The remaining work is split for two agents in `docs/WORK-SPLIT.md` (A: places, signs; B: transitions merge B1 done, then follow-ups, Claudia's hands, and Lantern-walk staging).
+1. **Plate 21's buildings** after the real ones (reference only): the 1888 Hankey Building (red brick, cream stone
+   bands, corner turret with a conical roof, round-arched upper windows), the 1895 Masonic Building (dark green
+   storefront, maroon awnings), the white clapboard Trempealeau Hotel. The giant window wall on the left reads as a toy.
+2. **More backdrops:** 5 (overlook), 2/29, 4/26 (forest plates: the tree cards help most there), 11/25, 12, 14, 16–19,
+   24, 31. Plate 20: little sky shows past the shore trees; a far headland would only show at the right edge.
+3. **Sign text** (PLAN Phase I, the user's request): the cutter, sled, station and Trempealeau store signs are
+   blank; reuse Winter Postcards 1's wording.
+4. **Agent B polish** (on `session-10-polish`): transitions follow-ups (wipe lighting over photo backdrops, polar bear
+   frequency, outgoing shadow/reflection freeze after t > 0.6), Claudia's hands, Lantern-walk staging.
+5. Push, open a PR, build and publish a release when the user asks; submit that .exe to Microsoft.
 
 ## 000000. Session 8 summary (the Lower Falls, start-up, a realistic Claudia, the first release)
 The user asked to carry on from session 7's list, then to make Claudia as realistic as possible from claudia.gallery,

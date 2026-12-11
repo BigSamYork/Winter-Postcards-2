@@ -41,7 +41,7 @@ MeshData signpost(Style s, V3 board, float w = .9f, float h = .4f);
 MeshData lantern(Style s, std::vector<LightOut>* lights = nullptr, const M4* placement = nullptr);
 MeshData stringLights(Style s, const std::vector<V3>& path, int bulbs, uint32_t seed, std::vector<LightOut>* lights = nullptr, float sag = .15f, bool warmWhite = false);
 // Festive
-MeshData snowman(Style s, uint32_t seed, float scale = 1, bool hat = true, V3 scarf = rgb(0xc8202e));
+MeshData snowman(Style s, uint32_t seed, float scale = 1, bool hat = true, V3 scarf = rgb(0xc8202e), bool arms = true);
 MeshData wreath(Style s, float r = .32f);
 MeshData giftBox(Style s, V3 size, V3 paper, V3 ribbon);
 MeshData star(Style s, float r, V3 color = rgb(0xf6d36b));

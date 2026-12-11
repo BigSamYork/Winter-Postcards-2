@@ -145,8 +145,8 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
         MeshData out; out.append(mm, back); out.computeBounds(); return out;
     }
     case 14: {  // animated snowman (plate 4): arms 1/2, smile 4..10, eyelids 11/12
-        MeshData out; MeshData body = snowman(s, 14, 1.f, true, rgb(0xc8202e));
-        // Remove the static face so the animated pieces can replace it: keep body as built (coal smile is static there).
+        // The body is built without its static twig arms: the animated ones below replace them.
+        MeshData out; MeshData body = snowman(s, 14, 1.f, true, rgb(0xc8202e), false);
         appendRigid(out, body, 0);
         for (int k = 0; k < 2; k++) {
             float side = k ? 1.f : -1.f; V3 a{side * .24f, .98f, .02f}, b = a + V3{side * .4f, .26f, .05f};
@@ -256,6 +256,7 @@ MeshData villageProp(unsigned id, Style s) {
         // Cylinders and steam chest.
         for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({1.2f, .78f, sd * .62f}, Q::rz(-PI / 2)), .18f, .18f, .7f, P(black, M_METAL), 12);
         appendRigid(out, m, 0);
+        out.signFace(M4::translate({-1.9f, 1.55f, .86f}), .62f, .21f, 17, true, 0);
         MeshData lever; lever.cylinder(M4::trs({-1.46f, 1.34f, .095f}, fromTo({0, 1, 0}, normalize(V3{-1.63f + 1.46f, 1.578f - 1.34f, .007f}))), .02f, .015f, .3f, P(brass, M_GOLD), 6);
         appendRigid(out, lever, 1);
         out.computeBounds(); return out;
@@ -272,14 +273,16 @@ MeshData villageProp(unsigned id, Style s) {
     case 4: { MeshData m; m.roundBox(M4::translate({.795f, 0, 0}), {.82f, .045f, .025f}, .02f, P(rgb(0xb8bcc4), M_STEEL), 2); return rigidOn(m, 0); }
     case 5: { MeshData m; m.box(M4{}, {.12f, .08f, .06f}, P(rgb(0x6a6a70), M_STEEL)); return rigidOn(m, 0); }
     case 6: {  // tender
-        MeshData m; m.roundBox(M4::translate({0, 1.45f, 0}), {1.6f, .7f, .85f}, .06f, P(green, M_PAINT), 2);
+        MeshData out, m; m.roundBox(M4::translate({0, 1.45f, 0}), {1.6f, .7f, .85f}, .06f, P(green, M_PAINT), 2);
         m.roundBox(M4::translate({0, 2.15f, 0}), {1.5f, .12f, .75f}, .08f, P(rgb(0x141414), M_ROCK), 2);
         m.box(M4::translate({0, .85f, 0}), {1.6f, .1f, .7f}, P(black, M_METAL));
         for (float x : {-1.0f, -.3f, .4f, 1.1f}) for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({x, .42f, sd * .62f}, Q::rx(PI / 2)), .3f, .3f, .06f, P(black, M_METAL), 14);
-        return rigidOn(m, 0);
+        appendRigid(out, m, 0);
+        out.signFace(M4::translate({0, 1.48f, .86f}), 1.05f, .35f, 18, true, 0);
+        out.computeBounds(); return out;
     }
     case 7: {  // open excursion coach: low sides, roof on posts so passengers show
-        MeshData m; m.box(M4::translate({0, .85f, 0}), {2.15f, .06f, .95f}, P(rgb(0x5a3a22), M_WOOD));
+        MeshData out, m; m.box(M4::translate({0, .85f, 0}), {2.15f, .06f, .95f}, P(rgb(0x5a3a22), M_WOOD));
         for (int sd = -1; sd <= 1; sd += 2) m.roundBox(M4::translate({0, 1.15f, sd * .95f}), {2.15f, .28f, .05f}, .03f, P(rgb(0x8a1f1f), M_PAINT), 2);
         for (int ex = -1; ex <= 1; ex += 2) m.roundBox(M4::translate({ex * 2.15f, 1.15f, 0}), {.05f, .28f, .95f}, .03f, P(rgb(0x8a1f1f), M_PAINT), 2);
         for (float x : {-2.05f, -.7f, .7f, 2.05f}) for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::translate({x, 1.3f, sd * .92f}), .035f, .035f, 1.3f, P(brass, M_GOLD), 8);
@@ -288,7 +291,9 @@ MeshData villageProp(unsigned id, Style s) {
         for (float x : {-1.5f, -.48f, .52f, 1.5f}) m.roundBox(M4::translate({x, 1.08f, 0}), {.18f, .2f, .8f}, .04f, P(rgb(0x6a4a2a), M_WOOD), 1);
         m.append(stringLights(s, {{-2.2f, 2.55f, 1.0f}, {2.2f, 2.55f, 1.0f}}, 18, 7, nullptr, .1f), M4{});
         for (float x : {-1.4f, 1.4f}) for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({x, .42f, sd * .62f}, Q::rx(PI / 2)), .3f, .3f, .06f, P(black, M_METAL), 14);
-        return rigidOn(m, 0);
+        appendRigid(out, m, 0);
+        out.signFace(M4::translate({0, 1.16f, 1.01f}), .78f, .24f, 19, true, 0);
+        out.computeBounds(); return out;
     }
     case 8: {  // 2.7 m of track
         MeshData m; for (int sd = -1; sd <= 1; sd += 2) m.box(M4::translate({0, .1f, sd * .616f}), {1.35f, .04f, .03f}, P(rgb(0x6a6a70), M_STEEL));
@@ -308,28 +313,61 @@ MeshData villageProp(unsigned id, Style s) {
         }
         out.computeBounds(); return out;
     }
-    case 14: case 15: case 16: {  // signboards: posts, board, letters (bones 1..12), corner ornaments (13..16)
-        Bind j = bindFor(ActorGroup::Village, id); float W = j[17].x, H = j[17].y;
-        float top = j[13].y + .02f, y0 = j[1].y;
+    case 14: case 15: case 16: {  // signboards: posts, framed board with painted lettering, icicles (bones 1..12), corner snow/ornaments (13..16)
+        Bind j = bindFor(ActorGroup::Village, id);
+        float W = j[17].x, H = j[17].y, yc = j[17].z;
+        uint8_t layer = uint8_t(12 + (id - 14));  // 12 station, 13 cutter, 14 sled
+        V3 wood = rgb(0x3e2a1d), trimCol = rgb(0x523826);
         MeshData out, base;
-        for (int sd = -1; sd <= 1; sd += 2) base.cylinder(M4::translate({sd * W * .5f, 0, 0}), .05f, .045f, y0 + H * .7f, P(rgb(0x4a3a2a), M_WOOD), 8);
-        base.roundBox(M4::translate({0, y0, 0}), {W * .5f + .05f, H * .42f, .03f}, .02f, P(rgb(0x2a4a3a), M_PAINT), 1);
-        base.roundBox(M4::translate({0, y0 + H * .45f, .01f}), {W * .5f + .1f, .04f, .07f}, .04f, P({.93f, .95f, .98f}, M_SNOW), 2);
-        appendRigid(out, base, 0);
-        for (int b = 1; b <= 12; b++) {
-            MeshData l; l.roundBox(M4::translate(j[size_t(b)] + V3{0, 0, .01f}), {.04f, .09f, .01f}, .01f, P(rgb(0xf0e2b8), M_PAINT), 1);
-            appendRigid(out, l, b);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            float px = sd * W * .44f;
+            base.cylinder(M4::translate({px, 0, -.01f}), .052f, .046f, yc + H * .56f, P(wood, M_WOOD), 10);
+            base.sphere(M4::trs({px, yc + H * .58f, -.01f}, {}, {.06f, .045f, .06f}), P(trimCol, M_WOOD), 10, 6);
+            base.sphere(M4::trs({px, yc + H * .61f, -.01f}, {}, {.052f, .028f, .052f}), P({.93f, .95f, .98f}, M_SNOW), 8, 6);
         }
+        // Moulded timber frame and backing board centred on j[17].z (so unused icicles retracted there stay hidden inside).
+        base.roundBox(M4::translate({0, yc, 0}), {W * .5f + .045f, H * .5f + .045f, .036f}, .018f, P(wood, M_WOOD), 2);
+        base.roundBox(M4::translate({0, yc + H * .5f + .05f, .005f}), {W * .5f + .08f, .045f, .068f}, .038f, P({.93f, .95f, .98f}, M_SNOW), 2);
+        appendRigid(out, base, 0);
+        out.signFace(M4::translate({0, yc, .039f}), W * .5f, H * .5f, layer, true, 0);
+        // Bones 1..12: hanging icicles along the lower rim (village.hpp scales y and retracts unused ones into wood).
+        for (int b = 1; b <= 12; b++) {
+            MeshData ic;
+            float len = H * .22f;
+            ic.cone(M4::trs(j[size_t(b)] + V3{0, .01f, .01f}, Q::rx(PI)), .016f, len, P({.82f, .90f, .98f}, M_ICE), 7);
+            appendRigid(out, ic, b);
+        }
+        // Bones 13..16: corner frost cushions / festive corner berries.
         for (int b = 13; b <= 16; b++) {
-            MeshData o; o.sphere(M4::trs(j[size_t(b)], {}, V3{1, 1, 1} * .05f), P(b & 1 ? rgb(0xc4161c) : rgb(0x2f7a3c), M_GLASSORN), 10, 8);
+            MeshData o;
+            bool topCorner = b >= 15;
+            o.sphere(M4::trs(j[size_t(b)] + V3{0, topCorner ? .015f : -.01f, .005f}, {}, {.048f, .034f, .03f}),
+                     P(topCorner ? V3{.93f, .95f, .98f} : rgb(0x1f5a38), topCorner ? M_SNOW : M_NEEDLES), 8, 6);
+            o.sphere(M4::trs(j[size_t(b)] + V3{0, 0, .022f}, {}, V3{1, 1, 1} * .022f),
+                     P(b & 1 ? rgb(0xc4161c) : rgb(0xe0b84a), M_GLASSORN), 8, 6);
             appendRigid(out, o, b);
         }
-        (void)top; out.computeBounds(); return out;
+        out.computeBounds(); return out;
     }
-    case 17: { MeshData m = marketStall(s, rgb(0xc4161c), 17); return rigidOn(m, 0); }
+    case 17: {
+        MeshData out, m = marketStall(s, rgb(0xc4161c), 17);
+        // Framed headboard above the market stall awning.
+        m.roundBox(M4::translate({0, 2.74f, .46f}), {.92f, .27f, .032f}, .015f, P(rgb(0x3e2a1d), M_WOOD), 1);
+        m.roundBox(M4::translate({0, 3.03f, .46f}), {.95f, .035f, .055f}, .03f, P({.93f, .95f, .98f}, M_SNOW), 2);
+        appendRigid(out, m, 0);
+        out.signFace(M4::translate({0, 2.74f, .495f}), .88f, .24f, 15, true, 0);
+        out.computeBounds(); return out;
+    }
     case 18: { MeshData m; m.sphere(M4::trs({0, -.08f, 0}, {}, {.1f, .12f, .08f}), P(rgb(0xb08a5a), M_CLOTH), 12, 8); m.torus(M4::translate({0, 0, 0}), .04f, .008f, P(rgb(0x7a5a3a), M_CLOTH), 10, 4); return rigidOn(m, 0); }
     case 19: { MeshData m; m.cylinder(M4::rotate(Q::rx(PI / 2)), .012f, .012f, .003f, P(rgb(0xe0b84a), M_GOLD), 12); return rigidOn(m, 0); }
-    case 20: { MeshData m = windmill(s); return rigidOn(m, 0); }
+    case 20: {
+        MeshData out, m = windmill(s);
+        // Framed signboard above the mill doorway (clear of the sails hub at y=1.88, z=.63).
+        m.roundBox(M4::translate({0, 3.82f, 1.07f}), {.62f, .2f, .028f}, .012f, P(rgb(0x3e2a1d), M_WOOD), 1);
+        appendRigid(out, m, 0);
+        out.signFace(M4::translate({0, 3.82f, 1.102f}), .58f, .175f, 16, true, 0);
+        out.computeBounds(); return out;
+    }
     case 21: { MeshData m = windmillSails(s); return rigidOn(m, 0); }
     case 22: { MeshData m; m.cylinder(M4::translate({0, -.08f, 0}), .32f, .32f, .16f, P(rgb(0x8a8680), M_STONE), 20); return rigidOn(m, 0); }
     case 23: { MeshData w = wreath(s, .2f); MeshData m; m.append(w, M4::rotate(Q::rx(PI / 2))); return rigidOn(m, 0); }
@@ -379,7 +417,52 @@ MeshData villageProp(unsigned id, Style s) {
         }
         return polygonize(m);
     }
-    case 36: case 37: case 38: return {};  // depot decorations: drawn by the world layer
+    case 36: {  // depot light cable: 16 axial segments along +x (0..1) on bones 0..15 (upstream Depot/depot.hpp)
+        MeshData out;
+        V3 spruceCol = rgb(0x273a32);
+        for (int b = 0; b < 16; b++) {
+            MeshData seg;
+            seg.cylinder(M4::rotate(Q::rz(-PI / 2)), .013f, .013f, 1.f, P(spruceCol, M_PAINT), 7, false);
+            appendRigid(out, seg, b);
+        }
+        out.computeBounds(); return out;
+    }
+    case 37: {  // depot bulbs: 12 sockets and teardrop festive lamps on bones 0..11
+        MeshData out;
+        const V3 spruceCol = rgb(0x273a32);
+        const V3 lampCol[3] = {rgb(0xff7250), rgb(0xffd271), rgb(0x6de9c1)};
+        const std::vector<V2> sockProf = {{.017f, -.044f}, {.020f, -.028f}, {.018f, -.010f}, {.008f, .002f}};
+        const std::vector<V2> bulbProf = {{.002f, -.112f}, {.017f, -.092f}, {.026f, -.070f}, {.025f, -.056f}, {.014f, -.043f}};
+        for (int b = 0; b < 12; b++) {
+            MeshData lamp;
+            lamp.lathe(M4{}, sockProf, P(spruceCol, M_PAINT), 9);
+            lamp.lathe(M4{}, bulbProf, P(lampCol[b % 3], M_LAMP), 12);
+            appendRigid(out, lamp, b);
+        }
+        out.computeBounds(); return out;
+    }
+    case 38: {  // depot blown-glass ornaments: 4 drops (baubles and finials with brass caps/bands) on bones 0..3
+        MeshData out;
+        const V3 glassCol[4] = {rgb(0xb22c37), rgb(0xd39531), rgb(0x2a7f7f), rgb(0xc1cac6)};
+        const std::vector<V2> capProf = {{.014f, -.054f}, {.024f, -.044f}, {.020f, -.030f}, {.006f, -.026f}, {.006f, 0.f}};
+        for (int b = 0; b < 4; b++) {
+            MeshData orn;
+            orn.lathe(M4{}, capProf, P(brass, M_GOLD), 12);
+            float rad = (b % 2) ? .067f : .081f, h = (b % 2) ? .20f : .16f;
+            std::vector<V2> prof;
+            for (int k = 0; k <= 16; k++) {
+                float f = k / 16.f;
+                prof.push_back({std::max(.001f, std::sin(PI * f) * rad * (b % 2 ? .54f + .8f * f : 1.f)), -.045f - h * (1.f - f)});
+            }
+            orn.lathe(M4{}, prof, P(glassCol[b], M_GLASSORN), 20);
+            std::vector<V2> band;
+            for (float f : {.465f, .485f, .50f})
+                band.push_back({.002f + std::sin(PI * f) * rad * (b % 2 ? .54f + .8f * f : 1.f), -.045f - h * (1.f - f)});
+            orn.lathe(M4{}, band, P(brass, M_GOLD), 20);
+            appendRigid(out, orn, b);
+        }
+        out.computeBounds(); return out;
+    }
     default: return {};
     }
 }

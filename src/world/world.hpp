@@ -20,6 +20,8 @@ struct SetEnv {
     bool night = false, aurora = false;
     float bloom = 1;         // bloom multiplier (night sets glow more)
     V3 grade{1, 1, 1};       // colour balance multiplier
+    float saturation = 1;    // multiplies the style's saturation (photographic plates are graded nearer the photograph)
+    BackdropDesc backdrop;   // a photograph for the sky and far scenery (none by default)
 };
 
 struct SetInst { const GpuMesh* mesh = nullptr; M4 m; V3 tint{1, 1, 1}; float var = 0; bool shadow = true; };
@@ -82,6 +84,10 @@ public:
     // including bear/yeti call guests. Blocks; thread-safe, meant for a background thread.
     // Returns false if cancelled.
     bool prepare(const PostcardIn& in, double from, double to, const std::atomic<bool>* cancel = nullptr);
+    // Composes a foreground 3D actor wipe frame and returns the trailing wipe edge + softness in outEdge/outSoft.
+    void composeWipe(FrameDesc& f, Transition id, float progress, float dir, uint32_t seed, Style style, float& outEdgeX, float& outSoft);
+    // Prewarms the meshes needed for a foreground 3D actor wipe (thread-safe).
+    bool prepareWipe(Transition id, Style style, uint32_t seed, const std::atomic<bool>* cancel = nullptr);
     const SetData& set(int plate, int story, Style s);
     ChoreoOut lastChoreo;  // for studies
 private:

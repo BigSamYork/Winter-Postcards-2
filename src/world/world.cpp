@@ -5,6 +5,7 @@
 #include "../art/characters.hpp"
 #include "../art/whale_model.hpp"
 #include "../core/random.hpp"
+#include "../render/backdrop.hpp"
 #include <set>
 #include <tuple>
 
@@ -62,9 +63,19 @@ static const GpuMesh* firePit(Library& lib, int plate, Style style) {
 
 bool World::prepare(const PostcardIn& in, double from, double to, const std::atomic<bool>* cancel) {
     auto cancelled = [&] { return cancel && cancel->load(); };
-    set(in.plate, in.story, in.style);
+    const SetData& sd = set(in.plate, in.story, in.style);
+    backdropTexture(gpu, sd.env.backdrop.id);
     firePit(lib, in.plate, in.style);
     if (in.plate == 23) lib.mesh("whale", in.style, buildWhale);
+    if (in.plate == 21) {
+        uint32_t tile = shuffleKey(in.seed ^ 0xc39d5a17u) % 12u;
+        lib.mesh("townSign" + std::to_string(tile), in.style, [tile](Style) {
+            MeshData m; m.signFace(M4{}, 1.33f, .32f, uint8_t(tile), false); m.computeBounds(); return m;
+        });
+    }
+    if (in.plate == 26 && (in.story == int(Story::Cutter) || in.story == int(Story::Sled))) {
+        // Prewarmed lazily on compose (fast tiny ribbon mesh).
+    }
     if (in.plate == 22 || in.plate == 4 || in.plate == 26 || in.plate == 29) prewarmElfTree(lib, in.style);
     struct Key { int g; unsigned m, v, b; bool operator<(const Key& o) const { return std::tie(g, m, v, b) < std::tie(o.g, o.m, o.v, o.b); } };
     std::set<Key> keys;
@@ -138,7 +149,8 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     if (S.camPitch != 0 || S.camPos.y != 0) { f.lens.pitch = S.camPitch; f.lens.pos = S.camPos; }
     const SetEnv& E = S.env;
     f.sky = E.sky; f.fog = E.fog; f.sunDir = normalize(E.sunDir); f.sunColor = E.sunColor; f.skyAmbient = E.skyAmb; f.groundAmbient = E.groundAmb;
-    f.rimColor = E.rim; f.reflections = E.reflections; f.waterLevel = E.waterLevel;
+    f.rimColor = E.rim; f.reflections = E.reflections; f.waterLevel = E.waterLevel; f.backdrop = E.backdrop;
+    f.backdrop.focal = f.lens.focal; f.backdrop.horizon = f.lens.horizon;
     f.lights.clear();
     for (auto& l : S.lights) f.lights.push_back({l.pos, l.radius, l.color, l.flicker});
 
@@ -251,6 +263,106 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     for (auto& et : co.elfTrees) addElfTree(f, lib, in.style, et);
     // The Arctic Shore whale surfaces in the open lead behind the bears.
     if (in.plate == 23) addWhale(f, lib.mesh("whale", in.style, buildWhale), t, in.seed, E.waterLevel, mini);
+    // Plate 26 snow tracks (docs/spec/scenes.md §4.10): cutter runners & horse hooves along the cutter road
+    // (ground(640,494)), or sled slat beds, skeg grooves, raised snow lips and flanking boot prints along both
+    // toboggan lanes (upstream SledHill/hill.hpp). Low-relief non-shadowing snow ribbons sit flush on y = 0.
+    if (in.plate == 26 && (in.story == int(Story::Cutter) || in.story == int(Story::Sled))) {
+        const bool isCutter = in.story == int(Story::Cutter);
+        const Lens L26 = f.lens;
+        const GpuMesh* tm = lib.mesh(isCutter ? "tracks26_cutter" : "tracks26_sled", in.style, [isCutter, L26](Style) {
+            MeshData m;
+            const V3 snow{0.93f, 0.95f, 0.98f};
+            const V3 packed = snow * V3{.62f, .67f, .76f};
+            const V3 deep = snow * V3{.46f, .52f, .64f};
+            const V3 lip = snow * V3{1.05f, 1.05f, 1.04f};
+            auto addRibbon = [&](V3 a, V3 b, float halfW, float y, V3 col, int segs) {
+                V3 dir = normalize(b - a);
+                V3 side{-dir.z, 0, dir.x};
+                uint32_t base = uint32_t(m.v.size());
+                for (int k = 0; k <= segs; k++) {
+                    float u = k / float(segs);
+                    V3 p = mix(a, b, u);
+                    m.add(p - side * halfW + V3{0, y, 0}, {0, 1, 0}, {col, M_SNOW});
+                    m.add(p + side * halfW + V3{0, y, 0}, {0, 1, 0}, {col, M_SNOW});
+                }
+                for (int k = 0; k < segs; k++) {
+                    uint32_t i = base + uint32_t(k * 2);
+                    m.quad(i, i + 1, i + 3, i + 2);
+                }
+            };
+            auto addStamp = [&](V3 c, float yaw, float rx, float rz, float y, V3 col) {
+                V3 dx{std::cos(yaw), 0, -std::sin(yaw)}, dz{std::sin(yaw), 0, std::cos(yaw)};
+                uint32_t ctr = m.add(c + V3{0, y, 0}, {0, 1, 0}, {col, M_SNOW});
+                const int N = 10;
+                uint32_t ring = uint32_t(m.v.size());
+                for (int k = 0; k < N; k++) {
+                    float a = TAU * k / N;
+                    V3 p = c + dx * (std::cos(a) * rx) + dz * (std::sin(a) * rz) + V3{0, y, 0};
+                    m.add(p, {0, 1, 0}, {col, M_SNOW});
+                }
+                for (int k = 0; k < N; k++) m.tri(ctr, ring + uint32_t(k), ring + uint32_t((k + 1) % N));
+            };
+            if (isCutter) {
+                V3 mid = L26.ground(640, 494);
+                float edge = std::fabs(L26.ground(1280, 494).x - mid.x) + 3.f;
+                // Twin steel cutter runners at z +/- 0.45 m: recessed groove + raised snow lips on both sides.
+                for (float sd : {-1.f, 1.f}) {
+                    float z = mid.z + sd * .45f;
+                    addRibbon({-edge, 0, z}, {edge, 0, z}, .055f, .005f, deep, 40);
+                    addRibbon({-edge, 0, z - .075f}, {edge, 0, z - .075f}, .038f, .016f, lip, 40);
+                    addRibbon({-edge, 0, z + .075f}, {edge, 0, z + .075f}, .038f, .016f, lip, 40);
+                }
+                // Rhythmic horse hoof prints between the runners (horseStride = 1.50 m, alternating left/right).
+                for (float x = -edge; x <= edge; x += .375f) {
+                    int step = int(std::floor((x + edge) / .375f));
+                    float hz = mid.z + ((step & 1) ? .15f : -.15f) + .025f * std::sin(x * 1.9f);
+                    addStamp({x, 0, hz}, 0, .095f, .075f, .009f, lip);
+                    addStamp({x, 0, hz}, 0, .068f, .054f, .012f, deep);
+                }
+            } else {
+                // Two parallel sled hill lanes from upstream SledHill/hill.hpp: foreground (lane 0, scale .86)
+                // and rear (lane 1, scale .70). Each has slat bed (.25), skeg grooves (.185) and snow lips (.285).
+                struct Lane { V3 a, b; float sc; bool boots; };
+                const Lane lanes[2] = {
+                    {L26.ground(-165, 541), L26.ground(905, 564), .86f, true},
+                    {L26.ground(-225, 392.35f), L26.ground(1500, 451), .70f, false},
+                };
+                for (auto& ln : lanes) {
+                    V3 dir = normalize(ln.b - ln.a);
+                    V3 side{-dir.z, 0, dir.x};
+                    float yaw = std::atan2(dir.x, dir.z);
+                    addRibbon(ln.a, ln.b, .25f * ln.sc, .004f, packed, 36);
+                    for (float sd : {-1.f, 1.f}) {
+                        V3 sk = side * (sd * .185f * ln.sc);
+                        addRibbon(ln.a + sk, ln.b + sk, .028f * ln.sc, .008f, deep, 36);
+                        V3 lp = side * (sd * .285f * ln.sc);
+                        addRibbon(ln.a + lp, ln.b + lp, .042f * ln.sc, .017f, lip, 36);
+                    }
+                    if (ln.boots) {
+                        // Flanking uphill-tow & running-start boot tracks along flank (-0.58 * scale).
+                        float len = length(ln.b - ln.a);
+                        int steps = int(len / .42f);
+                        for (int k = 0; k <= steps; k++) {
+                            V3 bp = ln.a + dir * (k * .42f) + side * ((-.58f + ((k & 1) ? .11f : -.11f)) * ln.sc);
+                            addStamp(bp, yaw, .065f, .095f, .008f, lip);
+                            addStamp(bp, yaw, .045f, .072f, .011f, deep);
+                        }
+                    }
+                }
+            }
+            m.computeBounds(); return m;
+        });
+        Instance ti; f.add(tm, ti, false);
+    }
+    if (in.plate == 21) {
+        uint32_t tile = shuffleKey(in.seed ^ 0xc39d5a17u) % 12u;
+        const GpuMesh* sm = lib.mesh("townSign" + std::to_string(tile), in.style, [tile](Style) {
+            MeshData m; m.signFace(M4{}, 1.33f, .32f, uint8_t(tile), false); m.computeBounds(); return m;
+        });
+        const V3 C{-.08f, 0, -8}, u{.6f, 0, -.8f}, nrm{.8f, 0, .6f};
+        V3 sp = C + u * -2.05f + nrm * .304f; sp.y = .14f;
+        Instance si2; si2.world = M4::trs(sp, Q::ry(std::atan2(nrm.x, nrm.z))); f.add(sm, si2, false);
+    }
     float spread = 0; for (auto& a : co.actors) if (a.world.z < -1 && a.world.z > -60) spread = std::max(spread, dist2D(a.world, focus));
     f.shadowFocus = {focus.x, count ? 0.f : focus.y, focus.z}; f.shadowRadius = count ? clamp(spread + 5, 7, 26) : S.quietShadowRadius;
     f.shadowFarFocus = S.shadowFarFocus; f.shadowFarRadius = S.shadowFarRadius;
@@ -276,6 +388,89 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
         f.post.dofAmount = 0; f.post.grain = 0; f.post.saturation = 1.14f; f.post.contrast = 1.06f; f.post.vignette = .22f;
         f.post.bloom = .085f * E.bloom; f.post.exposure = E.exposure; f.post.lift = {.0f, .004f, .012f}; f.post.gain = V3{1.02f, 1.0f, .98f} * E.grade;
         f.flicker = 0;
+    }
+    f.post.saturation *= E.saturation;
+}
+
+namespace {
+WipeKind wipeKindOf(Transition id) {
+    switch (id) {
+    case Transition::WipeClaudia:     return WipeKind::Claudia;
+    case Transition::WipeHorseSleigh: return WipeKind::HorseSleigh;
+    case Transition::WipeSantaSleigh: return WipeKind::SantaSleigh;
+    case Transition::WipeDeer:        return WipeKind::Deer;
+    case Transition::WipeBear:        return WipeKind::Bear;
+    default:                          return WipeKind::Owl;
+    }
+}
+} // namespace
+
+bool World::prepareWipe(Transition id, Style style, uint32_t seed, const std::atomic<bool>* cancel) {
+    if (!isActorWipe(id)) return true;
+    WipeChoreo wc;
+    choreographWipe(wipeKindOf(id), 0.5f, 1.f, seed, wc);
+    struct Key { int g; unsigned m, v; bool operator<(const Key& o) const { return std::tie(g, m, v) < std::tie(o.g, o.m, o.v); } };
+    std::set<Key> keys;
+    for (const auto& a : wc.actors) {
+        if (isParticleActor(a.group, a.model)) continue;
+        unsigned v = meshVariant(a, seed);
+        if (keys.insert({int(a.group), a.model, v}).second) lib.prewarmActor(a.group, a.model, style, v, 0);
+    }
+    for (const auto& k : keys) {
+        if (cancel && cancel->load()) return false;
+        lib.actor(ActorGroup(k.g), k.m, style, k.v, 0);
+    }
+    return true;
+}
+
+void World::composeWipe(FrameDesc& f, Transition id, float progress, float dir, uint32_t seed, Style style, float& outEdgeX, float& outSoft) {
+    const bool mini = style == Style::Miniature;
+    // Stop-motion Miniature steps BOTH actor pose and traversal boundary at ~12 fps (exact 38-step grid matching PS_Blend).
+    float p = clamp(progress, 0.f, 1.f);
+    float t = (!mini || p >= 0.9999f) ? p : std::floor(p * 38.f + 0.0001f) / 38.f;
+    WipeChoreo wc;
+    choreographWipe(wipeKindOf(id), t, dir, seed, wc);
+    outEdgeX = wc.wipeEdgeX;
+    outSoft = wc.softness;
+
+    f = FrameDesc{};
+    f.lens = wc.lens;
+    f.style = style;
+    f.time = double(t) * JourneyClock::fadeSeconds;
+    f.stepTime = float(f.time);
+
+    // Balanced festive key + cool winter sky fill + warm rim light so close-up faces and white fur
+    // keep shading detail over both daylight (plate 1, 23) and moonlit/night (plate 6-9, 21, 22) photo backdrops.
+    f.sunDir = normalize({dir >= 0 ? -.45f : .45f, .58f, .68f});
+    f.sunColor = V3{1.90f, 1.70f, 1.44f};
+    f.skyAmbient = V3{.30f, .38f, .54f};
+    f.groundAmbient = V3{.30f, .32f, .38f};
+    f.rimColor = V3{1.05f, .86f, .58f};
+    f.lights.push_back({{0.f, 1.8f, -1.2f}, 12.f, {0.82f, .65f, .46f}, mini ? .35f : .05f});
+
+    V3 focus{}; int count = 0;
+    for (const auto& a : wc.actors) {
+        if (a.opacity <= 0.002f || isParticleActor(a.group, a.model)) continue;
+        unsigned variant = meshVariant(a, seed);
+        const GpuMesh* m = lib.actor(a.group, a.model, style, variant, 0);
+        if (!m) continue;
+        int off = int(f.bones.size());
+        M4 root = a.root();
+        for (int b = 0; b < 17; b++) f.bones.push_back(root * a.bones[size_t(b)]);
+        Instance inst; inst.boneOffset = off; inst.alpha = a.opacity;
+        inst.variation = float((int(a.group) * 37 + int(a.model) * 11 + int(a.member) * 5) % 97) / 97.f + .01f;
+        f.add(m, inst, a.shadow);
+        focus += a.world; count++;
+    }
+    f.shadowFocus = count ? (focus / float(count)) : V3{0, 1.f, -3.8f};
+    f.shadowRadius = 4.2f;
+
+    if (mini) {
+        f.post.exposure = 1.05f; f.post.saturation = 1.10f; f.post.contrast = 1.08f; f.post.grain = .028f;
+        f.post.lift = {.010f, .007f, .004f}; f.post.gain = {1.03f, 1.0f, .94f}; f.flicker = 1;
+    } else {
+        f.post.exposure = 1.02f; f.post.saturation = 1.14f; f.post.contrast = 1.06f; f.post.grain = 0;
+        f.post.lift = {0, .003f, .010f}; f.post.gain = {1.02f, 1.0f, .98f}; f.flicker = 0;
     }
 }
 

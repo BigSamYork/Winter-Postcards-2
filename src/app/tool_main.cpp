@@ -122,14 +122,15 @@ static void relaxedPose(const Bind& j, Pose& p, float armDown = .95f) {
     }
 }
 
-static int portrait(const std::wstring& out, Style st, bool head, bool face = false, bool back = false) {
+static int portrait(const std::wstring& out, Style st, bool head, bool face = false, bool back = false, bool hands = false) {
     Gpu gpu; gpu.create(false);
     Renderer r; r.init(gpu, 1280, 600, 4);
     FrameDesc f; baseScene(f, st);
-    f.lens = face ? Lens{300, 11000, 1.6f} : back ? Lens{300, 3600, 1.12f} : head ? Lens{300, 5000, 1.58f} : Lens{270, 1350, 1.05f};
+    f.lens = face ? Lens{300, 11000, 1.6f} : hands ? Lens{300, 8200, .86f} : back ? Lens{300, 3600, 1.12f} : head ? Lens{300, 5000, 1.58f} : Lens{270, 1350, 1.05f};
     if (face) f.lens.pos = {-.36f, 0, 0};   // the front view, close
+    if (hands) f.lens.pos = {-.36f, 0, 0};  // front view hands close-up
     if (back) f.lens.pos = {.36f, 0, 0};    // the back view: her sweater's back
-    head = head || face || back;
+    head = head || face || back || hands;
     f.post.focusDist = 4.2f; f.post.focusRange = 1.2f; f.post.dofAmount = st == Style::Miniature ? 4.f : 0.f; f.post.tiltShift = .2f;
     f.shadowFocus = {0, 0, -4}; f.shadowRadius = 3;
     f.sunDir = normalize({-.5f, .55f, .7f}); f.snowfall = .15f;
@@ -720,8 +721,236 @@ static int actors(int argc, wchar_t** argv) {
     return 0;
 }
 
+// route <seed> [count]: lists a seeded route's transitions and verifies all anti-repetition and weight rules.
+static int routeStudy(int argc, wchar_t** argv) {
+    uint32_t seed = uint32_t(wcstoul(argv[2], nullptr, 0));
+    int count = argc >= 4 ? std::max(1, _wtoi(argv[3])) : 41;
+    JourneyClock jc(seed);
+    int catCount[3] = {}, idCount[int(Transition::Count)] = {};
+    int consecWipe = 0, consecMatch = 0, repeat5 = 0;
+    std::vector<Transition> hist;
+    printf("Seed %u: %d card transitions\n", seed, count);
+    printf(" #  From (s/p)   To (s/p)     Transition               Category           Extra\n");
+    for (int i = 0; i < count; ++i) {
+        Card from = jc.now.card;
+        jc.cue();
+        Card to = jc.incoming.card;
+        FadePlan fp = jc.fade;
+        catCount[int(transitionCategory(fp.id))]++;
+        idCount[int(fp.id)]++;
+        if (!hist.empty()) {
+            if (isActorWipe(hist.back()) && isActorWipe(fp.id)) consecWipe++;
+            if (hist.back() == Transition::MatchCut && fp.id == Transition::MatchCut) consecMatch++;
+        }
+        int win = std::min<int>(int(hist.size()), 5);
+        for (int k = int(hist.size()) - win; k < int(hist.size()); ++k) if (hist[size_t(k)] == fp.id) repeat5++;
+        hist.push_back(fp.id);
+        char ex[64] = "";
+        if (fp.id == Transition::MatchCut && fp.anchorCategory >= 0) {
+            snprintf(ex, sizeof ex, "%s (%.2f,%.2f)->(%.2f,%.2f)", anchorName(AnchorCategory(fp.anchorCategory)), fp.extra[0], fp.extra[1], fp.extra[2], fp.extra[3]);
+        } else if (isActorWipe(fp.id)) {
+            snprintf(ex, sizeof ex, "dir %s", fp.wipeDir > 0 ? "L->R" : "R->L");
+        }
+        if (i < 60) {
+            printf("%2d  %2d/%2d %-6.6s -> %2d/%2d %-6.6s  %-22s  %-17s  %s\n", i + 1,
+                   int(from.story), from.plate, title(from.story), int(to.story), to.plate, title(to.story),
+                   transitionName(fp.id), categoryName(transitionCategory(fp.id)), ex);
+        }
+        jc.finish();
+    }
+    printf("\nCategory share over %d fades: Atmospheric %.1f%% (%d), ActorWipe %.1f%% (%d), MatchCut/Postcard %.1f%% (%d)\n",
+           count, 100.0 * catCount[0] / count, catCount[0], 100.0 * catCount[1] / count, catCount[1], 100.0 * catCount[2] / count, catCount[2]);
+    printf("Anti-repetition checks: consecutive ActorWipes = %d, consecutive MatchCuts = %d, repeats within 5 = %d\n",
+           consecWipe, consecMatch, repeat5);
+    printf("Per-transition counts:\n");
+    for (int i = 0; i < int(Transition::Count); ++i) {
+        printf("  %2d %-22s %3d (%.1f%%)\n", i, transitionName(Transition(i)), idCount[i], 100.0 * idCount[i] / count);
+    }
+    return (consecWipe || consecMatch || repeat5) ? 3 : 0;
+}
+
+// Helper: renders one transition contact sheet using an existing Studio.
+static void renderTransitionSheet(Studio& s, const std::wstring& out, int tid, int s0, int p0, int s1, int p1, Style st, uint32_t seed, int frames) {
+    Card c0{Story(s0), p0, shuffleKey(seed ^ 0x1111u)}, c1{Story(s1), p1, shuffleKey(seed ^ 0x2222u)};
+    FadePlan fp = (tid >= 0) ? makeFadePlan(Transition(tid), c0, c1, seed) : FadePlan{};
+
+    int cols = frames <= 4 ? 2 : 4, rows = (frames + cols - 1) / cols;
+    int tw = 480, th = tw * 600 / 1280, W = cols * tw, H = rows * th;
+    BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = W; bi.bmiHeader.biHeight = -H; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
+    void* bits = nullptr; HDC dc = CreateCompatibleDC(nullptr); HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ old = SelectObject(dc, bmp); SetStretchBltMode(dc, HALFTONE); SetBrushOrgEx(dc, 0, 0, nullptr);
+    HFONT font = CreateFontW(-15, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    SelectObject(dc, font); SetBkMode(dc, OPAQUE); SetBkColor(dc, RGB(0, 0, 0)); SetTextColor(dc, RGB(255, 240, 200));
+
+    double tStart0 = s0 == 16 ? 200.0 : 14.0, tStart1 = s1 == 16 ? 200.0 : 14.0;
+    double dur = tid < 0 ? 0.8 : JourneyClock::fadeSeconds;
+    bool outFrozen = false;
+    for (int fIdx = 0; fIdx < frames; ++fIdx) {
+        float u = (frames == 1) ? 0.5f : (0.04f + 0.92f * float(fIdx) / float(frames - 1));
+        double phase = u * dur;
+        PostcardIn in0; in0.story = s0; in0.plate = p0; in0.time = tStart0 + phase; in0.seed = c0.seed; in0.style = (tid < 0) ? (st == Style::Storybook ? Style::Miniature : Style::Storybook) : st; in0.evening = 300 + phase; in0.showKey = 7; in0.frameIndex = uint32_t(fIdx + 1);
+        PostcardIn in1; in1.story = s1; in1.plate = p1; in1.time = tStart1 + phase; in1.seed = c1.seed; in1.style = st; in1.evening = 300 + phase; in1.showKey = 7; in1.frameIndex = uint32_t(fIdx + 1);
+        RenderReuse outReuse = RenderReuse::None;
+        if (tid >= 0 && u > 0.6f) { outReuse = outFrozen ? RenderReuse::Frozen : RenderReuse::Capture; outFrozen = true; }
+        FrameDesc f0, f1;
+        s.world->compose(f0, in0); s.r->render(f0, 0, uint32_t(fIdx + 1), outReuse);
+        s.world->compose(f1, in1); s.r->render(f1, 1, uint32_t(fIdx + 1));
+
+        TransitionParams tr;
+        tr.id = tid;
+        tr.progress = u;
+        tr.seed = fp.shaderSeed;
+        tr.style = st;
+        tr.time = float(300.0 + phase);
+        for (int k = 0; k < 4; ++k) tr.extra[k] = fp.extra[k];
+        if (tid >= 0 && isActorWipe(Transition(tid))) {
+            FrameDesc wf; float edgeX = 0.5f, soft = 0.085f;
+            s.world->composeWipe(wf, Transition(tid), u, fp.wipeDir, seed, st, edgeX, soft);
+            s.r->renderWipe(wf, uint32_t(fIdx + 1));
+            tr.extra[0] = edgeX; tr.extra[1] = fp.wipeDir; tr.extra[2] = soft;
+            tr.extra[3] = (Transition(tid) == Transition::WipeSantaSleigh) ? 1.f : 0.f;
+            tr.hasWipe = true;
+        }
+
+        std::vector<uint8_t> px;
+        s.r->readbackTransition(tr, px);
+        for (size_t p = 0; p < px.size(); p += 4) std::swap(px[p], px[p + 2]);
+        BITMAPINFO sb = bi; sb.bmiHeader.biWidth = s.r->width(); sb.bmiHeader.biHeight = -s.r->height();
+        int x = (fIdx % cols) * tw, y = (fIdx / cols) * th;
+        StretchDIBits(dc, x, y, tw, th, 0, 0, s.r->width(), s.r->height(), px.data(), &sb, DIB_RGB_COLORS, SRCCOPY);
+        wchar_t lbl[128];
+        const char* tname = tid < 0 ? "Style switch (S)" : transitionName(Transition(tid));
+        swprintf(lbl, 128, L" %hs [%hs] t=%.2f ", tname, st == Style::Miniature ? "Mini" : "Story", u);
+        TextOutW(dc, x + 3, y + 2, lbl, int(wcslen(lbl)));
+    }
+    GdiFlush();
+    std::vector<uint8_t> rgba(size_t(W) * H * 4); const uint8_t* src = (const uint8_t*)bits;
+    for (size_t p = 0; p < rgba.size(); p += 4) { rgba[p] = src[p + 2]; rgba[p + 1] = src[p + 1]; rgba[p + 2] = src[p]; rgba[p + 3] = 255; }
+    SelectObject(dc, old); DeleteObject(font); DeleteObject(bmp); DeleteDC(dc);
+    writeImage(out, W, H, rgba, .90f);
+    printf("transition %s [%s] -> %ls (%dx%d)\n", tid < 0 ? "style-switch" : transitionKey(Transition(tid)), st == Style::Miniature ? "Mini" : "Story", out.c_str(), W, H);
+    fflush(stdout);
+}
+
+// transition <out.jpg> <id|name> <s0> <p0> <s1> <p1> <style> [seed] [frames]:
+// Renders a labelled 4-column contact sheet of frames across a 3.2 s transition.
+static int transitionSheet(int argc, wchar_t** argv) {
+    if (argc < 9) { printf("usage: wp-tool transition out.jpg <id|name> s0 p0 s1 p1 style [seed] [frames]\n"); return 1; }
+    std::wstring out = argv[2];
+    char keyBuf[64]{}; WideCharToMultiByte(CP_UTF8, 0, argv[3], -1, keyBuf, sizeof keyBuf, nullptr, nullptr);
+    int tid = parseTransition(keyBuf);
+    if (tid < -1 || tid >= int(Transition::Count)) { printf("unknown transition: %s\n", keyBuf); return 1; }
+    int s0 = _wtoi(argv[4]), p0 = _wtoi(argv[5]), s1 = _wtoi(argv[6]), p1 = _wtoi(argv[7]);
+    Style st = _wtoi(argv[8]) ? Style::Miniature : Style::Storybook;
+    uint32_t seed = argc > 9 ? uint32_t(wcstoul(argv[9], nullptr, 0)) : 42u;
+    int frames = argc > 10 ? std::clamp(_wtoi(argv[10]), 2, 16) : 8;
+    Studio s(1280, 600, 4);
+    renderTransitionSheet(s, out, tid, s0, p0, s1, p1, st, seed, frames);
+    return 0;
+}
+
+// transition-batch <dir> [shaders|wipes|matchcut|all]: renders contact sheets in both styles using one Studio.
+static int transitionBatch(int argc, wchar_t** argv) {
+    std::wstring dir = argv[2];
+    std::wstring mode = argc >= 4 ? argv[3] : L"shaders";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    Studio s(1280, 600, 4);
+    auto runOne = [&](int tid, int s0, int p0, int s1, int p1, uint32_t seed, const wchar_t* tag = nullptr) {
+        for (int st = 0; st < 2; ++st) {
+            wchar_t path[260];
+            if (tag) swprintf(path, 260, L"%s\\%s_s%d.jpg", dir.c_str(), tag, st);
+            else if (tid < 0) swprintf(path, 260, L"%s\\00_styleswitch_s%d.jpg", dir.c_str(), st);
+            else swprintf(path, 260, L"%s\\%02d_%hs_s%d.jpg", dir.c_str(), tid, transitionKey(Transition(tid)), st);
+            renderTransitionSheet(s, path, tid, s0, p0, s1, p1, st ? Style::Miniature : Style::Storybook, seed, 8);
+        }
+    };
+    if (mode == L"shaders" || mode == L"all") {
+        // Style switch check (same card, Storybook <-> Miniature)
+        runOne(-1, 2, 4, 2, 4, 42);
+        // All 10 shader transitions (Cathedral Valley night -> Ribbon Rink festive ice)
+        for (int id = 0; id <= 9; ++id) runOne(id, 2, 4, 15, 13, 42u + uint32_t(id) * 17u);
+    }
+    if (mode == L"wipes" || mode == L"all") {
+        // All 6 foreground 3D actor wipes (Cathedral Valley -> Ribbon Rink)
+        for (int id = 11; id <= 16; ++id) runOne(id, 2, 4, 15, 13, 100u + uint32_t(id) * 19u);
+    }
+    if (mode == L"matchcut" || mode == L"all") {
+        // Match-Cut Object Zoom across all 4 anchor categories (Tree, Present, Water, Animal)
+        runOne(10, 2, 4, 16, 22, 71u, L"10_matchcut_tree");
+        runOne(10, 0, 3, 7, 25, 73u, L"10_matchcut_present");
+        runOne(10, 0, 1, 1, 23, 79u, L"10_matchcut_water");
+        runOne(10, 1, 23, 2, 4, 83u, L"10_matchcut_animal");
+    }
+    return 0;
+}
+
+// bench-wipe <id|name> [style] [w] [h] [msaa] [frames]: measures GPU + CPU frame time during an actor wipe fade
+// (both live postcards + foreground actor wipe pass + PS_Blend).
+static int benchWipe(int argc, wchar_t** argv) {
+    char keyBuf[64]{}; WideCharToMultiByte(CP_UTF8, 0, argv[2], -1, keyBuf, sizeof keyBuf, nullptr, nullptr);
+    int tid = parseTransition(keyBuf);
+    if (tid < 0 || tid >= int(Transition::Count)) { printf("unknown transition: %s\n", keyBuf); return 1; }
+    Style st = argc > 3 && _wtoi(argv[3]) ? Style::Miniature : Style::Storybook;
+    int w = argc > 4 ? _wtoi(argv[4]) : 1280, h = argc > 5 ? _wtoi(argv[5]) : 600;
+    int msaa = argc > 6 ? _wtoi(argv[6]) : 4, frames = argc > 7 ? _wtoi(argv[7]) : 60;
+
+    Studio s(w, h, msaa);
+    printf("bench-wipe %s (%s), %dx%d MSAA %d, %s\n", transitionName(Transition(tid)), s.gpu.warp ? "WARP" : "hardware", w, h, msaa, styleName(st));
+    PostcardIn in0; in0.story = 2; in0.plate = 4; in0.seed = 11; in0.style = st; in0.evening = 300; in0.showKey = 7;
+    PostcardIn in1; in1.story = 15; in1.plate = 13; in1.seed = 22; in1.style = st; in1.evening = 300; in1.showKey = 7;
+    s.world->prepare(in0, 10, 20); s.world->prepare(in1, 10, 20);
+    if (isActorWipe(Transition(tid))) s.world->prepareWipe(Transition(tid), st, 42u);
+
+    D3D11_QUERY_DESC qd{D3D11_QUERY_EVENT, 0}; ComPtr<ID3D11Query> q; check(s.gpu.dev->CreateQuery(&qd, &q), "query");
+    auto sync = [&] { s.gpu.ctx->End(q.Get()); BOOL done = FALSE; while (s.gpu.ctx->GetData(q.Get(), &done, sizeof done, 0) != S_OK) Sleep(0); };
+
+    std::vector<double> cardsMs, wipeMs, blendMs, totalMs;
+    bool frozen = false;
+    for (int i = 0; i < frames + 5; ++i) {
+        float u = 0.08f + 0.84f * float(i % std::max(frames, 1)) / float(std::max(frames, 1));
+        in0.time = 14.0 + u * 3.2; in1.time = 14.0 + u * 3.2;
+        RenderReuse outReuse = RenderReuse::None;
+        if (u > 0.6f) { outReuse = frozen ? RenderReuse::Frozen : RenderReuse::Capture; frozen = true; }
+        else frozen = false;
+        double t0 = now();
+        FrameDesc f0, f1;
+        s.world->compose(f0, in0); s.r->render(f0, 0, uint32_t(i), outReuse);
+        s.world->compose(f1, in1); s.r->render(f1, 1, uint32_t(i));
+        sync();
+        double t1 = now();
+        TransitionParams tr; tr.id = tid; tr.progress = u; tr.seed = 42.f; tr.style = st; tr.time = float(300.0 + u * 3.2);
+        if (isActorWipe(Transition(tid))) {
+            FrameDesc wf; float edgeX = 0.5f, soft = 0.085f;
+            s.world->composeWipe(wf, Transition(tid), u, 1.f, 42u, st, edgeX, soft);
+            s.r->renderWipe(wf, uint32_t(i));
+            tr.extra[0] = edgeX; tr.extra[1] = 1.f; tr.extra[2] = soft;
+            tr.extra[3] = (Transition(tid) == Transition::WipeSantaSleigh) ? 1.f : 0.f;
+            tr.hasWipe = true;
+        }
+        sync();
+        double t2 = now();
+        s.r->presentOffscreen(tr);
+        sync();
+        double t3 = now();
+        if (i >= 5) {
+            cardsMs.push_back((t1 - t0) * 1e3);
+            wipeMs.push_back((t2 - t1) * 1e3);
+            blendMs.push_back((t3 - t2) * 1e3);
+            totalMs.push_back((t3 - t0) * 1e3);
+        }
+    }
+    auto med = [](std::vector<double> v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
+    printf("  two cards median %.2f ms | wipe pass median %.2f ms | blend median %.2f ms | total %.2f ms (%.1f fps)\n",
+           med(cardsMs), med(wipeMs), med(blendMs), med(totalMs), 1000.0 / std::max(med(totalMs), 0.01));
+    return 0;
+}
+
 int wmain(int argc, wchar_t** argv) {
     try {
+        if (argc >= 3 && std::wstring(argv[1]) == L"route") return routeStudy(argc, argv);
+        if (argc >= 3 && std::wstring(argv[1]) == L"bench-wipe") return benchWipe(argc, argv);
+        if (argc >= 3 && std::wstring(argv[1]) == L"transition-batch") return transitionBatch(argc, argv);
+        if (argc >= 9 && std::wstring(argv[1]) == L"transition") return transitionSheet(argc, argv);
         if (argc >= 6 && std::wstring(argv[1]) == L"actors") return actors(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"study") return study(argc, argv);
         if (argc >= 8 && std::wstring(argv[1]) == L"shots") return shots(argc, argv);
@@ -731,7 +960,7 @@ int wmain(int argc, wchar_t** argv) {
         if (argc >= 3 && std::wstring(argv[1]) == L"sheet") return sheet(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"portrait") return portrait(argv[2], argc >= 4 && std::wstring(argv[3]) == L"1" ? Style::Miniature : Style::Storybook,
                                                                                  argc >= 5 && std::wstring(argv[4]) == L"head", argc >= 5 && std::wstring(argv[4]) == L"face",
-                                                                                 argc >= 5 && std::wstring(argv[4]) == L"back");
+                                                                                 argc >= 5 && std::wstring(argv[4]) == L"back", argc >= 5 && std::wstring(argv[4]) == L"hands");
         if (argc >= 2 && std::wstring(argv[1]) == L"inventory") return inventory();
         if (argc >= 3 && std::wstring(argv[1]) == L"lineup") return lineup(argv[2], argc >= 4 && std::wstring(argv[3]) == L"1" ? Style::Miniature : Style::Storybook);
         printf("usage: wp-tool lineup <out.png> [0|1]\n");

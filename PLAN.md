@@ -114,10 +114,10 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 - [x] Verified by: interactive run (windowed, full screen, keys, labels, F12 file) — route study still to add
 
 ### Phase G — Motion studies and iteration
-- [ ] Spacing: no two characters' bodies overlap (pairwise capsule clearance > 0) in any story. Session 6: bodies only
-      (no props); two left. The Glacier elves stand side by side, elbows touching (−0.14 m, intended). Two Lantern-walk
-      walkers meet head-on at the picture's left edge (−0.40 m; `AvenueTurn` uses one row for entry and exit).
-      No actor reaches into a tree (> 5 cm: none).
+- [x] Spacing: no two characters' bodies overlap (pairwise capsule clearance > 0) in any story (aside from the
+      Glacier elves standing side by side, elbows touching at −0.14 m, intended). Session 10 (Agent B): Story 19 /
+      Plate 11 (`Gifts`, formerly noted as Lantern walk) fixed in `choreo.cpp` (−0.40 m → +0.14 m, 0.0 mm added slip,
+      0 obstacle hits). No actor reaches into a tree (> 5 cm: none).
 - [x] Skating: blade on ice (gap ≤ 1.3 mm when grounded), min centre separation ≥ upstream values (session 5: median 0.0 mm, p99 0.0–0.1 mm; separations 2.42 / 1.94 / 5.19 m against 2.31 / 1.85 / 5.10)
 - [ ] Walking: planted-foot slip ≤ 2 mm, never both feet airborne, head bounce < 14 mm (adults). Session 6: p99
       0–18 mm, with the worst being the original's own motion (the Wreath visitor and the Market driver). The old
@@ -143,8 +143,69 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 - [x] Start-up: shaders precompiled at build time (44 s → 2–4 s, session 8)
 - [x] Claudia: realistic face and hair in both styles, red/green streak per visit, "AI" sweater (session 8)
 - [x] First release on GitHub: the Windows player .exe (session 8)
-- [ ] Remaining weak spots: plate 12's elm, 11/25's mountain slopes, depot decorations (Village 36–38), snow
-      tracks, faces and hands (Claudia's hands too)
+- [ ] Remaining weak spots: ~~plate 12's elm, 11/25's mountain slopes, depot decorations (Village 36–38), snow
+      tracks~~ (done, session 10 Agent A); ~~Claudia's hands~~ (done, session 10 Agent B); still open: other
+      characters' faces and hands
+- [x] Photographic backdrops from public-domain photographs (session 9): 1 (photo-first, animated falls and river),
+      6–9/15 (Zion), 21 (Trempealeau hybrid: the river and taller bluffs), 22 (Lake McDonald), 23 (Chukchi Sea)
+- [x] Background trees are real trees cut out of CC0 photographs (session 9; expanded to 11 cards from 5 PD/CC0
+      photographs with soft terrain blob shadows in session 10)
+- [x] Backdrops still to do (session 10, Agent A): 5 (Zion overlook), 16 (Grand Canyon winter sunset), 18 (Joshua Tree
+      dusk), 19 (Death Valley range), 11/25 (Mount Rainier), 2/17/24/29 (Mount Robson), 14/20 (Lake Superior Pictured
+      Rocks headland), 4/10/26/28/30/31 (alpine crest); plate 12 bare American elm crown rebuilt; plate 21's shop
+      fronts rebuilt after the 1888 Hankey Building, 1895 Masonic Building, and Trempealeau Hotel
+- [x] **Signs need text** (session 10, Agent A): `tools/make_signs.py` renders 20 RGBA sign textures (RCDATA 900–919,
+      `M_SIGN` on `t8`, no font files committed) reusing Winter Postcards 1's wording — plate 21's 12 Driftless town
+      names picked per visit (`H(0xc39d5a17) % 12`), plate 24 `EVERGREEN` station & Evergreen Express train boards,
+      plate 26 `CUTTER LANE` and `SLED HILL` boards (with icicles on bones 1–12), and plate 25 `CANDLE & CLOVE` and
+      `SOLSTICE MILL` boards. Evidence: `studies/r1/s10/signs/_signs_v3.jpg`.
+
+### Phase J — Christmas scene transitions (session 9: requested; spec `docs/spec/transitions.md`)
+The user's specification, kept verbatim in `docs/spec/transitions.md`, is the design. It applies only to the 3.2 s
+card-to-card fades. The 0.8 s **S** style switch stays a plain dissolve. Each transition adapts to the style: smooth
+in Storybook; on twos in Miniature (progress stepped to 12 fps), with felt, cotton-wool, paper and glitter edges.
+Shapes are aspect-corrected (1280:600), and the choice is deterministic from the route seed (`/seed <n>`).
+
+How the code stands today, where the spec assumes something else (checked in session 9):
+- The fade is drawn by `Renderer::present(..., t)` → `PS_Blend`. Its progress is passed in `dof.w`, not `frame.x`.
+  `present()` builds its own `PostCB`, so `frame.xyzw` and `grade1.zw` are free there, and the style and time must
+  be filled in.
+- The player (`player_main.cpp` ~283) eases the progress (`ease(phase / fadeSeconds)`) before `present()`. The
+  transitions want the raw progress and must shape it themselves.
+- Slot 1 (`src1`) is the incoming card, rendered live every frame of the fade. That is good for actor wipes and
+  match-cut dollies: both cards keep moving.
+- Actors available for wipes: Claudia, the horse (Village rig 9 and 30), Santa's sleigh (cast prop 15) with
+  reindeer (Wildlife 6), deer, polar bears, the owl and the yeti. There is no fox, wolf, moose or flock of birds;
+  those need new models or are left out.
+
+- [x] **J1 — Selection and plumbing:** a `Transition` id and a seed per fade, chosen in `JourneyClock` (weighted
+      ~50 % atmospheric, ~25 % actor wipes, ~25 % match-cut and postcard; no two actor wipes or match-cuts in a row;
+      no id repeated within 5 cards). `present()` passes the id, seed, aspect, style, time, raw progress and the
+      extras (`transitionExtra`). F1 or the study can list the route's transitions. The S dissolve is unchanged.
+- [x] **J2 — Shader transitions in `PS_Blend`:** Whiteout Snowfall Surge (§2.1), Frost Wipe (§2.2), Christmas Bokeh,
+      Postcard Slide-In, then Golden Starburst, Candlelight Ember, Page Turn, Ribbon Unwrap and Snow Globe (§5), plus
+      the classic crossfade. Each is checked by a `wp-tool` contact sheet of frames through the fade, in both styles.
+- [x] **J3 — Foreground actor wipes (§4):** a `wipeTex` RGBA target, the actor staged close to the lens with its own
+      walk, trot or flight cycle, a soft trailing wipe edge and snow spray. Claudia walk-past, horse and sleigh,
+      Santa's sleigh with reindeer, a deer or bear crossing, the owl swooping. In Miniature the actor and the edge are
+      stepped on twos. Cost is measured with `bench`.
+- [x] **J4 — Match-cut zoom (§3):** anchors per card (present, tree, animal, water) with screen positions. Tier 1
+      is the screen-space zoom in `PS_Blend`, used only when the next card shares a category. Tier 2 (a 3D camera
+      dolly) for hero pairs, if the lens rules allow: the cards' cameras otherwise never move.
+- [x] **J5 — Verification:** contact sheets of every transition in both styles, a seeded route listing that checks
+      the anti-repetition rules, the player run windowed and full screen, and a frame-time check during actor wipes.
+
+Notes from the user's Gemini review (`docs/WinterPostcards2_GeminiCodeReview.md`, checked against this code in
+session 9). The "Step 1 transition plumbing" it reviews (`TransitionPicker`, `quantizeProgress`, `WP_TRANSITION`)
+is not in this repository yet; its advice is kept for J1-J3:
+- Quantised progress must land exactly on 1.0 at the end (use an integer step count, or return 1 at t >= .9999).
+- The no-repeat window must shrink to the number of eligible transitions, or early rollouts fall back to the
+  crossfade every few cards.
+- Composite `wipeTex` premultiplied (`scene * (1 - a) + wipe.rgb`); clamp any `WP_TRANSITION` override to [0, 1].
+- Already handled (checked): `Present` device-removed exits with a message; `ResizeBuffers` unbinds the back buffer and
+  guards 0 x 0 (minimised windows wait); environment variables use `GetEnvironmentVariableA`; every `fxc`/`cl`/`rc`/
+  `link` call checks its exit code; the shader clock is the card's own (it resets each card), so no long-run drift.
+- Worth doing with J3: GPU timestamps around the two fading slots (`bench` already times passes per card).
 
 ## 5. Work log
 - **Session 1:**
@@ -219,3 +280,47 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
   - Merged through a pull request on GitHub and published the Windows .exe as a release.
   - Evidence: `studies/r1/s8`, `studies/r1/sheet8-s0|s1`.
   - **See `docs/HANDOFF.md` §000000 for the exact state and next steps.**
+- **Session 9 (backdrops, trees, water, Defender, and Christmas transitions):**
+  - Defender false-positive signals reduced (manifest, version info, CFG, no `bcrypt`).
+  - The snowman's extra arms removed; ugly Christmas vests on the cubs; the whale bends through a rolling dive, rides
+    lower and splashes with its flukes.
+  - Water: lakes and the sea glassy and reflective like the original's photographs; silky rivers.
+  - Photographic backdrops (public domain) on plates 1, 6–9, 15, 21, 22, 23; background trees cut out of CC0 photos.
+  - Phase J (J1–J5) implemented and merged from `session-9-transitions` per `docs/spec/transitions.md`: deterministic
+    seeded picker (`src/show/transitions.hpp|cpp`) with ~50/25/25 category weights and zero anti-repetition violations
+    across 841 checked fades; raw progress and `transitionExtra` plumbed to `PS_Blend` while keeping the 0.8 s **S**
+    style switch a plain unstepped dissolve.
+  - All 10 shader transitions (Crossfade, Whiteout Snowfall, Frost Wipe, Christmas Bokeh, Candlelight Ember, Postcard
+    Slide-In, Golden Starburst, Storybook Page Turn, Gift-Wrap Ribbon, Snow Globe Shake), Tier 1 Match-Cut Object Zoom
+    across all 4 anchor categories (Tree, Present, Water, Animal), and all 6 foreground 3D actor wipes (`wipeTex` 4×
+    MSAA premultiplied matte pass: Claudia walk-past, Horse & Sleigh, Santa's Sled + 4 Reindeer, Deer, Polar Bear +
+    Cub, Snowy Owl) with Storybook motion blur and Stop-Motion Miniature 12 fps on-twos stepping + tactile edges; `fxc`
+    now builds with `/WX`.
+  - Evidence: `studies/r1/s9`, `studies/r1/s9/transitions/` (42 dual-style contact sheets plus `route-check.txt`),
+    `studies/r1/sheet9-s0|s1`.
+  - **See `docs/HANDOFF.md` "Session 9" for the exact state and next steps.**
+- **Session 10 (Agent A — places, signs, Trempealeau, backdrops, depot, tracks, tree cards; Agent B — transitions merge, follow-ups, Claudia's hands, Story 19 staging; merged into `session-10`):**
+  - **Agent A (`session-10-sets`):**
+    - Painted sign lettering (`tools/make_signs.py`, 20 RGBA textures embedded as RCDATA 900–919, `M_SIGN` on `t8`):
+      plate 21's 12 Driftless town names picked per visit (`H(0xc39d5a17) % 12`), plate 24 `EVERGREEN` station and
+      train boards, plate 26 `CUTTER LANE` and `SLED HILL` boards, and plate 25 `CANDLE & CLOVE` / `SOLSTICE MILL`.
+    - Rebuilt downtown Trempealeau (plate 21) after the 1888 Hankey Building, 1895 Masonic Building (with Peek on the
+      low annex parapet), and white clapboard Trempealeau Hotel.
+    - Added 8 new public-domain / CC0 photographic backdrops (`zion_overlook`, `grand_canyon`, `joshua_tree`,
+      `death_valley`, `rainier_peak`, `robson_ridge`, `superior_shore`, `alpine_crest`), rebuilt plate 12's bare
+      American elm crown, implemented depot decorations (Village 36–38), added plate 26 Cutter and Sled snow tracks,
+      and expanded photo tree cards to 11 (from 5 photographs) with soft terrain contact blob shadows.
+  - **Agent B (`session-10-polish`):**
+    - Merged `session-9-transitions` into `session-9` (`261a3c6`) and removed the transitions worktree and branch.
+    - Balanced foreground wipe lighting across daylight and moonlit photographic backdrops; verified Polar Bear wipe
+      frequency (3.8 % over 5,000 fades); froze the outgoing card's shadow cascades and planar reflection after
+      `t > 0.6` (`RenderReuse`).
+    - Sculpted realistic five-fingered hands for Claudia (`realHands`, `M_SKINFINE`) in both styles and verified on
+      portrait, macro close-ups, Sled Hill, Superior, Parcel Visit and the Claudia wipe.
+    - Fixed Story 19 / Plate 11 walker and `ParcelVisit` collisions in `choreo.cpp` (−0.40 m → +0.14 m clearance,
+      slip unchanged, 0 obstacle/tree hits).
+  - **Combined verification (`session-10`):** clean rebuild (0 warnings under `fxc /WX`), both 41-card sheets
+    (`studies/r1/sheet10-s0|s1`), full motion study (`studies/r1/motion-study.md`), `transition-batch all` (42
+    sheets), `route` checks, player `/w` + `/c`, benchmarks, and Defender scan.
+  - Evidence: `studies/r1/s10/` (`signs/`, `trempealeau/`, `backdrops/`, `matchcut/`, `polish/`),
+    `studies/r1/sheet10-s0|s1`, `studies/r1/motion-study.md`.

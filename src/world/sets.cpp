@@ -4,6 +4,7 @@
 #include "world.hpp"
 #include "../art/actors.hpp"
 #include "../core/random.hpp"
+#include "../render/backdrop.hpp"
 #include <algorithm>
 #include <mutex>
 
@@ -112,6 +113,15 @@ struct Kit {
     // squash < 1 flattens the tree along the line to the lens (photo trees: the original's tree cards had no depth);
     // the picture's silhouette is unchanged.
     void tree(V3 p, float h, uint32_t seed, float snow = .75f, int lit = 0, V3 tint = {1, 1, 1}, float wide = 1, float squash = 1) {
+        // Trees are real trees cut out of photographs (textures/trees) on cards turned to the lens (which never
+        // moves); lit Christmas trees and the photo firs (the Yeti seats stars on them, the bears bend round them)
+        // stay 3D.
+        if (photoCards && !lit && squash == 1 && cardTree(p, h, seed, snow, tint, wide)) {
+            SetObstacle ob{SetObstacle::Trunk, p, .035f * h * wide, -1, 0, 0, {}, {}};
+            obstacles.push_back(ob);
+            ob.kind = SetObstacle::Boughs; ob.r = .3f * h * wide; obstacles.push_back(ob);
+            return;
+        }
         SetInst i; i.mesh = spruceMesh(int(seed % 6), lit, snow, lod(p, h)); float k = h / 10.f;
         float yaw = hash01(seed) * TAU, vert = hashRange(seed + 1, .92f, 1.08f);
         i.m = M4::trs(p, Q::ry(yaw), {k * wide, k * vert, k * wide});
@@ -156,6 +166,38 @@ struct Kit {
         }
     }
     float forestSnow = 1; V3 forestTint{1, 1, 1};
+    bool photoCards = true;
+    // A photographed tree of height h standing at p (false if the cards are missing). Heavy snow picks the rimed firs,
+    // light snow the green spruce; the card is mirrored at random and its tip is at height h.
+    bool cardTree(V3 p, float h, uint32_t seed, float snow, V3 tint, float wide) {
+        int n = 0; const TreeCard* cards = treeCards(n);
+        int pick[16], np = 0;
+        // Winter: the rimed firs, unless the set asks for nearly bare boughs (the green pair is dark at night).
+        bool rimed = snow > .15f;
+        for (int q = 0; q < n && np < 16; q++) if (cards[q].rimed == rimed) pick[np++] = q;
+        if (!np) return false;
+        int layer = pick[shuffleKey(seed * 2654435761u) % uint32_t(np)];
+        const TreeCard& c = cards[layer];
+        std::string key = "phototree" + std::to_string(layer);
+        const GpuMesh* m = lib.mesh(key, s, [layer](Style) {
+            MeshData q; Paint pt{{1, 1, 1}, M_PHOTOTREE}; float z = float(layer);
+            uint32_t a = q.add({-.5f, 0, z}, {0, 0, 1}, pt), b = q.add({.5f, 0, z}, {0, 0, 1}, pt);
+            uint32_t d = q.add({.5f, 1, z}, {0, 0, 1}, pt), e = q.add({-.5f, 1, z}, {0, 0, 1}, pt);
+            q.quad(a, b, d, e); q.computeBounds(); return q;
+        });
+        float H = h * hashRange(seed + 1, .92f, 1.08f) / c.tip, W = H * .5f * wide * (shuffleKey(seed + 3) & 1 ? 1.f : -1.f);
+        float facing = std::atan2(eye.x - p.x, eye.z - p.z);
+        SetInst i; i.mesh = m; i.shadow = false; i.var = hash01(seed + 7);
+        i.m = M4::translate(p - V3{0, .08f * H, 0}) * M4::rotate(Q::ry(facing)) * M4::scale({W, H, .001f});
+        // Rimed firs are lit by the sun in their photograph: keep them nearer the set's snow; the green ones take the
+        // set's forest tint (night blue, frost) a little.
+        i.tint = mix(V3{1, 1, 1}, tint, rimed ? .3f : .6f);
+        inst.push_back(i);
+        treeBlobs.push_back({p.x, p.z, std::max(.8f, .24f * H * wide * c.width)});
+        return true;
+    }
+    struct BlobShadow { float x, z, r; };
+    std::vector<BlobShadow> treeBlobs;
     // True when a tree at p would not cover the middle of the picture (near trees only at the frame edges).
     bool clearView(V3 p, float nearDepth, float lo = 230, float hi = 1050) const {
         if (-p.z > nearDepth) return true;
@@ -313,9 +355,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         e.skyAmb = {.36f, .42f, .62f}; e.groundAmb = {.44f, .42f, .5f}; e.rim = {1.4f, 1.f, .8f};
         // As the photograph: blue-grey sky above a peach-pink horizon, the sun ~9 degrees up on the right,
         // and calm water that mirrors the lilac sky (not the orange of a sunset).
-        e.sky.zenith = {.07f, .12f, .28f}; e.sky.horizon = {.92f, .7f, .64f}; e.sky.groundHaze = {.8f, .7f, .72f};
+        e.sky.zenith = {.2f, .3f, .55f}; e.sky.horizon = {.78f, .8f, .88f}; e.sky.groundHaze = {.74f, .76f, .84f};
         e.sky.sunDir = normalize({.345f, .16f, -1}); e.sky.sunColor = {2.6f, 1.7f, 1.2f}; e.sky.sunSize = .9f; e.sky.sunGlow = .55f; e.sky.clouds = .15f; e.sky.cloudShade = .5f;
-        e.fog = {{.8f, .7f, .72f}, .0028f, .015f, 30}; e.exposure = .9f;
+        e.fog = {{.74f, .76f, .84f}, .0018f, .015f, 30}; e.exposure = .82f; e.bloom = .6f;
         e.reflections = true; e.waterLevel = -.24f;
         // Near snow bank (sastrugi) where the bears walk, ending in a wet rim above the open lead.
         auto bankEdge = [](float x) { return -11.2f - 1.2f * std::sin(x * .21f) - .6f * std::sin(x * .53f + 1.f); };
@@ -331,7 +373,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             return n.y < .6f ? Paint{rgb(0xb8d4e4), M_ICE} : Paint{SNOW, M_SNOW};
         });
         // Open lead (dark water) and floes beyond.
-        water.grid(-400, -60, 400, -8, 40, 26, [](float, float) { return -.24f; }, [](float, float, float, V3) { return Paint{rgb(0x0c1a26), M_WATER}; });
+        water.grid(-400, -60, 400, -8, 40, 26, [](float, float) { return -.24f; }, [](float, float, float, V3) { return Paint{rgb(0x1a2236), M_WATER}; });
         Rng r(23);
         for (int n = 0; n < 55; n++) {
             float z = -mix(24.f, 60.f, r.uni()), x = r.range(-90, 90), R = r.range(2.5f, 9.f);
@@ -339,11 +381,10 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             if (z + R > -24.f && std::fabs(x) - R < 18.f) continue;
             k.add(iceFloe(s, 230u + uint32_t(n), R, .35f), M4::trs({x, -.3f, z}, Q::ry(r.range(0, 6))));
         }
-        // Pack ice to the horizon with pressure ridges.
-        k.stat.grid(-900, -2600, 900, -58, 120, 90, [](float x, float z) {
-            float ridge = std::pow(1 - std::fabs(noise2(x * .02f, z * .015f, 77)), 6.f) * 1.2f;
-            return -.1f + ridge + .2f * fbm2(x * .05f, z * .05f, 3, 7);
-        }, [](float, float, float, V3 n) { return n.y < .75f ? Paint{rgb(0x9cc0d4), M_ICE} : Paint{SNOW * .97f, M_SNOW}; });
+        // The sky and the pack ice to the horizon: the US Fish and Wildlife Service's photograph of clouds and ice on
+        // the Chukchi Sea (public domain), its horizon on the lens horizon, warmed toward the low sun, which is drawn
+        // over it. The 3D water, floes and bank meet its far ice field about 60 m out.
+        e.backdrop = {2, 0, 243 - 1240 * 2560.f / 3840 * .5f, .5f, 1.f, {1.08f, .98f, .95f}, 1.f};
         out->actionCenter = lens.ground(640, 494);
         break;
     }
@@ -461,7 +502,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         k.tree(lens.at(20, 0, 15) * V3{1, 0, 1}, 13, 303, 1.15f, 0, k.forestTint, .9f);
         k.tree(lens.at(1230, 0, 17) * V3{1, 0, 1}, 15, 304, 1.15f, 0, k.forestTint, 1.f);
         k.forest(-80, 80, -140, -16, 200, 7, 17, 301, [&](V3 p) { return k.clearView(p, 60, 150, 1130) && dist2D(p, home) > 13; }, H);
-        k.mountains(500, 1500, 280, 30);
+        e.backdrop = {13, 0, -195, .625f, .48f, {.74f, .82f, 1.04f}, 0, .65f};
         out->actionCenter = {-.1f, 0, -7.6f};
         break;
     }
@@ -533,7 +574,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             }
             out->actionCenter = {0, 0, -15};
         }
-        k.mountains(1500, 2600, 220, 20);
+        // Distant Lake Superior wooded headland (Pictured Rocks) peeking at the horizon across the lake.
+        e.backdrop = {12, 0, frozen ? 122.f : -54.f, .625f, .24f, {.48f, .62f, 1.0f}, 0, .40f};
         break;
     }
     // ------------------------------------------------------------------ 29 Meadow / 2 Blue-hour clearing (same clearing)
@@ -582,7 +624,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             k.add(snowMound(s, 298, {2.2f, .45f, 1.2f}), M4::translate(k.G(150, 392)));  // clear of the visiting elves' stage (370, 407)
             k.add(snowMound(s, 299, {2.5f, .45f, 1.3f}), M4::translate(k.G(680, 377)));
         }
-        k.mountains(900, 2400, 380, 29);
+        // Snowy alpine massif (Mount Robson, CC0) behind the clearing; aurora & stars shine above its skyline on plate 2.
+        if (night) e.backdrop = {11, 0, -150, .625f, .18f, {.48f, .60f, 1.0f}, 0, .38f};
+        else       e.backdrop = {11, 0, -95, .625f, .72f, {.82f, .88f, 1.04f}, 0, .75f};
         out->actionCenter = k.G(660, 490);
         break;
     }
@@ -614,7 +658,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         k.forestSnow = .35f; k.forestTint = {.5f, .55f, .5f};
         k.forest(-90, 90, -120, -18, 560, 9, 18, 44, nullptr, H4);
         k.forest(-60, -12, -20, -9, 14, 6, 11, 46, [&](V3 p) { return p.x < -8; }, H4);
-        k.mountains(700, 2200, 520, 4);
+        e.backdrop = {13, 0, -120, .625f, .22f, {.52f, .62f, .94f}, 0, .42f};
         for (auto& l : k.lights) l.color = l.color * 2.6f;
         out->actionCenter = k.G(879, 542);
         break;
@@ -675,8 +719,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 }
             }
         }
-        // The mountain closing the vista: dark forest below, snow above.
-        k.stat.append(mountainRange(s, 111, -1800, 1800, -900, -2200, 900, 520, 200, 40), M4::translate({vanish.x, 0, 0}));
+        // The mountain closing the avenue vista: Mount Rainier in winter (NPS, public domain), graded to moonlit winter dusk.
+        e.backdrop = {10, 0, plate == 11 ? -175.f : -165.f, .625f, .36f, {.58f, .68f, 1.0f}, 0, .45f};
         if (plate == 25) {
             // Packed-snow market: warm lights strung across the street.
             for (int n = 0; n < 5; n++) {
@@ -719,7 +763,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         k.tree(homeA + V3{-5, 0, -2}, 6.5f, 317, .4f, 1, {1, 1, 1}, 1.2f);
         k.tree(homeB + V3{6, 0, -1}, 6, 318, .4f, 1, {1, 1, 1}, 1.2f);
         k.forest(-70, 70, -110, -28, 90, 9, 18, 319);
-        k.mountains(600, 2000, 520, 31);
+        e.backdrop = {13, 0, -20, .625f, .42f, {.66f, .74f, 1.0f}, 0, .55f};
         for (auto& l : k.lights) l.color = l.color * 1.4f;
         out->actionCenter = k.G(916, 562);
         break;
@@ -731,8 +775,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
     // stand far off with its foot on the far-shore line (row ~312) as in the photograph.
     case 22: {
         envBlueNight(e); e.aurora = true; e.climate = .32f; e.sky.moon = 0;
-        e.sunDir = normalize({-.83f, .8f, .4f}); e.sunColor = V3{.73f, .83f, 1.15f} * .43f * 1.8f; e.exposure = .95f;
-        e.sky.zenith = {.003f, .006f, .024f}; e.sky.horizon = {.01f, .016f, .042f}; e.sky.groundHaze = {.012f, .02f, .05f}; e.sky.stars = .8f;
+        e.sunDir = normalize({-.83f, .8f, .4f}); e.sunColor = V3{.73f, .83f, 1.15f} * .43f * 1.8f; e.exposure = .85f;
+        e.sky.zenith = {.004f, .006f, .014f}; e.sky.horizon = {.012f, .016f, .03f}; e.sky.groundHaze = {.014f, .018f, .034f}; e.sky.stars = .8f;
         e.fog = {{.02f, .03f, .065f}, .00008f, 0, 40};
         // Level snow terrace (the action). The shore runs diagonally as the photograph's, kept 1 m or more clear of
         // the Yeti's lane (row 544 +- 9, 6.0-6.5 m), the visiting fire (6.1 m) and the elves round their fir.
@@ -744,44 +788,16 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         // Open water to the far shore (row ~318, 18.8 m), lighter toward the far side, then a hidden drop. It is
         // shaded as glossy ice: the drop hides the range from the mirror, so a true water mirror would go black.
         water.grid(-60, -18.8f, 60, -7, 60, 36, [](float, float) { return -.4f; }, [](float x, float, float z, V3) {
-            return Paint{mix(rgb(0x4a5a7c), rgb(0x7484a6), smoothstep(10, 18.8f, -z) * (.8f + .2f * noise2(x * .4f, z * 1.5f, 228))), M_ICE}; });
+            return Paint{mix(rgb(0x3c4658), rgb(0x5a6678), smoothstep(10, 18.8f, -z) * (.8f + .2f * noise2(x * .4f, z * 1.5f, 228))), M_ICE}; });
         e.reflections = true; e.waterLevel = -.4f;
         k.stat.grid(-60, -40, 60, -6, 60, 34, [](float, float z) { float d = -z; return -.6f - std::max(0.f, d - 18.9f) * 15; },
                     [](float, float, float, V3) { return Paint{rgb(0x2a3040), M_ROCK}; });
-        // The range, 300 m below the lake: its crest reproduces the photograph's skyline (pixel rows by column),
-        // a darker forested shoulder in front on the left, and the dark valley floor along its foot.
+        // The range across the lake: the National Park Service's photograph of Lake McDonald (public domain) as the
+        // backdrop, its far shore on the lake's far edge (row 318) and its peaks where the original's are, graded to
+        // moonlight; the night sky and the aurora show above its skyline.
+        e.backdrop = {1, 0, -14, .6f, .18f, {.62f, .74f, 1.f}}; e.saturation = .72f;
         const float drop = -300;
-        k.stat.grid(-6000, -4500, 6000, -300, 60, 60, [drop](float, float) { return drop - 1; }, [](float, float, float, V3) { return Paint{rgb(0x16261c), M_FORESTFAR}; });
-        static const V2 crest[] = {{-400, 230}, {0, 205}, {100, 185}, {235, 158}, {290, 190}, {360, 215}, {430, 243}, {465, 240}, {500, 262}, {550, 262},
-                                   {600, 215}, {645, 195}, {690, 212}, {740, 190}, {790, 158}, {850, 178}, {930, 170}, {1000, 160}, {1060, 140},
-                                   {1100, 155}, {1200, 140}, {1280, 150}, {1700, 165}};
-        static const V2 shoulder[] = {{-400, 200}, {0, 215}, {150, 245}, {300, 270}, {420, 295}, {500, 330}, {1700, 330}};
-        auto rowAt = [](const V2* p, size_t n, float px) {
-            if (px <= p[0].x) return p[0].y;
-            for (size_t q = 1; q < n; q++) if (px < p[q].x) return mix(p[q - 1].y, p[q].y, (px - p[q - 1].x) / (p[q].x - p[q - 1].x));
-            return p[n - 1].y;
-        };
-        auto ridge = [&](float x, float D, float D0, float row, float front, float back) {
-            float yc = lens.eye + (lens.horizon - row) * D0 / lens.focal, t = (D - D0) / (D < D0 ? front : back);
-            // Spurs and gullies run down the faces, so the moon (from the left) lights one side of each spur.
-            float g1 = 1 - std::fabs(noise2(x * .006f, D * .002f, 224)), g2 = 1 - std::fabs(noise2(x * .017f, D * .005f, 229));
-            float carve = .3f * (1 - g1 * g1) + .12f * (1 - g2 * g2);
-            return drop + (yc - drop) * std::max(0.f, 1 - t * t) * (1 - carve * std::min(1.f, std::fabs(t) * 1.6f));
-        };
-        auto mainAt = [&](float x, float D) {
-            float px = 640 + x * lens.focal / D, D0 = 3100 + 260 * fbm2(x * .0009f, 3, 2, 223);
-            return ridge(x, D, D0, rowAt(crest, std::size(crest), px), 760, 520);
-        };
-        auto shoulderAt = [&](float x, float D) { return ridge(x, D, 2450, rowAt(shoulder, std::size(shoulder), 640 + x * lens.focal / D), 280, 300); };
-        // Moonlit snow faces down to a dark wooded foot; the shoulder is mostly wooded, its snow greyer.
-        k.stat.grid(-2700, -3900, 2700, -2200, 540, 170, [&](float x, float z) { return std::max(mainAt(x, -z), shoulderAt(x, -z)); }, [&](float x, float y, float z, V3 n) {
-            float D = -z, m1 = mainAt(x, D), m2 = shoulderAt(x, D), D0 = 3100 + 260 * fbm2(x * .0009f, 3, 2, 223);
-            float rel = (y - drop) / std::max(1.f, (m2 > m1 ? shoulderAt(x, 2450) : mainAt(x, D0)) - drop);
-            float wob = .06f * noise2(x * .01f, D * .01f, 227);
-            if (m2 > m1) return rel > .72f + wob && n.y > .4f ? Paint{SNOW * .62f, M_SNOW} : Paint{rgb(0x222a36), M_CLIFF};
-            if (rel > .3f + wob) return n.y < .32f ? Paint{rgb(0x5a6070), M_CLIFF} : Paint{SNOW * .95f, M_SNOW};
-            return Paint{rgb(0x222a36), M_ROCK};
-        });        {   // A few village lights along the far shore on the left.
+        {   // A few village lights along the far shore on the left.
             MeshData town; Rng r(225);
             for (int n = 0; n < 14; n++) {
                 float d = r.range(2150, 2300), px = r.range(110, 200);
@@ -804,7 +820,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         out->chimneys.push_back(dt.point({2.5f, 3.2f + 1.6f + .7f, -.6f}));
         k.forestSnow = 1.25f; k.forestTint = {.78f, .88f, 1.05f}; k.forest(-80, 80, -90, trackZ - 8, 130, 9, 20, 242, [](V3 p) { return dist2D(p, {-.9f, 0, -22.6f}) > 9; });
         k.forest(-70, 70, trackZ + 4, -8, 10, 5, 9, 243, [&](V3 p) { return std::fabs(p.x) > 14; });
-        k.stat.append(mountainRange(s, 2401, -1400, 1400, -700, -1600, 520, 260, 160, 40), M4::translate({200, 0, 0}));
+        e.backdrop = {11, -90, -125, .67f, .76f, {.96f, .86f, .88f}, 0, .78f};
         out->actionCenter = {0, 0, trackZ};
         break;
     }
@@ -827,11 +843,11 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         k.litSpruce(520, 320, 160, 263, 1.5f);
         k.litSpruce(640, 322, 220, 264, 1.4f);
         k.litSpruce(770, 312, 180, 265, 1.5f);
-        k.litSpruce(1080, 380, -10, 266, 1.3f);
+        k.litSpruce(1145, 365, -10, 266, 1.15f);   // shifted slightly right of CutterSign (1002, 455) so its lettering is unobstructed
         k.forestSnow = .4f; k.forestTint = {.55f, .6f, .55f};
         k.forest(-90, 90, -110, -31, 480, 9, 17, 267, nullptr, H26);
         k.forest(-70, -20, -31, -14, 16, 7, 12, 268, nullptr, H26);
-        k.mountains(800, 2400, 620, 26);
+        e.backdrop = {13, 0, -145, .625f, .32f, {.60f, .68f, .96f}, 0, .52f};
         for (auto& l : k.lights) l.color = l.color * 2.4f;
         out->actionCenter = k.G(640, 494);
         break;
@@ -897,7 +913,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             V3 p{r.range(-60, sill.x - 4), 0, -r.range(18, 60)};
             k.add(bareTree(s, 1030u + uint32_t(n), r.range(6, 11), .2f), M4::translate(p));
         }
-        k.stat.append(mountainRange(s, 2801, -2400, 1400, -900, -2200, 700, 250, 200, 40), M4{});
+        e.backdrop = {13, 0, plate == 10 ? -205.f : -242.f, .625f, .52f, {.74f, .80f, 1.0f}, 0, .65f};
         out->actionCenter = sill;
         break;
     }
@@ -908,37 +924,263 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
     case 21: {
         envWarmNight(e); e.exposure = 1.4f; e.climate = 1.6f;
         e.sky.zenith = {.004f, .012f, .06f}; e.sky.horizon = {.02f, .05f, .16f}; e.sky.groundHaze = {.02f, .04f, .12f}; e.sky.stars = .15f;
+        // Beyond the end of Main Street, as in the real town, the Mississippi and the bluffs across it: a hybrid of the
+        // USFWS photograph from the Trempealeau refuge with the Minnesota bluffs (Great River Bluffs: Queen's and
+        // King's Bluffs) made about three times taller, graded to moonlight (tools/make_backdrops.py trempealeau()).
+        e.backdrop = {5, 0, -40, .64f, .5f, {.55f, .65f, .95f}, 0, .4f};
         const float street = -4.5f;
-        k.terrain([street](float x, float z) { return street + .03f * fbm2(x * .3f, z * .3f, 3, 21); },
+        // The town ends ~90 m out: past it the ground falls away and the frozen river (the photograph) shows.
+        k.terrain([street](float x, float z) {
+            float r = std::sqrt(x * x + z * z);
+            return street + .03f * fbm2(x * .3f, z * .3f, 3, 21) - 60 * smoothstep(90, 110, r);
+        },
                   [](float x, float, float z, V3) { return noise2(x * .4f, z * .4f, 22) > .45f ? Paint{SNOW * .75f, M_SNOW} : Paint{rgb(0x2a2a30), M_PAVING}; });
         const V3 C{-.08f, 0, -8}, u{.6f, 0, -.8f}, nrm{.8f, 0, .6f};
         const float yaw = std::atan2(nrm.x, nrm.z);
+        auto placeMesh = [&](const MeshData& m, V3 frontLeft, float w, float d) {
+            V3 c = frontLeft + u * (w * .5f) - nrm * (d * .5f); c.y = street;
+            k.add(m, M4::trs(c, Q::ry(yaw)));
+        };
         auto place = [&](BuildingOpts& o, V3 frontLeft) {
             V3 c = frontLeft + u * (o.w * .5f) - nrm * (o.d * .5f); c.y = street;
             M4 t = M4::trs(c, Q::ry(yaw)); k.add(building(s, o, &k.lights, &t), t);
         };
-        BuildingOpts main; main.w = 12; main.d = 10; main.h = 4.4f; main.floors = 2; main.brick = true; main.wall = rgb(0x9a4a30);
-        main.flatRoof = true; main.shopfront = true; main.garland = true; main.garlandY = 4.15f; main.wreath = false; main.seed = 2101; main.trim = rgb(0xd8d0c0);
-        place(main, C - u * 12.f);
-        BuildingOpts b2; b2.w = 4.5f; b2.d = 9; b2.h = 2.65f; b2.floors = 2; b2.brick = true; b2.wall = rgb(0xb8622e); b2.flatRoof = true; b2.outline = true; b2.shopfront = true; b2.seed = 2102;
-        place(b2, C);
-        BuildingOpts b3; b3.w = 6; b3.d = 8; b3.h = 3.5f; b3.floors = 1; b3.brick = true; b3.wall = rgb(0x8a4a30); b3.flatRoof = true; b3.outline = true; b3.shopfront = true; b3.seed = 2103;
-        place(b3, {2.07f, 0, -9.2f});
-        Rng r(21);
-        float t = 10.7f;
-        for (int n = 0; n < 6; n++) {
-            BuildingOpts o; o.w = r.range(6, 9); o.d = 9; o.h = 3.f; o.floors = 1 + (n % 2); o.brick = true; o.wall = rgb(n % 2 ? 0x7a3a28 : 0x9a5a3a);
-            o.flatRoof = true; o.outline = n < 3; o.shopfront = true; o.seed = 2110u + uint32_t(n);
-            place(o, C + u * t); t += o.w + .2f;
-        }
-        // Store sign over the shop front (gold lettering) and the corner lamp.
+        const V3 warmGlass = rgb(0xc4823c), warmDim = rgb(0x885626);
+
+        // 1. Foreground left: the 1888 Hankey Building — deep red brick, cream limestone belt courses and pier bases,
+        //    mullioned ground-floor storefront bays, round-arched upper centre window under a stone pediment, and the
+        //    projecting corner turret with its steep conical roof and finial at the intersection C.
+        //    Cornice sits at H = 6.2 m above street (-4.5 m -> +1.7 m world) so the conical turret spire peaks cleanly
+        //    inside the 1280x600 frame against the night sky.
         {
-            V3 sp = C + u * -1.37f + nrm * .25f; sp.y = .18f;
-            MeshData sg; sg.roundBox(M4{}, {1.35f, .3f, .05f}, .04f, P(rgb(0x1e2a22), M_PAINT), 2);
-            for (int q = 0; q < 11; q++) sg.box(M4::translate({-1.1f + q * .22f, 0, .06f}), {.07f, .15f, .01f}, P(rgb(0xe0c070), M_GOLD));
+            const float w = 11.6f, d = 10.f, H = 6.2f, zf = d * .5f;
+            const V3 brick = rgb(0x8a281e), stone = rgb(0xc2b69c), trim = rgb(0xd0c8b8), darkTr = rgb(0x303630),
+                     turRoof = rgb(0x4e352c), slate = rgb(0x282628);
+            MeshData m;
+            // Main red-brick body & cream stone cornice with snow cap.
+            m.box(M4::translate({0, H * .5f, 0}), {w * .5f, H * .5f, d * .5f}, P(brick, M_BRICK));
+            m.box(M4::translate({0, H + .12f, 0}), {w * .5f + .08f, .14f, d * .5f + .08f}, P(stone, M_STONE));
+            m.roundBox(M4::translate({0, H + .30f, 0}), {w * .5f + .04f, .08f, d * .5f + .04f}, .05f, P(SNOW, M_SNOW), 2);
+            // Rusticated limestone plinth & horizontal cream stone stringcourses.
+            m.box(M4::translate({0, .38f, zf + .03f}), {w * .5f + .03f, .38f, .05f}, P(stone, M_STONE));
+            for (float sy : {3.35f, 3.85f, 5.95f}) {
+                m.box(M4::translate({0, sy, zf + .05f}), {w * .5f + .06f, sy > 5.5f ? .11f : .065f, .07f}, P(stone, M_STONE));
+                m.box(M4::translate({w * .5f + .04f, sy, 0}), {.06f, sy > 5.5f ? .11f : .065f, d * .5f + .06f}, P(stone, M_STONE));
+            }
+            // Ground floor: three mullioned storefront bays (subtle warm interior glow, never blown-out) + corner door.
+            const float bayX[3] = {-3.6f, -1.0f, 1.6f};
+            for (int i = 0; i < 3; i++) {
+                float bx = bayX[i];
+                m.box(M4::translate({bx, 1.85f, zf + .02f}), {1.10f, 1.38f, .05f}, P(trim, M_WOOD));
+                m.box(M4::translate({bx, 1.72f, zf + .05f}), {.94f, .96f, .02f}, P(warmGlass * (i == 1 ? .72f : .58f), M_WINDOW));
+                m.box(M4::translate({bx, 2.90f, zf + .05f}), {.94f, .20f, .02f}, P(warmDim * .62f, M_WINDOW));
+                m.box(M4::translate({bx, 2.70f, zf + .07f}), {1.04f, .05f, .04f}, P(trim, M_WOOD));
+                m.box(M4::translate({bx, 1.72f, zf + .07f}), {.04f, .98f, .03f}, P(trim, M_WOOD));
+                m.box(M4::translate({bx - 1.24f, 1.68f, zf + .06f}), {.16f, 1.68f, .08f}, P(brick, M_BRICK));
+                m.box(M4::translate({bx - 1.24f, .68f, zf + .09f}), {.20f, .68f, .09f}, P(stone, M_STONE));
+                m.box(M4::translate({bx - 1.24f, 3.22f, zf + .10f}), {.22f, .16f, .11f}, P(stone, M_STONE));
+            }
+            // Corner entrance at right end of facade.
+            m.box(M4::translate({4.45f, 1.68f, zf + .02f}), {.80f, 1.62f, .06f}, P(trim, M_WOOD));
+            m.box(M4::translate({4.45f, 1.32f, zf + .05f}), {.60f, 1.02f, .02f}, P(rgb(0x884824), M_WOOD));
+            m.box(M4::translate({4.45f, 2.82f, zf + .05f}), {.62f, .28f, .02f}, P(warmGlass * .65f, M_WINDOW));
+            // Upper-story windows: round-arched centre window under 1888 stone pediment (visible above the store sign!), flanked by tall sash pairs.
+            {
+                float cx = 2.65f, wy = 4.65f;
+                m.box(M4::translate({cx, wy, zf + .04f}), {.62f, .68f, .04f}, P(darkTr, M_WOOD));
+                m.box(M4::translate({cx, wy - .04f, zf + .06f}), {.50f, .56f, .02f}, P(warmGlass * .62f, M_WINDOW));
+                m.box(M4::translate({cx, wy - .04f, zf + .08f}), {.50f, .03f, .02f}, P(darkTr, M_WOOD));
+                m.box(M4::translate({cx, wy - .04f, zf + .08f}), {.03f, .56f, .02f}, P(darkTr, M_WOOD));
+                m.cylinder(M4::trs({cx, wy + .58f, zf + .04f}, Q::rx(PI / 2)), .64f, .64f, .10f, P(stone, M_STONE), 20);
+                m.cylinder(M4::trs({cx, wy + .58f, zf + .07f}, Q::rx(PI / 2)), .48f, .48f, .08f, P(warmDim * .55f, M_WINDOW), 18);
+                m.box(M4::translate({cx, H + .32f, zf + .08f}), {.95f, .28f, .14f}, P(stone, M_STONE));
+                for (int step = 0; step < 5; step++) {
+                    float f = step / 4.f;
+                    m.box(M4::translate({cx, H + .58f + step * .09f, zf + .08f}), {.92f * (1.f - f * .82f), .05f, .14f}, P(stone, M_STONE));
+                }
+            }
+            for (float ux : {-4.1f, -3.1f, -1.0f, 1.35f, 3.85f}) {
+                m.box(M4::translate({ux, 4.78f, zf + .03f}), {.38f, .70f, .04f}, P(darkTr, M_WOOD));
+                m.box(M4::translate({ux, 4.78f, zf + .05f}), {.29f, .60f, .02f}, P(warmGlass * (ux > 0 ? .55f : .48f), M_WINDOW));
+                m.box(M4::translate({ux, 4.78f, zf + .07f}), {.30f, .03f, .02f}, P(darkTr, M_WOOD));
+                m.box(M4::translate({ux, 4.02f, zf + .07f}), {.44f, .07f, .08f}, P(stone, M_STONE));
+                m.box(M4::translate({ux, 5.54f, zf + .07f}), {.44f, .08f, .08f}, P(stone, M_STONE));
+            }
+            // Side wall (facing Main Street corner): round-arched lower windows and paired tall upper windows.
+            for (int i = 0; i < 4; i++) {
+                float sz = 2.6f - i * 1.9f;
+                m.box(M4::translate({w * .5f + .04f, 1.95f, sz}), {.04f, .54f, .30f}, P(warmDim * .62f, M_WINDOW));
+                m.cylinder(M4::trs({w * .5f + .04f, 2.45f, sz}, Q::rz(PI / 2)), .34f, .34f, .08f, P(stone, M_STONE), 12);
+                m.box(M4::translate({w * .5f + .04f, 4.78f, sz}), {.04f, .68f, .32f}, P(warmGlass * (i < 2 ? .65f : .40f), M_WINDOW));
+            }
+            // Signature corner turret at (+w/2, +d/2): starts above the store sign (y >= 4.05 m), rising into a
+            // projecting octagonal glazed bay crowned by a steep conical shingled spire & gold finial visible in frame!
+            {
+                V3 tc{w * .5f - .10f, 0, zf - .28f};
+                m.cylinder(M4::translate(tc + V3{0, 3.88f, 0}), .44f, .86f, .46f, P(stone, M_STONE), 8);
+                m.cylinder(M4::translate(tc + V3{0, 4.34f, 0}), .82f, .82f, 2.02f, P(darkTr, M_WOOD), 8);
+                m.cylinder(M4::translate(tc + V3{0, 4.66f, 0}), .84f, .84f, 1.05f, P(warmGlass * .62f, M_WINDOW), 8, false);
+                for (int q = 0; q < 8; q++) {
+                    float a = q * PI / 4.f;
+                    m.box(M4::trs(tc + V3{std::cos(a) * .84f, 5.34f, std::sin(a) * .84f}, Q::ry(-a)), {.08f, 1.02f, .08f}, P(trim, M_WOOD));
+                }
+                m.cylinder(M4::translate(tc + V3{0, 5.74f, 0}), .89f, .89f, .12f, P(stone, M_STONE), 8);
+                m.cylinder(M4::translate(tc + V3{0, 6.26f, 0}), .95f, .98f, .18f, P(stone, M_STONE), 8);
+                m.cone(M4::translate(tc + V3{0, 6.44f, 0}), 1.00f, 1.75f, P(turRoof, M_ROOF), 8);
+                m.cone(M4::translate(tc + V3{0, 6.55f, 0}), .92f, 1.58f, P(SNOW * .88f, M_SNOW), 8);
+                m.cylinder(M4::translate(tc + V3{0, 8.15f, 0}), .04f, .012f, .52f, P(slate, M_METAL), 8);
+                m.sphere(M4::trs(tc + V3{0, 8.26f, 0}, {}, V3{1, 1, 1} * .085f), P(rgb(0xd8b454), M_GOLD), 8, 6);
+                for (int q = 0; q < 12; q++) {
+                    float a = q * TAU / 12.f;
+                    m.sphere(M4::trs(tc + V3{std::cos(a) * .99f, 6.32f, std::sin(a) * .99f}, {}, V3{1, 1, 1} * .04f),
+                             P(V3{2.4f, 1.75f, .85f}, M_LAMP), 6, 4);
+                }
+            }
+            // Evergreen Christmas garland & warm white bulbs across the storefront transom.
+            m.append(stringLights(s, {{-w * .48f, 3.48f, zf + .16f}, {w * .34f, 3.48f, zf + .16f}}, 34, 2101, nullptr, .20f, true), M4{});
+            for (int i = 0; i < 3; i++) {
+                float x0 = -5.2f + i * 3.0f, x1 = x0 + 3.0f;
+                std::vector<V3> pts;
+                for (int q = 0; q <= 8; q++) {
+                    float f = q / 8.f;
+                    pts.push_back({mix(x0, x1, f), 3.45f - .24f * std::sin(PI * f), zf + .16f});
+                }
+                m.tube(pts, std::vector<float>(pts.size(), .085f), P(rgb(0x1b4a2a), M_NEEDLES), 6);
+            }
+            m.computeBounds();
+            V3 hc = (C - u * w) + u * (w * .5f) - nrm * (d * .5f); hc.y = street;
+            M4 ht = M4::trs(hc, Q::ry(yaw));
+            k.add(m, ht);
+            k.lights.push_back({ht.point({-1.f, 2.5f, zf + 2.2f}), V3{1.4f, .9f, .42f}, 11, .04f});
+            k.lights.push_back({ht.point({4.6f, 5.2f, zf + 2.4f}), V3{1.2f, .85f, .45f}, 10, .03f});
+        }
+
+        // 2. Immediately past the corner: the 1895 Masonic Building (2-story main block + low 1-story annex).
+        //    Red brick, dark hunter-green painted timber/iron storefront & bracketed cornice, maroon awnings.
+        //    The 1-story annex front parapet wall sits at y = street + 4.35 = -0.15 m so Peek rises cleanly over it!
+        {
+            const V3 brick = rgb(0x983a2a), dgreen = rgb(0x284436), maroon = rgb(0x6e2d34), brass = rgb(0xdab054);
+            // 2a: 2-story Masonic Hall block
+            {
+                const float w = 4.5f, d = 9.f, H = 5.4f, zf = d * .5f;
+                MeshData m;
+                m.box(M4::translate({0, H * .5f, 0}), {w * .5f, H * .5f, d * .5f}, P(brick, M_BRICK));
+                m.box(M4::translate({0, 1.48f, zf + .03f}), {w * .47f, 1.48f, .06f}, P(dgreen, M_PAINT));
+                m.box(M4::translate({0, 2.98f, zf + .08f}), {w * .5f + .05f, .16f, .12f}, P(dgreen, M_PAINT));
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    m.box(M4::translate({sd * 1.38f, 1.58f, zf + .07f}), {.65f, .88f, .02f}, P(warmGlass * .72f, M_WINDOW));
+                    m.roundBox(M4::trs({sd * 1.38f, 2.48f, zf + .44f}, Q::rx(.42f)), {.74f, .05f, .52f}, .02f, P(maroon, M_CLOTH), 1);
+                    m.roundBox(M4::trs({sd * 1.38f, 2.55f, zf + .42f}, Q::rx(.42f)), {.72f, .03f, .48f}, .02f, P(SNOW * .9f, M_SNOW), 1);
+                }
+                m.box(M4::translate({0, 1.30f, zf + .06f}), {.46f, 1.12f, .03f}, P(rgb(0x4c2818), M_WOOD));
+                m.box(M4::translate({0, 1.58f, zf + .08f}), {.30f, .50f, .02f}, P(warmGlass * .65f, M_WINDOW));
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    float ux = sd * 1.12f;
+                    m.box(M4::translate({ux, 4.18f, zf + .04f}), {.44f, .68f, .04f}, P(dgreen, M_WOOD));
+                    m.box(M4::translate({ux, 4.10f, zf + .06f}), {.35f, .54f, .02f}, P(warmGlass * .62f, M_WINDOW));
+                    m.roundBox(M4::trs({ux, 4.62f, zf + .32f}, Q::rx(.55f)), {.48f, .04f, .36f}, .02f, P(maroon, M_CLOTH), 1);
+                    m.box(M4::translate({ux, 4.94f, zf + .07f}), {.54f, .07f, .07f}, P(dgreen, M_PAINT));
+                }
+                m.box(M4::translate({0, H + .20f, zf + .08f}), {w * .5f + .06f, .22f, .14f}, P(dgreen, M_PAINT));
+                for (int step = 0; step < 5; step++) {
+                    float f = step / 4.f;
+                    m.box(M4::translate({0, H + .46f + step * .11f, zf + .08f}), {1.25f * (1.f - f * .78f), .06f, .14f}, P(dgreen, M_PAINT));
+                }
+                m.torus(M4::trs({0, H + .66f, zf + .16f}, Q::rx(PI / 2)), .18f, .03f, P(brass, M_GOLD), 16, 6);
+                m.roundBox(M4::translate({0, H + .42f, 0}), {w * .5f + .02f, .08f, d * .5f + .02f}, .05f, P(SNOW, M_SNOW), 2);
+                m.append(stringLights(s, {{-w * .48f, H + .10f, zf + .18f}, {-1.25f, H + .42f, zf + .18f}, {0, H + .96f, zf + .18f}, {1.25f, H + .42f, zf + .18f}, {w * .48f, H + .10f, zf + .18f}}, 26, 2102, nullptr, .04f, true), M4{});
+                m.computeBounds();
+                placeMesh(m, C + u * .1f, w, d);
+                V3 mc = (C + u * (w * .5f + .1f)) + nrm * 1.8f; mc.y = street + 3.6f;
+                k.lights.push_back({mc, V3{1.2f, .85f, .48f}, 9, .04f});
+            }
+            // 2b: Low 1-story Masonic annex (Peek looks over its front parapet wall at px 902, roofline ~row 468!)
+            {
+                const float w = 5.6f, d = 8.f, H = 3.55f, zf = d * .5f;
+                MeshData m;
+                m.box(M4::translate({0, H * .5f, 0}), {w * .5f, H * .5f, d * .5f}, P(brick, M_BRICK));
+                m.box(M4::translate({0, 1.42f, zf + .03f}), {w * .47f, 1.42f, .06f}, P(dgreen, M_PAINT));
+                m.box(M4::translate({0, 2.86f, zf + .08f}), {w * .5f + .05f, .16f, .12f}, P(dgreen, M_PAINT));
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    m.box(M4::translate({sd * 1.65f, 1.55f, zf + .07f}), {.78f, .92f, .02f}, P(warmGlass * .68f, M_WINDOW));
+                    m.roundBox(M4::trs({sd * 1.65f, 2.42f, zf + .44f}, Q::rx(.42f)), {.86f, .05f, .52f}, .02f, P(maroon, M_CLOTH), 1);
+                    m.roundBox(M4::trs({sd * 1.65f, 2.50f, zf + .42f}, Q::rx(.42f)), {.84f, .03f, .48f}, .02f, P(SNOW * .9f, M_SNOW), 1);
+                }
+                m.box(M4::translate({0, 1.32f, zf + .06f}), {.48f, 1.15f, .03f}, P(rgb(0x4c2818), M_WOOD));
+                m.box(M4::translate({0, 1.65f, zf + .08f}), {.32f, .55f, .02f}, P(warmGlass * .62f, M_WINDOW));
+                // Raised front parapet wall with dark green bracketed cornice (hides Peek's lower legs as she peeks over!)
+                m.box(M4::translate({0, H + .38f, zf - .12f}), {w * .5f, .38f, .16f}, P(brick, M_BRICK));
+                m.box(M4::translate({0, H + .62f, zf + .04f}), {w * .5f + .05f, .18f, .14f}, P(dgreen, M_PAINT));
+                for (int q = -5; q <= 5; q++)
+                    m.box(M4::translate({q * .5f, H + .46f, zf + .08f}), {.07f, .11f, .07f}, P(dgreen, M_PAINT));
+                m.roundBox(M4::translate({0, H + .80f, zf - .06f}), {w * .5f + .02f, .05f, .18f}, .04f, P(SNOW, M_SNOW), 2);
+                m.roundBox(M4::translate({0, H + .04f, -.2f}), {w * .49f, .05f, d * .46f}, .04f, P(SNOW, M_SNOW), 2);
+                m.append(stringLights(s, {{-w * .48f, H + .54f, zf + .16f}, {w * .48f, H + .54f, zf + .16f}}, 22, 2103, nullptr, .06f, true), M4{});
+                m.computeBounds();
+                placeMesh(m, {2.07f, 0, -9.2f}, w, d);
+            }
+        }
+
+        // 3. Down the street: the white clapboard 1871 Trempealeau Hotel (white siding, deep forest-green trim &
+        //    thin peaked false-front gable wall with shield medallion), followed by smaller river-town brick shops.
+        {
+            const float w = 9.2f, d = 9.f, H = 6.1f, zf = d * .5f;
+            const V3 clap = rgb(0xe8e4d8), fgreen = rgb(0x1b462e);
+            MeshData m;
+            m.box(M4::translate({0, H * .5f, 0}), {w * .5f, H * .5f, d * .5f}, P(clap, M_WOOD));
+            // Flat false-front stepped peaked gable parapet along the front face (z = +zf)
+            for (int step = 0; step < 10; step++) {
+                float f = step / 9.f;
+                float gw = mix(2.7f, .25f, f);
+                m.box(M4::translate({0, H + .10f + step * .14f, zf - .12f}), {gw, .08f, .18f}, P(clap, M_WOOD));
+                m.box(M4::translate({-gw - .06f, H + .16f + step * .14f, zf + .02f}), {.14f, .07f, .10f}, P(fgreen, M_PAINT));
+                m.box(M4::translate({gw + .06f, H + .16f + step * .14f, zf + .02f}), {.14f, .07f, .10f}, P(fgreen, M_PAINT));
+            }
+            m.box(M4::translate({0, H + .06f, zf + .04f}), {w * .5f + .08f, .12f, .10f}, P(fgreen, M_PAINT));
+            m.roundBox(M4::translate({0, H + .18f, -.1f}), {w * .5f, .07f, d * .48f}, .05f, P(SNOW, M_SNOW), 2);
+            // Green shield medallion in the gable peak
+            m.cylinder(M4::trs({0, H + .58f, zf + .02f}, Q::rx(PI / 2)), .44f, .44f, .08f, P(fgreen, M_PAINT), 6);
+            m.cylinder(M4::trs({0, H + .58f, zf + .05f}, Q::rx(PI / 2)), .32f, .32f, .06f, P(clap, M_PAINT), 6);
+            // Four tall upper-story windows with deep forest-green trim
+            for (int i = 0; i < 4; i++) {
+                float ux = -3.15f + i * 2.1f;
+                m.box(M4::translate({ux, 4.35f, zf + .03f}), {.56f, 1.00f, .05f}, P(fgreen, M_PAINT));
+                m.box(M4::translate({ux, 4.35f, zf + .06f}), {.40f, .84f, .02f}, P(warmGlass * (i == 1 || i == 2 ? .70f : .48f), M_WINDOW));
+            }
+            // Ground-floor wide bays and central timber entry with green surround
+            m.box(M4::translate({0, 1.48f, zf + .03f}), {1.05f, 1.46f, .05f}, P(fgreen, M_PAINT));
+            m.box(M4::translate({0, 1.26f, zf + .06f}), {.56f, 1.16f, .02f}, P(rgb(0x8a582c), M_WOOD));
+            m.box(M4::translate({0, 1.52f, zf + .08f}), {.38f, .60f, .02f}, P(warmGlass * .68f, M_WINDOW));
+            for (int sd = -1; sd <= 1; sd += 2) {
+                m.box(M4::translate({sd * 2.55f, 1.56f, zf + .03f}), {1.15f, .80f, .05f}, P(fgreen, M_PAINT));
+                m.box(M4::translate({sd * 2.55f, 1.56f, zf + .06f}), {.98f, .62f, .02f}, P(warmGlass * .65f, M_WINDOW));
+            }
+            m.append(stringLights(s, {{-w * .48f, H - .04f, zf + .16f}, {-2.7f, H - .04f, zf + .16f}, {0, H + 1.45f, zf + .16f}, {2.7f, H - .04f, zf + .16f}, {w * .48f, H - .04f, zf + .16f}}, 38, 2104, nullptr, .04f, true), M4{});
+            m.computeBounds();
+            placeMesh(m, C + u * 10.6f, w, d);
+            V3 hc = (C + u * 15.2f) + nrm * 1.8f; hc.y = street + 2.4f;
+            k.lights.push_back({hc, V3{1.3f, .92f, .52f}, 11, .04f});
+        }
+
+        // Farther river-town shops (stepped back low so the Mississippi & Queen's Bluff vista stays wide open).
+        Rng r(21);
+        float t = 20.4f;
+        for (int n = 0; n < 4; n++) {
+            BuildingOpts o; o.w = r.range(5.8f, 7.8f); o.d = 8.5f; o.h = 2.9f; o.floors = 1 + (n % 2);
+            o.brick = n != 2; o.wall = rgb(n == 2 ? 0xdad4c6 : n % 2 ? 0x7c3828 : 0x984630);
+            o.wallMat = o.brick ? M_BRICK : M_WOOD; o.awning = rgb(0x463a38);
+            o.flatRoof = true; o.outline = n < 2; o.shopfront = true; o.seed = 2110u + uint32_t(n);
+            place(o, C + u * t); t += o.w + .25f;
+        }
+        // Store sign frame over the Hankey Building shop front (the per-visit town name quad is placed by World::compose) and lamps.
+        {
+            V3 sp = C + u * -2.05f + nrm * .25f; sp.y = .14f;
+            MeshData sg;
+            sg.roundBox(M4{}, {1.38f, .36f, .05f}, .035f, P(rgb(0x281c14), M_WOOD), 2);
+            sg.roundBox(M4::translate({0, .38f, .01f}), {1.41f, .04f, .07f}, .035f, P(SNOW, M_SNOW), 2);
             k.add(sg, M4::trs(sp, Q::ry(yaw)));
             k.lights.push_back({sp + nrm * 1.2f, V3{1.4f, 1.f, .55f}, 5, 0});
-            M4 lp = M4::translate(C + u * -3.4f + nrm * .9f + V3{0, street, 0});
+            M4 lp = M4::translate(C + u * -4.65f + nrm * 1.1f + V3{0, street, 0});
             k.add(lamppost(s, 5.1f, &k.lights, &lp), lp);
             M4 lp2 = M4::translate(C + u * 6.5f + nrm * .9f + V3{0, street, 0});
             k.add(lamppost(s, 4.6f, &k.lights, &lp2), lp2);
@@ -1099,111 +1341,124 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         };
         auto Hc = [=](float x, float z) { return H(x, z) - sink(x, z); };
         k.stat.grid(-40, -16, 12, 1, 130, 43, H, paint);
-        k.stat.grid(-220, -320, 220, -14, 352, 204, Hc, paint);
-        k.stat.grid(-620, -900, 620, -318, 496, 291, Hc, paint);
-        k.stat.grid(-1400, -2000, 1400, -898, 350, 220, Hc, paint);
-        k.stat.grid(-9000, -9000, 9000, -1996, 300, 140, H, paint);
-        {   // The channel corridor: 0.75 m across, 1 m along, following the river from 238 m to 1102 m.
-            MeshData ch; const float d0 = 238, du = .75f; const int nu = 160, nd = 864;
-            for (int j = 0; j <= nd; j++) {
-                float d = d0 + j, c = cx(d);
-                for (int q = 0; q <= nu; q++) { float x = c - 60 + q * du; ch.add({x, H(x, -d), -d}, {0, 1, 0}, Paint{}); }
-            }
-            auto P3 = [&](int j, int q) { j = std::clamp(j, 0, nd); q = std::clamp(q, 0, nu); auto& v = ch.v[size_t(j * (nu + 1) + q)]; return V3{v.p[0], v.p[1], v.p[2]}; };
-            for (int j = 0; j <= nd; j++) for (int q = 0; q <= nu; q++) {
-                V3 n = normalize(cross(P3(j - 1, q) - P3(j + 1, q), P3(j, q + 1) - P3(j, q - 1)));
-                if (n.y < 0) n = -n;
-                auto& v = ch.v[size_t(j * (nu + 1) + q)];
-                Paint p = paint(v.p[0], v.p[1], v.p[2], n);
-                v.n[0] = n.x; v.n[1] = n.y; v.n[2] = n.z;
-                v.c[0] = toSrgb8(p.color.x); v.c[1] = toSrgb8(p.color.y); v.c[2] = toSrgb8(p.color.z); v.c[3] = p.mat;
-                if (p.mat == M_TUFF) setRockWet(v, wetAt(v.p[0], v.p[1], -v.p[2]));
-            }
-            for (int j = 0; j < nd; j++) for (int q = 0; q < nu; q++) { uint32_t a = uint32_t(j * (nu + 1) + q), b = a + nu + 1; ch.quad(a, b, b + 1, a + 1); }
-            k.stat.append(ch, M4{});
-        }
-        {   // The river's surface in two reaches, below the falls and above the brink, reaching 7 m under each bank.
-            // Its flow (setWaterFlow): downstream along the traced centreline, fastest mid-channel and where the fans
-            // pinch it (the rapids, with their whitewater); white below the falls and pushed out from the foot of the
-            // curtain across the plunge pool; a white line along the shore; above the brink the river quickens
-            // into the smooth green tongue that pours over the lip.
-            const V2 foot{cx(756), -756.f};
-            for (int reach = 0; reach < 2; reach++) {
-                const float a = reach ? lipD : 240.f, b = reach ? 1100.f : lipD;
-                const int nd = int(b - a), nu = 28;
-                const uint32_t base = uint32_t(water.v.size());
+        // Photo-first (session 9, the user: photorealistic backgrounds compared with the real places): beyond the spur
+        // the card is the National Park Service's winter photograph of the Lower Falls from Lookout Point (public
+        // domain), its falls and river animated by the sky shader as the original animated its plates. The 3D gorge
+        // below (sessions 4-8) is kept behind kGorge3D.
+        constexpr bool kGorge3D = false;
+        if (!kGorge3D) {
+            e.backdrop = {3, 0, 0, .5f, 1.f, {1, 1, 1}, 0};
+            e.sunColor = V3{1.f, 1.f, 1.05f} * 1.1f; e.skyAmb = {.5f, .54f, .62f}; e.groundAmb = {.42f, .42f, .46f};
+            e.sky.horizon = {.8f, .82f, .86f}; e.sky.zenith = {.62f, .66f, .74f}; e.sky.groundHaze = {.78f, .8f, .84f};
+            e.exposure = 1.f; e.climate = .5f; e.saturation = .85f;
+            // (The photograph has its own spray cloud; a 3D one in front of it read as a ball of cotton wool.)
+        } else {
+            k.stat.grid(-220, -320, 220, -14, 352, 204, Hc, paint);
+            k.stat.grid(-620, -900, 620, -318, 496, 291, Hc, paint);
+            k.stat.grid(-1400, -2000, 1400, -898, 350, 220, Hc, paint);
+            k.stat.grid(-9000, -9000, 9000, -1996, 300, 140, H, paint);
+            {   // The channel corridor: 0.75 m across, 1 m along, following the river from 238 m to 1102 m.
+                MeshData ch; const float d0 = 238, du = .75f; const int nu = 160, nd = 864;
                 for (int j = 0; j <= nd; j++) {
-                    float d = mix(a, b, j / float(nd)), c = cx(d), wl = waterAt(reach ? std::max(d, lipD + .01f) : std::min(d, lipD - .01f));
-                    float swL = shore(d, -1), swR = shore(d, 1);
-                    float tx = (cx(d - 2) - cx(d + 2)) / 4, tl = std::sqrt(tx * tx + 1);
-                    V2 dir{tx / tl, 1 / tl};
-                    float pinch = clamp(2 * halfW(d) / std::max(swL + swR, 1.f), .8f, 1.9f);
-                    for (int q = 0; q <= nu; q++) {
-                        float s2 = q / float(nu) * 2 - 1, sw = s2 < 0 ? swL : swR, x = c + s2 * (sw + 7), z = -d;
-                        float af = std::min(std::fabs(x - c) / std::max(sw, 1.f), 1.f);
-                        float speed = (reach ? mix(2.2f, 5.5f, smoothstep(lipD + 70, lipD, d)) : 2.6f * pinch) * (1 - .75f * af * af)
-                                      * (.85f + .3f * (.5f + .5f * noise2(x * .05f, d * .05f, 256)));
-                        V2 vel{dir.x * speed, dir.y * speed};
-                        // Rapids (as the photographs, the river below the falls is white water more than it is green):
-                        // large reaches of rough water, inside them streaks along the current and standing waves
-                        // across it.
-                        float riffle = smoothstep(.25f, .7f, .5f + .5f * noise2(x * .09f, d * .035f, 257));
-                        float streak = .5f + .5f * noise2((x - c) * .3f, d * .03f, 258), waves = .5f + .5f * noise2((x - c) * .07f, d * .25f, 259);
-                        float rough = smoothstep(.35f, .75f, .6f * streak + .4f * waves);
-                        float foam = .15f + .8f * riffle * rough * (.6f + .4f * smoothstep(1.05f, 1.45f, pinch)) + .6f * rough * smoothstep(1.1f, 1.55f, pinch)
-                                     + .55f * smoothstep(.78f, 1.f, af);
-                        if (!reach) {
-                            foam += .95f * std::exp(-(lipD - d) / 150.f);
-                            V2 r{x - foot.x, z - foot.y}; float rl = std::max(std::sqrt(r.x * r.x + r.y * r.y), 1.f), pool = smoothstep(60, 15, rl);
-                            vel = V2{mix(vel.x, r.x / rl * 4.5f, pool), mix(vel.y, r.y / rl * 4.5f, pool)};
-                            foam = std::max(foam, pool);
-                        } else foam *= .1f + .6f * smoothstep(lipD + 4, lipD + 30, d);   // the tongue above the brink runs glassy
-                        uint32_t vi = water.add({x, wl, z}, {0, 1, 0}, Paint{rgb(0x34544a), M_WATER});
-                        setWaterFlow(water.v[vi], vel, std::min(foam, 1.f), std::max(0.f, wl - H(x, z)));
+                    float d = d0 + j, c = cx(d);
+                    for (int q = 0; q <= nu; q++) { float x = c - 60 + q * du; ch.add({x, H(x, -d), -d}, {0, 1, 0}, Paint{}); }
+                }
+                auto P3 = [&](int j, int q) { j = std::clamp(j, 0, nd); q = std::clamp(q, 0, nu); auto& v = ch.v[size_t(j * (nu + 1) + q)]; return V3{v.p[0], v.p[1], v.p[2]}; };
+                for (int j = 0; j <= nd; j++) for (int q = 0; q <= nu; q++) {
+                    V3 n = normalize(cross(P3(j - 1, q) - P3(j + 1, q), P3(j, q + 1) - P3(j, q - 1)));
+                    if (n.y < 0) n = -n;
+                    auto& v = ch.v[size_t(j * (nu + 1) + q)];
+                    Paint p = paint(v.p[0], v.p[1], v.p[2], n);
+                    v.n[0] = n.x; v.n[1] = n.y; v.n[2] = n.z;
+                    v.c[0] = toSrgb8(p.color.x); v.c[1] = toSrgb8(p.color.y); v.c[2] = toSrgb8(p.color.z); v.c[3] = p.mat;
+                    if (p.mat == M_TUFF) setRockWet(v, wetAt(v.p[0], v.p[1], -v.p[2]));
+                }
+                for (int j = 0; j < nd; j++) for (int q = 0; q < nu; q++) { uint32_t a = uint32_t(j * (nu + 1) + q), b = a + nu + 1; ch.quad(a, b, b + 1, a + 1); }
+                k.stat.append(ch, M4{});
+            }
+            {   // The river's surface in two reaches, below the falls and above the brink, reaching 7 m under each bank.
+                // Its flow (setWaterFlow): downstream along the traced centreline, fastest mid-channel and where the fans
+                // pinch it (the rapids, with their whitewater); white below the falls and pushed out from the foot of the
+                // curtain across the plunge pool; a white line along the shore; above the brink the river quickens
+                // into the smooth green tongue that pours over the lip.
+                const V2 foot{cx(756), -756.f};
+                for (int reach = 0; reach < 2; reach++) {
+                    const float a = reach ? lipD : 240.f, b = reach ? 1100.f : lipD;
+                    const int nd = int(b - a), nu = 28;
+                    const uint32_t base = uint32_t(water.v.size());
+                    for (int j = 0; j <= nd; j++) {
+                        float d = mix(a, b, j / float(nd)), c = cx(d), wl = waterAt(reach ? std::max(d, lipD + .01f) : std::min(d, lipD - .01f));
+                        float swL = shore(d, -1), swR = shore(d, 1);
+                        float tx = (cx(d - 2) - cx(d + 2)) / 4, tl = std::sqrt(tx * tx + 1);
+                        V2 dir{tx / tl, 1 / tl};
+                        float pinch = clamp(2 * halfW(d) / std::max(swL + swR, 1.f), .8f, 1.9f);
+                        for (int q = 0; q <= nu; q++) {
+                            float s2 = q / float(nu) * 2 - 1, sw = s2 < 0 ? swL : swR, x = c + s2 * (sw + 7), z = -d;
+                            float af = std::min(std::fabs(x - c) / std::max(sw, 1.f), 1.f);
+                            float speed = (reach ? mix(2.2f, 5.5f, smoothstep(lipD + 70, lipD, d)) : 2.6f * pinch) * (1 - .75f * af * af)
+                                          * (.85f + .3f * (.5f + .5f * noise2(x * .05f, d * .05f, 256)));
+                            V2 vel{dir.x * speed, dir.y * speed};
+                            // Rapids (as the photographs, the river below the falls is white water more than it is green):
+                            // large reaches of rough water, inside them streaks along the current and standing waves
+                            // across it.
+                            float riffle = smoothstep(.25f, .7f, .5f + .5f * noise2(x * .09f, d * .035f, 257));
+                            float streak = .5f + .5f * noise2((x - c) * .3f, d * .03f, 258), waves = .5f + .5f * noise2((x - c) * .07f, d * .25f, 259);
+                            float rough = smoothstep(.35f, .75f, .6f * streak + .4f * waves);
+                            float foam = .15f + .8f * riffle * rough * (.6f + .4f * smoothstep(1.05f, 1.45f, pinch)) + .6f * rough * smoothstep(1.1f, 1.55f, pinch)
+                                         + .55f * smoothstep(.78f, 1.f, af);
+                            if (!reach) {
+                                foam += .95f * std::exp(-(lipD - d) / 150.f);
+                                V2 r{x - foot.x, z - foot.y}; float rl = std::max(std::sqrt(r.x * r.x + r.y * r.y), 1.f), pool = smoothstep(60, 15, rl);
+                                vel = V2{mix(vel.x, r.x / rl * 4.5f, pool), mix(vel.y, r.y / rl * 4.5f, pool)};
+                                foam = std::max(foam, pool);
+                            } else foam *= .1f + .6f * smoothstep(lipD + 4, lipD + 30, d);   // the tongue above the brink runs glassy
+                            uint32_t vi = water.add({x, wl, z}, {0, 1, 0}, Paint{rgb(0x34544a), M_WATER});
+                            setWaterFlow(water.v[vi], vel, std::min(foam, 1.f), std::max(0.f, wl - H(x, z)));
+                        }
+                    }
+                    for (int j = 0; j < nd; j++) for (int q = 0; q < nu; q++) {
+                        uint32_t i0 = base + uint32_t(j * (nu + 1) + q), i1 = i0 + nu + 1; water.quad(i0, i1, i1 + 1, i0 + 1);
                     }
                 }
-                for (int j = 0; j < nd; j++) for (int q = 0; q < nu; q++) {
-                    uint32_t i0 = base + uint32_t(j * (nu + 1) + q), i1 = i0 + nu + 1; water.quad(i0, i1, i1 + 1, i0 + 1);
+            }
+            // The Lower Falls: a curtain from the lip to the plunge pool, set in the notch, and its spray cloud.
+            {
+                V3 base{cx(764), floorAt(700) - .5f, -764};
+                float fallH = floorAt(800) + .5f - base.y;
+                k.add(plungeFalls(s, 101, 30, 44, fallH, rgb(0x2e302a)), M4::translate(base));
+                V3 dn{cx(700) - cx(756), 0, 56};
+                out->spray.push_back({{cx(756), waterAt(756), -756}, 44, fallH, normalize(dn)});
+            }
+            {   // Spruce on the talus down to the water, mostly on the east bank (as the photographs).
+                Rng r(7);
+                const GpuMesh* sp[3][3]; for (int v = 0; v < 3; v++) for (int dl = 0; dl < 3; dl++) sp[v][dl] = k.spruceMesh(v, 0, .3f, dl);
+                for (int n = 0, tries = 0; n < 500 && tries < 20000; tries++) {
+                    float d = r.range(250, 715), side = r.uni() < .75f ? 1.f : -1.f, x = cx(d) + side * (shore(d, side) + r.range(3, 45));
+                    float y = H(x, -d), wl = waterAt(d);
+                    float gx = H(x + 1.5f, -d) - H(x - 1.5f, -d), gz = H(x, -d - 1.5f) - H(x, -d + 1.5f);
+                    if (std::sqrt(gx * gx + gz * gz) / 3 > .95f || y < wl + 1.5f || y > wl + 70) continue;
+                    float sc = r.range(.7f, 1.4f);
+                    SetInst i; i.mesh = sp[r.below(3)][k.lod({x, y, -d}, sc * 10)];
+                    i.m = M4::trs({x, y - .3f, -d}, Q::ry(r.range(0, TAU)), {sc, sc * r.range(.9f, 1.2f), sc});
+                    i.var = r.uni(); i.tint = V3{.58f, .68f, .62f} * r.range(.8f, 1.05f); k.inst.push_back(i);
+                    n++;
                 }
             }
-        }
-        // The Lower Falls: a curtain from the lip to the plunge pool, set in the notch, and its spray cloud.
-        {
-            V3 base{cx(764), floorAt(700) - .5f, -764};
-            float fallH = floorAt(800) + .5f - base.y;
-            k.add(plungeFalls(s, 101, 30, 44, fallH, rgb(0x2e302a)), M4::translate(base));
-            V3 dn{cx(700) - cx(756), 0, 56};
-            out->spray.push_back({{cx(756), waterAt(756), -756}, 44, fallH, normalize(dn)});
-        }
-        {   // Spruce on the talus down to the water, mostly on the east bank (as the photographs).
-            Rng r(7);
-            const GpuMesh* sp[3][3]; for (int v = 0; v < 3; v++) for (int dl = 0; dl < 3; dl++) sp[v][dl] = k.spruceMesh(v, 0, .3f, dl);
-            for (int n = 0, tries = 0; n < 500 && tries < 20000; tries++) {
-                float d = r.range(250, 715), side = r.uni() < .75f ? 1.f : -1.f, x = cx(d) + side * (shore(d, side) + r.range(3, 45));
-                float y = H(x, -d), wl = waterAt(d);
-                float gx = H(x + 1.5f, -d) - H(x - 1.5f, -d), gz = H(x, -d - 1.5f) - H(x, -d + 1.5f);
-                if (std::sqrt(gx * gx + gz * gz) / 3 > .95f || y < wl + 1.5f || y > wl + 70) continue;
-                float sc = r.range(.7f, 1.4f);
-                SetInst i; i.mesh = sp[r.below(3)][k.lod({x, y, -d}, sc * 10)];
-                i.m = M4::trs({x, y - .3f, -d}, Q::ry(r.range(0, TAU)), {sc, sc * r.range(.9f, 1.2f), sc});
-                i.var = r.uni(); i.tint = V3{.58f, .68f, .62f} * r.range(.8f, 1.05f); k.inst.push_back(i);
-                n++;
-            }
-        }
-        // Dark spruce forest on both rims, thinning down the upper slopes.
-        {
-            Rng r(1);
-            const GpuMesh* sp[3][3]; for (int v = 0; v < 3; v++) for (int dl = 0; dl < 3; dl++) sp[v][dl] = k.spruceMesh(v, 0, .3f, dl);
-            for (int n = 0, tries = 0; n < 4200 && tries < 90000; tries++) {
-                float d = r.range(60, 1800), x = r.range(-1, 1) * (40 + d * .68f);
-                float y = H(x, -d), top = plateau(x, d, x < cx(d) ? -1.f : 1.f);
-                float gx = H(x + 2, -d) - H(x - 2, -d), gz = H(x, -d - 2) - H(x, -d + 2);
-                float slope = std::sqrt(gx * gx + gz * gz) / 4;
-                if (y < top - 45 || slope > (y > top - 6 ? .9f : .6f)) continue;
-                float sc = r.range(1.0f, 1.7f);
-                SetInst i; i.mesh = sp[r.below(3)][k.lod({x, y, -d}, sc * 10)]; i.m = M4::trs({x, y - .4f, -d}, Q::ry(r.range(0, TAU)), {sc, sc * r.range(.9f, 1.15f), sc});
-                i.var = r.uni(); i.tint = V3{.62f, .72f, .66f} * r.range(.8f, 1.05f); k.inst.push_back(i);
-                n++;
+            // Dark spruce forest on both rims, thinning down the upper slopes.
+            {
+                Rng r(1);
+                const GpuMesh* sp[3][3]; for (int v = 0; v < 3; v++) for (int dl = 0; dl < 3; dl++) sp[v][dl] = k.spruceMesh(v, 0, .3f, dl);
+                for (int n = 0, tries = 0; n < 4200 && tries < 90000; tries++) {
+                    float d = r.range(60, 1800), x = r.range(-1, 1) * (40 + d * .68f);
+                    float y = H(x, -d), top = plateau(x, d, x < cx(d) ? -1.f : 1.f);
+                    float gx = H(x + 2, -d) - H(x - 2, -d), gz = H(x, -d - 2) - H(x, -d + 2);
+                    float slope = std::sqrt(gx * gx + gz * gz) / 4;
+                    if (y < top - 45 || slope > (y > top - 6 ? .9f : .6f)) continue;
+                    float sc = r.range(1.0f, 1.7f);
+                    SetInst i; i.mesh = sp[r.below(3)][k.lod({x, y, -d}, sc * 10)]; i.m = M4::trs({x, y - .4f, -d}, Q::ry(r.range(0, TAU)), {sc, sc * r.range(.9f, 1.15f), sc});
+                    i.var = r.uni(); i.tint = V3{.62f, .72f, .66f} * r.range(.8f, 1.05f); k.inst.push_back(i);
+                    n++;
+                }
             }
         }
         // The decorated tree at the left edge of the picture, rooted on the spur by the snow edge (5-9 m out);
@@ -1252,25 +1507,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             // Overlook: walls from 40 m below to 160 m above the camera, the left side the higher (as the photograph).
             float raw = overlook ? 0.f : smoothstep(0, 30, e) * (150 + 200 * n4);
             float close = 0;
-            if (overlook) {
-                // Three rock masses over a floor lost in the dark (photograph: the left wall tops out at y 80 px,
-                // the right at y 310, the central peak at y 400 - below eye level).
-                struct Mass { float cx, cz, rx, rz, top; };
-                const Mass ms[] = {{-290, -300, 240, 250, 70}, {40, -760, 150, 120, -135}, {270, -430, 120, 170, -40}};
-                float best = h;
-                for (int i = 0; i < 3; i++) {
-                    const Mass& q = ms[i];
-                    float dx = (x - q.cx) / q.rx, dz = (z - q.cz) / q.rz;
-                    float rr = std::sqrt(dx * dx + dz * dz) + .22f * fbm2(x * .01f, z * .01f, 4, 80u + uint32_t(i));
-                    float prof = smoothstep(1.f, .62f, rr) * (.85f + .15f * fbm2(x * .03f, z * .03f, 3, 90u + uint32_t(i)));
-                    best = std::max(best, mix(floorY, q.top + 18 * fbm2(x * .02f, z * .02f, 3, 95), prof));
-                }
-                return best;
-            } else {
-                float ridge = 1 - std::fabs(noise2(x * .0045f, 7, 72));
-                close = smoothstep(1300, 1420, d) * (40 + 110 * ridge * ridge + 25 * fbm2(x * .03f, z * .03f, 3, 73));
-            }
+            if (overlook) return h;   // moonlit Zion canyon walls come from the photographic backdrop (id 6)
             float cliff = raw > 1 ? terrace(raw + 25 * fbm2(x * .02f, z * .02f, 3, 65), 46) : raw;
+            if (!overlook) return h;   // the walls are the photograph (the backdrop) beyond the far bank
             return h + hills + std::max(cliff, close);
         };
         auto paint = [c, overlook](float x, float y, float z, V3 n) {
@@ -1284,6 +1523,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 if (rel > .45f && g > .35f && n.y > .8f) return Paint{SNOW * .92f, M_SNOW};                // snow patches on the far bank
                 return Paint{mix(rgb(0x7a5a46), rgb(0x9a7458), .5f + .5f * g), M_SAND};                   // red-tan sand
             }
+            if (overlook && rel < 4.f) return Paint{rgb(0x161418), M_SNOWSCRUB};  // dark night promontory rim
             if (n.y < .6f) {  // sandstone face: grey-brown and rust strata as the photographs, the high walls capped with pale Navajo sandstone
                 V3 red = mix(rgb(0x6a4638), rgb(0x8e6450), .5f + .5f * noise2(x * .01f, z * .01f, 69));
                 float cap = overlook ? smoothstep(-10, 60, y + 25 * noise2(x * .02f, z * .02f, 70))
@@ -1294,8 +1534,17 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             return Paint{SNOW * (rel > 50 ? .85f : .42f), M_SNOWSCRUB};  // ledges (snowy) and low talus (mostly brush)
         };
         k.stat.grid(-46, -72, 46, 4, 184, 152, H, paint);
-        k.stat.grid(-430, -470, 430, -71, 200, 140, H, paint);
-        k.stat.grid(-2800, -3200, 2800, -469, 420, 200, H, paint);
+        if (overlook) {
+            // Overlook at night: Zion's snow-dusted sandstone walls (NPS, public domain) by moonlight against the pure
+            // black starry night sky, matching the Zion river plates (6-9, 15).
+            e.backdrop = {6, -40, 145, .67f, .52f, {.58f, .66f, .92f}, 0, .48f};
+        } else {
+            // Beyond the near bank (72 m) the valley is the National Park Service's photograph of the Towers of the
+            // Virgin in spring snow (public domain), graded to moonlight; the night sky shows above its skyline.
+            // Each plate sees a different stretch of it.
+            float shift = plate == 6 ? -60.f : plate == 7 ? -200.f : plate == 8 ? -128.f : plate == 9 ? -30.f : -250.f;
+            e.backdrop = {4, shift, -180, .6f, .55f, {.62f, .7f, .95f}, 0, .45f};
+        }
         if (overlook) {
             e.sky.horizon = e.sky.groundHaze = e.sky.zenith;  // pure black down to the dark canyon floor
             e.fog = {e.sky.zenith, .0009f, 0, 150};  // the canyon floor melts into the black sky
@@ -1390,14 +1639,16 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 k.add(rock(s, 5300u + uint32_t(n), {r.range(.4f, .7f), r.range(.25f, .4f), .45f}, 0, M_ROCK, rgb(0x4e4842)), M4::trs(p, Q::ry(r.range(0, 6))));
             }
         }
-        // Juniper and pinyon dotting the talus below the walls.
+        // Juniper and pinyon dotting the talus below the walls; on the river plates, a dark band of them and willow
+        // along the far edge of the valley floor, where it meets the photograph.
         for (int n = 0, tries = 0; n < 700 && tries < 9000; tries++) {
-            float d = overlook ? r.range(60, 900) : r.range(25, 900);
+            float d = overlook ? r.range(60, 900) : r.range(50, 71);
             V3 p{r.range(-1, 1) * (20 + d * .75f), 0, -d};
             float W = overlook ? 150 + .35f * d : 34 + .3f * d, ev = polyDist(c.valley, p.x, p.z) - W;
-            if (ev < -W * .3f || ev > 30) continue;
+            if (overlook && (ev < -W * .3f || ev > 30)) continue;
+            if (!overlook && polyDist(c.river, p.x, p.z) < c.half + 1) continue;
             p.y = H(p.x, p.z) - .2f;
-            addI(juniperM[r.below(2)], p, r.range(.4f, .95f) * (1 + d * .002f), r.range(0, TAU), V3{.45f, .55f, .45f});
+            addI(juniperM[r.below(2)], p, r.range(.4f, .95f) * (overlook ? 1 + d * .002f : 2.2f), r.range(0, TAU), V3{.45f, .55f, .45f});
             n++;
         }
         // Permanent campfires on the sand (the original's canyon rigs; its hearth print is 244 px wide at scale 1).
@@ -1569,7 +1820,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             bool snow = y > top - .6f && polyDist(edge, x, z) > .8f;
             return snow ? Paint{SNOW * .9f, M_SNOW} : Paint{mix(rgb(0x372a22), rgb(0x5a4838), .5f + .5f * noise2(x * .2f, z * .2f, 146)), M_CLIFF};
         });
-        water.grid(-600, -152, 600, -5, 60, 40, [sea](float, float) { return sea; }, [](float, float, float, V3) { return Paint{rgb(0x0a1430), M_WATER}; });
+        water.grid(-1600, -3000, 1600, -5, 80, 120, [sea](float, float) { return sea; }, [](float, float, float, V3) { return Paint{rgb(0x0a1430), M_WATER}; });
         e.reflections = true; e.waterLevel = sea;
         M4 lt = M4::trs(base, Q::ry(.3f), {ls, ls, ls});
         k.add(lighthouse(s, &k.lights, &lt), lt);
@@ -1585,6 +1836,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         // The coloured lights wash the cliff face.
         k.lights.push_back({{-26, top - 8, -36}, V3{1.5f, .95f, .6f} * 70, 50, 0});
         k.lights.push_back({{-10, top - 22, -38}, V3{1.2f, .8f, .5f} * 45, 50, 0});
+        // Far moonlit Lake Superior headland (Pictured Rocks) behind the 3D sea, stars & aurora above.
+        e.backdrop = {12, 0, -40, .625f, .16f, {.42f, .54f, .90f}, 0, .30f};
         out->actionCenter = base;
         out->shadowFarFocus = {-25, top, -60}; out->shadowFarRadius = 45;
         break;
@@ -1617,6 +1870,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         k.tree(lens.at(40, 0, 14) * V3{1, 0, 1} + V3{0, g, 0}, 15, 1704, .95f);
         k.tree(lens.at(1250, 0, 15) * V3{1, 0, 1} + V3{0, g, 0}, 17, 1705, .95f);
         k.forest(-90, 90, -120, -16, 260, 10, 22, 1706, [peak](V3 p) { float px = 640 + p.x * 1020 / -p.z; return dist2D(p, peak) > 10 && (px < 330 || px > 1200 || p.z < -34); }, H);
+        e.backdrop = {11, -60, -150, .66f, .18f, {.50f, .62f, 1.0f}, 0, .38f};
         out->actionCenter = {peak.x, g, peak.z};
         break;
     }
@@ -1627,7 +1881,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         e.sunColor = V3{.5f, .55f, .75f} * .35f; e.skyAmb = {.07f, .08f, .14f}; e.groundAmb = {.07f, .07f, .1f};
         e.fog = {{.05f, .06f, .11f}, .00012f, 0, 300};
         k.terrain([](float x, float z) { return .02f * fbm2(x * .3f, z * .3f, 2, 19); }, [](float, float, float, V3) { return Paint{rgb(0xa8acb8), M_SALT}; });
-        k.stat.append(mountainRange(s, 191, -9000, 9000, -4200, -8000, 210, 150, 260, 40), M4{});
+        // Low desert mountain range (Death Valley, CC0) graded to starlight; Milky Way & aurora blaze above its skyline.
+        e.backdrop = {9, 0, -45, .625f, .34f, {.54f, .62f, .94f}, 0, .40f};
         // Golden lights of a town along the foot of the range.
         {
             MeshData town; Rng r(192);
@@ -1662,17 +1917,58 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             V3 p{(376 - 640) * 30 / lens.focal, g, -30}; M4 t = M4::trs(p, Q{}, {1.2f, 1, 1.2f});
             k.add(townTree(s, 1201, 21.9f, &k.lights, &t), t);
         }
-        // The bare elm: a trunk with three more limb systems fanning out from 7 m (the vase-shaped crown of
-        // the photograph), lit warm from below by the street.
+        // The bare American elm: a fluted trunk flaring smoothly from 6.5 m into 7 gracefully arching main limbs
+        // that spread into a wide vase-shaped crown with a dense, weeping lacework of outer branches catching the
+        // warm street uplight (replaces the sparse multi-stick session-4 crown).
         {
             V3 p{(832 - 640) * 60 / lens.focal, g, -60};
-            k.add(bareTree(s, 1203, 26, .12f, false, 5), M4::trs(p, Q::ry(.6f), {1.25f, 1, 1.25f}));
-            for (int q = 0; q < 3; q++) {
-                float a = q * 2.1f + .4f;
-                Q tilt = Q::ry(a) * Q::rz(.55f);
-                k.add(bareTree(s, 1220u + uint32_t(q) * 17u, 21.f + q * 1.5f, .12f, false, 5), M4::trs(p + V3{0, 7.f, 0}, tilt, {1.2f, 1, 1.2f}));
+            MeshData elm; Rng er(1203);
+            const V3 barkCol = rgb(0x524236);
+            // Fluted main trunk from ground to 7.2 m
+            std::vector<V3> trPts; std::vector<float> trR;
+            for (int q = 0; q <= 7; q++) {
+                float f = q / 7.f;
+                trPts.push_back({.25f * std::sin(f * 2.1f), f * 7.2f, .15f * std::cos(f * 1.7f)});
+                trR.push_back(mix(.78f, .44f, f) * (q == 0 ? 1.25f : 1.f));
             }
-            k.lights.push_back({p + V3{0, 8, 10}, V3{1.3f, 1.f, .75f} * 40, 30, 0});
+            elm.tube(trPts, trR, P(barkCol, M_BARK), 10);
+            // Recursive arching vase branches with weeping fine twig clusters
+            std::function<void(V3, V3, float, float, int)> archBranch = [&](V3 a, V3 dir, float len, float rad, int depth) {
+                std::vector<V3> pts; std::vector<float> rr;
+                V3 cur = a, d = normalize(dir);
+                const int segs = depth >= 3 ? 6 : 4;
+                for (int q = 0; q <= segs; q++) {
+                    float f = q / float(segs);
+                    pts.push_back(cur);
+                    rr.push_back(std::max(.018f, mix(rad, rad * .56f, f)));
+                    // Graceful elm arch: rises steeply then curves outward and droops gently at the outer tips
+                    float droop = depth <= 1 ? -.24f : (depth == 2 ? -.08f : .06f);
+                    V3 horiz = normalize(V3{d.x, 0, d.z} + V3{1e-4f, 0, 0});
+                    d = normalize(d + horiz * (.16f * (depth >= 2 ? 1.f : .5f)) + V3{er.range(-.08f, .08f), droop, er.range(-.08f, .08f)});
+                    cur = cur + d * (len / segs);
+                }
+                elm.tube(pts, rr, P(barkCol * er.range(.85f, 1.15f), M_BARK), depth >= 3 ? 7 : 5);
+                if (depth == 0) return;
+                // Sub-branches from mid-limb and tip for a rich winter lacework silhouette
+                int forks = depth >= 3 ? 3 : 2;
+                for (int q = 0; q < forks; q++) {
+                    float atF = q == 0 ? .58f : (q == 1 ? .82f : 1.f);
+                    size_t idx = std::min(pts.size() - 1, size_t(atF * (pts.size() - 1)));
+                    float spread = (q == 0 ? -.65f : q == 1 ? .65f : er.range(-.35f, .35f));
+                    V3 side = normalize(cross(d, V3{0, 1, 0}) + V3{.01f, 0, .01f});
+                    V3 nd = normalize(d + side * spread + V3{er.range(-.2f, .2f), er.range(.05f, .35f) - (depth == 1 ? .25f : 0.f), er.range(-.2f, .2f)});
+                    archBranch(pts[idx], nd, len * er.range(.62f, .76f), rad * .58f, depth - 1);
+                }
+            };
+            V3 crownBase = trPts.back();
+            for (int q = 0; q < 7; q++) {
+                float a = TAU * q / 7.f + er.range(-.15f, .15f);
+                V3 d = normalize(V3{std::cos(a) * .58f, 1.0f, std::sin(a) * .58f});
+                archBranch(crownBase - V3{0, .4f, 0}, d, er.range(10.5f, 13.5f), .32f, 4);
+            }
+            elm.computeBounds();
+            k.add(elm, M4::translate(p));
+            k.lights.push_back({p + V3{0, 9, 12}, V3{1.45f, 1.05f, .75f} * 48, 36, 0});
         }
         // The block: the white clapboard building recedes to the left, the brick one carries on to the right.
         auto block = [&](float px0, float px1, float d0, float d1, BuildingOpts o) {
@@ -1716,9 +2012,10 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             if (y > -1) return Paint{SNOW, M_SNOW};
             return Paint{mix(rgb(0xa86a50), rgb(0xd8b8a8), .5f + .5f * noise2(x * .01f, z * .01f, 166)), M_CLIFF};
         };
-        k.stat.grid(-70, -60, 70, 4, 140, 64, H, paint);
-        k.stat.grid(-1600, -1600, 1600, -59, 320, 160, H, paint);
-        k.stat.grid(-7000, -6500, 7000, -1599, 280, 120, H, paint);
+        // Foreground snowy rim only; beyond the rim edge the Grand Canyon NPS winter-solstice sunset photograph
+        // supplies the glowing clouds and sunlit layered canyon walls.
+        k.stat.grid(-42, -22, 42, 4, 120, 48, H, paint);
+        e.backdrop = {7, 0, -25, .625f, .96f, {1.05f, .98f, .95f}, 0, 1.0f};
         // Rail fence along the rim, tree with presents.
         const V2 fl[] = {{100, 600}, {400, 515}, {760, 470}, {1280, 440}};
         for (int n = 0; n < 3; n++) {
@@ -1739,15 +2036,19 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         e.sky.sunDir = normalize({-.25f, -.05f, -1}); e.sky.sunColor = {1.2f, .6f, .3f}; e.sky.sunGlow = .5f; e.sky.sunSize = 0; e.sky.clouds = 0;
         e.sky.moon = 1; e.sky.moonDir = normalize(lens.at(720, 180, 1) - V3{0, lens.eye, 0}); e.sky.stars = .15f;
         e.fog = {{.38f, .28f, .3f}, .0025f, 0, 40}; e.climate = 0; e.exposure = 1.35f;
-        k.terrain([](float x, float z) { return .1f * fbm2(x * .2f, z * .2f, 3, 18) + 3 * smoothstep(150, 400, -z) * (.5f + .5f * fbm2(x * .01f, z * .01f, 3, 181)); },
-                  [](float x, float, float z, V3) { return Paint{mix(rgb(0x7a6050), rgb(0x9a8068), .5f + .5f * noise2(x * .7f, z * .7f, 182)), M_SAND}; });
+        // 3D foreground desert floor, boulders and Joshua trees; beyond ~145 m the ground drops out so the CC0
+        // Joshua Tree sunset hills and twilight clouds photograph fills the horizon cleanly.
+        k.stat.grid(-90, -155, 90, 4, 120, 96, [](float x, float z) {
+            return .1f * fbm2(x * .2f, z * .2f, 3, 18) - 18.f * smoothstep(130, 155, -z);
+        }, [](float x, float, float z, V3) { return Paint{mix(rgb(0x7a6050), rgb(0x9a8068), .5f + .5f * noise2(x * .7f, z * .7f, 182)), M_SAND}; });
+        e.backdrop = {8, 0, -560, .625f, .68f, {1.04f, .90f, .88f}, 0, .95f};
         Rng r(18);
         // Granite boulder piles in the middle distance, single boulders in the foreground.
-        for (int pile = 0; pile < 14; pile++) {
-            V3 c{r.range(-260, 260), 0, -r.range(45, 260)};
-            for (int n = 0; n < 7; n++) {
-                float sz = r.range(2.5f, 8.f) * (1 + -c.z * .004f);
-                V3 p = c + V3{r.range(-12, 12), r.range(0, sz * .6f), r.range(-8, 8)};
+        for (int pile = 0; pile < 10; pile++) {
+            V3 c{r.range(-120, 120), 0, -r.range(38, 120)};
+            for (int n = 0; n < 6; n++) {
+                float sz = r.range(2.2f, 6.f) * (1 + -c.z * .004f);
+                V3 p = c + V3{r.range(-9, 9), r.range(0, sz * .5f), r.range(-6, 6)};
                 k.add(rock(s, 1800u + uint32_t(pile * 10 + n), {sz, sz * r.range(.6f, .9f), sz * .8f}, 0, M_ROCK, rgb(0x9a8070)), M4::trs(p, Q::ry(r.range(0, 6))));
             }
         }
@@ -1789,6 +2090,29 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             a = std::max(a, std::fabs(h)); b = std::max(b, std::fabs(fl(x, z))); n++;
         }
         out->treadRawMax = a; out->treadFlatMax = b; out->treadCells = n;
+    }
+    // Soft contact blob shadows under photo-tree cards: the cards themselves cast no 3D shadow, so darkening snow
+    // terrain vertices softly under each card's foot grounds the forest on the snow without extra draw calls.
+    if (!k.treeBlobs.empty()) {
+        V3 sd = normalize(e.sunDir);
+        float ox = -sd.x * .45f, oz = -sd.z * .45f;
+        auto fromSrgb = [](uint8_t u) { float c = u / 255.f; return c <= .04045f ? c / 12.92f : std::pow((c + .055f) / 1.055f, 2.4f); };
+        for (auto& vx : k.stat.v) {
+            if (vx.c[3] != M_SNOW || vx.n[1] < .5f) continue;
+            float best = 0;
+            for (auto& b : k.treeBlobs) {
+                float dx = vx.p[0] - (b.x + ox * b.r), dz = vx.p[2] - (b.z + oz * b.r);
+                float r2 = b.r * b.r;
+                if (dx * dx + dz * dz > r2 * 2.5f) continue;
+                best = std::max(best, std::exp(-(dx * dx + dz * dz) / (r2 * .65f)));
+            }
+            if (best > .02f) {
+                float k0 = .32f * best;
+                vx.c[0] = toSrgb8(fromSrgb(vx.c[0]) * (1.f - k0 * 1.10f));
+                vx.c[1] = toSrgb8(fromSrgb(vx.c[1]) * (1.f - k0 * 1.00f));
+                vx.c[2] = toSrgb8(fromSrgb(vx.c[2]) * (1.f - k0 * .82f));
+            }
+        }
     }
     // Upload.
     auto upload = [&](MeshData& m) -> const GpuMesh* {

@@ -428,6 +428,145 @@ MeshData realHead(const Outfit& o) {
     appendRigid(out, starClip(clipC, clipN, {0, 1, 0}, 1.25f * k, .62f * k, .26f * k, P(o.clip, M_PAINT)), HEAD);
     return out;
 }
+
+// Claudia's realistic hands (Outfit::realHead), matching her sculpted face and skin material (M_SKINFINE) in both
+// styles. Built once in canonical local centimetres (+x radial/thumb, +y wrist->fingertips, +z palm/inward) at 2.2 mm
+// cell resolution, then mapped symmetrically onto LWRIST (mirrored, winding flipped) and RWRIST. The local basis is
+// pulled back from a relaxed hanging-arm pose through the shortest-arc forearm rotation, so the palms face inward when
+// walking, forward when waving, and cradle parcels naturally.
+MeshData realHands(const Outfit& o, const Bind& j, float hs) {
+    SdfModel sk; sk.cell = .20f;
+    const Paint skin = P(o.skin, M_SKINFINE);
+    auto E = [&](V3 c, V3 r, float bl, Q rot = {}) -> SdfPrim& {
+        return sk.ellipsoid(c, r, 0, skin, bl, rot);
+    };
+    auto C = [&](V3 a, V3 b, float ra, float rb, float bl) -> SdfPrim& {
+        return sk.capsule(a, b, ra, rb, 0, skin, bl);
+    };
+
+    // Wrist stem (reaches back into the sweater cuff so no gap ever opens) and anatomical wrist oval.
+    C({-.65f, -2.6f, -.25f}, {-.75f, .9f, -.10f}, 1.55f, 1.48f, 0.f);
+    C({ .65f, -2.6f, -.25f}, { .75f, .9f, -.10f}, 1.55f, 1.48f, 1.2f);
+    E({0.f, .6f, -.05f}, {2.45f, 1.55f, 1.55f}, .85f);
+    // Subtle ulnar wrist bone on the dorsal-pinky side.
+    E({-2.05f, .35f, -.95f}, {.62f, .62f, .52f}, .55f);
+
+    // Palm (metacarpal arch, thenar & hypothenar pads, subtle palm hollow).
+    E({0.f, 4.45f, -.05f}, {3.55f, 4.35f, 1.25f}, .95f);
+    E({ .05f, 7.35f, -.05f}, {3.45f, 1.65f, 1.15f}, .75f);                 // distal palm / knuckle ridge
+    E({ 2.05f, 3.35f,  .72f}, {1.65f, 2.35f, 1.05f}, .75f, Q::rz(-.26f));  // thenar pad (thumb muscle)
+    E({-2.15f, 3.35f,  .52f}, {1.25f, 2.50f,  .95f}, .75f, Q::rz( .10f));  // hypothenar pad (pinky heel)
+    {
+        auto& cup = E({-.05f, 4.75f, 2.10f}, {2.05f, 2.15f, 1.15f}, .55f);
+        cup.subtract = true;                                                // gentle palm cup
+    }
+
+    // Four slender, gently curled fingers (index, middle, ring, pinky) with 3 phalanges and subtle knuckle swells.
+    struct Finger { float x, y, z, splay, l1, l2, l3, r0, r1, r2, r3, a1, a2, a3; };
+    const Finger fingers[4] = {
+        { 2.55f, 8.35f,  .05f,  .05f, 3.25f, 2.05f, 1.62f, .76f, .64f, .55f, .42f, .18f, .44f, .66f}, // index
+        {  .85f, 8.65f, -.05f,  .01f, 3.65f, 2.30f, 1.72f, .78f, .66f, .56f, .43f, .24f, .54f, .78f}, // middle
+        { -.90f, 8.25f,  .05f, -.03f, 3.35f, 2.10f, 1.62f, .74f, .62f, .53f, .40f, .30f, .64f, .90f}, // ring
+        {-2.55f, 7.55f,  .22f, -.08f, 2.60f, 1.68f, 1.42f, .63f, .53f, .45f, .34f, .36f, .74f, 1.02f}, // pinky
+    };
+    struct NailSite { V3 tip, dir, dors; float w, l; };
+    std::vector<NailSite> nails;
+    for (const auto& f : fingers) {
+        V3 p0{f.x, f.y, f.z};
+        // Knuckle mound on dorsal side + smooth web into palm.
+        E(p0 + V3{0, -.25f, -.45f}, {f.r0 * 1.08f, .88f, .82f}, .55f);
+        auto stepDir = [&](float a) {
+            return normalize(V3{std::sin(f.splay) * std::cos(a), std::cos(f.splay) * std::cos(a), std::sin(a)});
+        };
+        V3 d1 = stepDir(f.a1), d2 = stepDir(f.a2), d3 = stepDir(f.a3);
+        V3 p1 = p0 + d1 * f.l1, p2 = p1 + d2 * f.l2, p3 = p2 + d3 * f.l3;
+        C(p0 - d1 * .55f, p1, f.r0, f.r1, .45f);
+        C(p1, p2, f.r1, f.r2, .28f);
+        C(p2, p3, f.r2, f.r3, .24f);
+        V3 dors = normalize(cross(V3{1, 0, 0}, d3));
+        if (dors.z > 0) dors = dors * -1.f;
+        nails.push_back({p3 - d3 * (f.l3 * .30f) + dors * (f.r3 * .86f), d3, dors, f.r3 * .78f, f.l3 * .56f});
+    }
+
+    // Opposable thumb on radial (+x) side.
+    V3 t0{2.65f, 2.85f, .65f}, t1{4.25f, 5.45f, 1.50f}, t2{4.95f, 8.10f, 2.30f}, t3{4.65f, 10.25f, 2.75f};
+    C(t0, t1, 1.15f, .90f, .60f);
+    C(t1, t2, .86f, .74f, .24f);
+    C(t2, t3, .72f, .52f, .20f);
+    {
+        V3 td = normalize(t3 - t2);
+        V3 tdors = normalize(V3{.72f, .05f, -.69f} - td * dot(V3{.72f, .05f, -.69f}, td));
+        nails.push_back({t3 - td * .62f + tdors * .46f, td, tdors, .44f, 1.05f});
+    }
+
+    // Subtle anatomical skin warmth on fingertips, palm pads, and knuckles (keeps M_SKINFINE material).
+    sk.painter = [skin](V3 p, V3 n, const Paint& base) -> Paint {
+        Paint out = base;
+        float tip = smoothstep(11.8f, 15.8f, p.y) * .45f + smoothstep(3.8f, 4.9f, p.x) * smoothstep(8.2f, 10.3f, p.y) * .40f;
+        float palmWarm = smoothstep(.2f, 1.1f, n.z) * smoothstep(.5f, 6.5f, p.y) * .35f;
+        float knuck = std::exp(-sq((p.y - 8.3f) / 1.1f)) * smoothstep(.2f, .9f, -n.z) * .28f;
+        float blush = clamp(tip + palmWarm + knuck, 0.f, .65f);
+        out.color = mix(skin.color, skin.color * V3{1.03f, .86f, .83f}, blush);
+        return out;
+    };
+
+    MeshData canon = polygonize(sk);
+
+    // Delicate curved oval fingernails on the dorsal tip of each digit.
+    const Paint nailP = P(rgb(0xf4dcd4), M_GLOSSY);
+    for (const auto& ns : nails) {
+        V3 sideV = normalize(cross(ns.dir, ns.dors));
+        const int nu = 8, nv = 6;
+        uint32_t base = uint32_t(canon.v.size());
+        for (int iv = 0; iv <= nv; iv++) {
+            float fv = (iv / float(nv)) * 2.f - 1.f;           // -1..1 across nail width
+            for (int iu = 0; iu <= nu; iu++) {
+                float fu = (iu / float(nu)) * 2.f - 1.f;       // -1..1 along nail length
+                // Oval outline tapering at cuticle (-1) and rounded free edge (+1).
+                float rad = std::sqrt(std::max(0.f, 1.f - fu * fu * .88f));
+                float u = fu * ns.l * .5f, v = fv * rad * ns.w;
+                float arch = (.10f - .16f * fv * fv - .04f * fu * fu);
+                V3 pos = ns.tip + ns.dir * u + sideV * v + ns.dors * arch;
+                V3 nn = normalize(ns.dors + sideV * (fv * .35f) + ns.dir * (fu * .12f));
+                canon.add(pos, nn, nailP);
+            }
+        }
+        for (int iv = 0; iv < nv; iv++) for (int iu = 0; iu < nu; iu++) {
+            uint32_t a = base + uint32_t(iv * (nu + 1) + iu), b = a + nu + 1;
+            canon.quad(a, a + 1, b + 1, b);
+        }
+    }
+
+    MeshData out;
+    const float k = .0082f * hs;   // 1 cm of real hand (~14.1 cm wrist crease to middle fingertip)
+    for (int side = 0; side < 2; side++) {
+        const int el = side ? RELBOW : LELBOW, wr = side ? RWRIST : LWRIST;
+        const V3 along = normalize(j[wr] - j[el]);
+        Q qInv = fromTo(along, V3{0, -1, 0}).conj();
+        const V3 thumb = normalize(qInv.rotate(V3{0, 0, 1}));
+        const V3 palm  = normalize(qInv.rotate(V3{side ? 1.f : -1.f, 0, 0}));
+        const V3 O = j[wr] + along * (.008f * hs);
+        // Basis [thumb, along, palm] has det = -1 on left (side == 0), +1 on right (side == 1).
+        const bool mirror = (side == 0);
+        MeshData hm;
+        hm.v.resize(canon.v.size());
+        for (size_t i = 0; i < canon.v.size(); i++) {
+            const Vertex& s = canon.v[i];
+            Vertex d = s;
+            V3 p = O + thumb * (s.p[0] * k) + along * (s.p[1] * k) + palm * (s.p[2] * k);
+            V3 n = normalize(thumb * s.n[0] + along * s.n[1] + palm * s.n[2]);
+            d.p[0] = p.x; d.p[1] = p.y; d.p[2] = p.z;
+            d.n[0] = n.x; d.n[1] = n.y; d.n[2] = n.z;
+            hm.v[i] = d;
+        }
+        hm.i = canon.i;
+        if (mirror) {
+            for (size_t i = 0; i + 2 < hm.i.size(); i += 3) std::swap(hm.i[i + 1], hm.i[i + 2]);
+        }
+        appendRigid(out, hm, wr);
+    }
+    return out;
+}
 } // namespace
 
 ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn) {
@@ -625,18 +764,23 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
     // ---------------------------------------------------------------- arms
     for (int s = 0; s < 2; s++) {
         int sh = s ? RSHOULDER : LSHOULDER, el = s ? RELBOW : LELBOW, wr = s ? RWRIST : LWRIST;
-        m.capsule(j[sh], j[el], .054f * hs * g, .046f * hs * g, sh, coat, .03f * hs * bl, el).noiseAmp = K.clay;
-        m.capsule(j[el], j[wr], .046f * hs * g, .041f * hs * g, el, coat, .025f * hs * bl, wr).noiseAmp = K.clay;
-        // Cuff.
         V3 dir = normalize(j[wr] - j[el]);
-        if (o.coatTrim.x > 0 && o.hatKind == Hat::Santa) m.torus(j[wr] - dir * .02f * hs, .047f * hs, .016f * hs, el, P(o.coatTrim, M_COTTON), .005f * hs, fromTo({0, 1, 0}, dir)).priority = .004f;
-        // Mitten / hand.
-        float hk = K.hand * hs * o.handSize;
-        V3 hcen = j[wr] + dir * (.05f * hk);
-        auto& hand = m.ellipsoid(hcen, V3{.036f, .056f, .028f} * hk, wr, mitt, .018f * hs, fromTo({0, 1, 0}, dir) * Q::ry(s ? -.3f : .3f));
-        hand.priority = .002f;
-        V3 thumbSide = normalize(cross(dir, V3{0, 1, 0})) * (s ? -1.f : 1.f);
-        m.ellipsoid(hcen + thumbSide * (.028f * hk) - dir * (.012f * hk) + V3{0, 0, .012f * hk}, V3{.017f, .028f, .017f} * hk, wr, mitt, .012f * hs, fromTo({0, 1, 0}, normalize(dir + thumbSide))).priority = .002f;
+        m.capsule(j[sh], j[el], .054f * hs * g, .046f * hs * g, sh, coat, .03f * hs * bl, el).noiseAmp = K.clay;
+        if (o.realHead) {
+            // End Claudia's knitted cuff cleanly at her wrist crease; realHands() emerges from inside it.
+            m.capsule(j[el], j[wr] - dir * (.022f * hs), .046f * hs * g, .033f * hs * g, el, coat, .025f * hs * bl, wr).noiseAmp = K.clay;
+        } else {
+            m.capsule(j[el], j[wr], .046f * hs * g, .041f * hs * g, el, coat, .025f * hs * bl, wr).noiseAmp = K.clay;
+            // Cuff.
+            if (o.coatTrim.x > 0 && o.hatKind == Hat::Santa) m.torus(j[wr] - dir * .02f * hs, .047f * hs, .016f * hs, el, P(o.coatTrim, M_COTTON), .005f * hs, fromTo({0, 1, 0}, dir)).priority = .004f;
+            // Mitten / hand.
+            float hk = K.hand * hs * o.handSize;
+            V3 hcen = j[wr] + dir * (.05f * hk);
+            auto& hand = m.ellipsoid(hcen, V3{.036f, .056f, .028f} * hk, wr, mitt, .018f * hs, fromTo({0, 1, 0}, dir) * Q::ry(s ? -.3f : .3f));
+            hand.priority = .002f;
+            V3 thumbSide = normalize(cross(dir, V3{0, 1, 0})) * (s ? -1.f : 1.f);
+            m.ellipsoid(hcen + thumbSide * (.028f * hk) - dir * (.012f * hk) + V3{0, 0, .012f * hk}, V3{.017f, .028f, .017f} * hk, wr, mitt, .012f * hs, fromTo({0, 1, 0}, normalize(dir + thumbSide))).priority = .002f;
+        }
     }
 
     // ---------------------------------------------------------------- legs and boots
@@ -697,10 +841,13 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
             addTube(mesh, mouth, .0042f * hs * headK, P(rgb(0x7a2a2a), M_SKIN), HEAD);
         }
     } else {
-        MeshData head = realHead(o);   // the same size and frame in both styles (kFaceO)
-        uint32_t base = uint32_t(mesh.v.size());
-        mesh.v.insert(mesh.v.end(), head.v.begin(), head.v.end());
-        for (auto i : head.i) mesh.i.push_back(base + i);
+        auto append = [&](const MeshData& part) {
+            uint32_t base = uint32_t(mesh.v.size());
+            mesh.v.insert(mesh.v.end(), part.v.begin(), part.v.end());
+            for (auto i : part.i) mesh.i.push_back(base + i);
+        };
+        append(realHead(o));           // the same size and frame in both styles (kFaceO)
+        append(realHands(o, j, hs));   // realistic 5-fingered hands matching M_SKINFINE in both styles
     }
     // Hat bobble (cone hats) and star clip.
     if (o.hatKind == Hat::Santa || o.hatKind == Hat::Elf) {
@@ -847,20 +994,90 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
         }
         // Tail.
         m.ellipsoid(j[16], V3{.06f, .06f, .06f} * s, 16, fur(L.coat), .04f);
-        // Sweater (cubs): knit over torso, with stripes.
+        // Ugly Christmas vest (cubs): sleeveless knit over the torso, painted per pixel of the mesh with clashing
+        // fair-isle borders, a spine of diamonds, snow dots and a big flank motif (a baubled tree on the red vest, a
+        // snowflake with a heart on the green one), then tinsel round both openings, bobbles and a jingle bell.
         if (L.sweater) {
-            auto& sw = m.capsule({0, hip.y + .03f, hip.z + .14f}, {0, sho.y + .04f, sho.z + .03f}, (cub ? .275f : .33f), (cub ? .27f : .33f), 0, P(L.sweaterColor, M_KNIT), .04f, 1);
+            const V3 A{0, hip.y + .03f, hip.z + .14f}, B{0, sho.y + .04f, sho.z + .03f};
+            const float R = cub ? .275f : .33f;
+            auto& sw = m.capsule(A, B, R, cub ? .27f : .33f, 0, P(L.sweaterColor, M_KNIT), .04f, 1);
             sw.priority = .01f; sw.noiseAmp = .002f;
+            const V3 main = L.sweaterColor, accent = L.sweater2, cream = rgb(0xf4efe2), gold = rgb(0xe6b83a);
+            const bool treeVest = L.sweaterColor.x > L.sweaterColor.y;   // red vest: tree; green vest: snowflake
+            m.painter = [=](V3 p, V3, const Paint& base) -> Paint {
+                if (base.mat != M_KNIT || length(base.color - main) > .02f) return base;
+                Paint out = base;
+                V3 d = B - A; float Ld = length(d), t = dot(p - A, d) / (Ld * Ld);
+                V3 q = p - (A + d * clamp(t, 0, 1));
+                float phi = std::atan2(q.x, q.y);           // 0 on the spine, +-pi/2 on the flanks, pi under the belly
+                float arc = phi * R;                         // around the body, metres
+                // Fair-isle borders at both openings: a cream rim, then accent teeth on cream, then a row of dots.
+                float rim = t < .5f ? (t + .02f) / .26f : (1.0f - t) / .26f;
+                if (rim < 1) {
+                    if (rim < .2f) { out.color = cream; return out; }
+                    float tooth = std::fabs(fract(arc / .045f) - .5f) * 2;
+                    out.color = (rim - .2f) / .55f < tooth ? accent : cream;
+                    if (rim > .75f) out.color = fract(arc / .03f) < .5f ? gold : main;
+                    return out;
+                }
+                // Spine: a row of accent diamonds outlined in cream.
+                float along = t * Ld;
+                if (std::fabs(arc) < .045f) {
+                    float dm = std::fabs(fract(along / .07f) - .5f) * .07f + std::fabs(arc);
+                    out.color = dm < .026f ? accent : dm < .034f ? cream : main; return out;
+                }
+                // Flank motif, centred on each side.
+                float u = (t - .5f) * Ld, v = (PI / 2 - std::fabs(phi)) * R;   // v: up the flank
+                if (treeVest) {
+                    float top = .15f, bot = -.1f, h = (top - v) / (top - bot);
+                    if (v > bot && v < top) {
+                        float tier = fract(h * 3), half = (.03f + .075f * h) * (.55f + .45f * tier);
+                        if (std::fabs(u) < half) {
+                            uint32_t cell = shuffleKey(uint32_t(int(std::floor(u / .028f)) * 73 + int(std::floor(v / .028f)) * 131 + 7));
+                            float cu = fract(u / .028f) - .5f, cv = fract(v / .028f) - .5f;
+                            if ((cell & 3) == 0 && cu * cu + cv * cv < .1f) {
+                                const V3 balls[] = {rgb(0xc8202e), gold, rgb(0x2a6ad0), cream};
+                                out.color = balls[(cell >> 2) & 3]; return out;
+                            }
+                            out.color = tier < .12f ? cream : rgb(0x1f7a3a); return out;   // snow on each tier's edge
+                        }
+                    }
+                    if (std::fabs(u) < .016f && v < bot && v > bot - .035f) { out.color = rgb(0x6a3e22); return out; }
+                    if (starburst(u, v - top - .016f, .034f, 5) > 0) { out.color = gold; return out; }
+                } else {
+                    if (snowflake(u, v - .015f, .13f)) {
+                        float hx = u / .04f, hy = (v - .015f) / .04f + .3f;   // a red heart in the snowflake's heart
+                        out.color = sq(hx * hx + hy * hy - 1) * (hx * hx + hy * hy - 1) - hx * hx * hy * hy * hy < 0 ? rgb(0xc8202e) : cream;
+                        return out;
+                    }
+                }
+                // Snow dots on the ground, offset every other row.
+                float gu = along / .06f, gv = arc / .06f + .5f * std::floor(gu);
+                if (sq(fract(gu) - .5f) + sq(fract(gv) - .5f) < .018f) out.color = cream;
+                return out;
+            };
+            // Tinsel round both openings, bobbles along the back and a jingle bell at the chest (rigid on the body bones).
+            V3 ax = normalize(B - A), e1{1, 0, 0}, e2 = normalize(cross(ax, e1));
+            if (e2.y < 0) e2 = e2 * -1.f;
+            for (int ring = 0; ring < 2; ring++) {
+                V3 c = A + (B - A) * (ring ? .99f : -.01f);   // on the vest's edges, where the fur comes out
+                float rr = R * 1.01f;
+                for (int k = 0; k < 40; k++) {
+                    float a = TAU * k / 40; V3 dir = e1 * std::sin(a) + e2 * std::cos(a);
+                    if (dir.y < -.55f) continue;   // leave the belly and the legs clear
+                    V3 at = c + dir * rr;
+                    V3 col = k % 3 == 0 ? rgb(0xc8202e) : k % 3 == 1 ? gold : rgb(0x2f9a4a);
+                    rigidParts[ring].sphere(M4::trs(at, {}, V3{1, 1, 1} * .015f), P(col, k % 3 == 1 ? M_GOLD : M_GLASSORN), 8, 6);
+                }
+            }
+            const V3 bob[3] = {cream, length(accent - cream) < .05f ? rgb(0xc8202e) : accent, cream};
             for (int k = 0; k < 3; k++) {
-                float z = mix(hip.z + .1f, sho.z, (k + .5f) / 3.f);
-                auto& st = m.box({0, (hip.y + sho.y) * .5f, z}, V3{.4f, .4f, .025f}, .005f, 0, P(L.sweater2, M_KNIT), 0);
-                st.paintOnly = true; st.priority = .012f;
+                float tk = .2f + .3f * k; V3 at = A + (B - A) * tk + e2 * (R + .025f);
+                rigidParts[tk < .5f ? 0 : 1].sphere(M4::trs(at, {}, V3{1, 1, 1} * .045f), P(bob[k], M_COTTON), 12, 8);
             }
-            for (int k = 0; k < 2; k++) {  // sleeves on the fore limbs
-                int a = 3 + k * 3;
-                auto& sl = m.capsule(j[a] + V3{0, .06f, 0}, mix(j[a], j[a + 1], .7f), .135f * s, .105f * s, a, P(L.sweaterColor, M_KNIT), .03f, a + 1);
-                sl.priority = .01f;
-            }
+            V3 bell = B + ax * (R * .75f) - e2 * (R * .55f);
+            rigidParts[1].sphere(M4::trs(bell, {}, V3{1, 1, 1} * .03f), P(gold, M_GOLD), 12, 8);
+            rigidParts[1].torus(M4::trs(bell + V3{0, .03f, 0}, {}, {1, 1, 1}), .012f, .004f, P(gold, M_GOLD), 10, 5);
         }
         if (L.santaHat) {
             V3 base = hc + V3{0, hr.y * .75f, -.02f};

@@ -7,7 +7,7 @@
 namespace wp {
 
 struct WhaleCue { bool visible = false; double local = 0; int appearance = 0; };
-constexpr double kWhalePeriod = 42.0, kWhaleShow = 15.5;
+constexpr double kWhalePeriod = 42.0, kWhaleShow = 19.5;
 // Where in its cycle the whale is at card time t.
 WhaleCue whaleCue(double t, uint32_t seed);
 // Adds the whale (mesh, skin palette) and its water effects to the frame.

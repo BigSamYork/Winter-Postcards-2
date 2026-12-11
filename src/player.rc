@@ -56,19 +56,113 @@
 424 RCDATA "../textures/water_s.jpg"
 325 RCDATA "../textures/falls_a.jpg"
 425 RCDATA "../textures/falls_s.jpg"
+// Photographic backdrops (src/render/backdrop.cpp kBackdrops; colour 500 + id, mask 600 + id).
+501 RCDATA "../textures/backdrops/mcdonald_c.jpg"
+601 RCDATA "../textures/backdrops/mcdonald_m.jpg"
+502 RCDATA "../textures/backdrops/arctic_c.jpg"
+602 RCDATA "../textures/backdrops/arctic_m.jpg"
+503 RCDATA "../textures/backdrops/yellowstone_c.jpg"
+603 RCDATA "../textures/backdrops/yellowstone_m.jpg"
+504 RCDATA "../textures/backdrops/zion_c.jpg"
+604 RCDATA "../textures/backdrops/zion_m.jpg"
+505 RCDATA "../textures/backdrops/trempealeau_c.jpg"
+605 RCDATA "../textures/backdrops/trempealeau_m.jpg"
+506 RCDATA "../textures/backdrops/zion_overlook_c.jpg"
+606 RCDATA "../textures/backdrops/zion_overlook_m.jpg"
+507 RCDATA "../textures/backdrops/grand_canyon_c.jpg"
+607 RCDATA "../textures/backdrops/grand_canyon_m.jpg"
+508 RCDATA "../textures/backdrops/joshua_tree_c.jpg"
+608 RCDATA "../textures/backdrops/joshua_tree_m.jpg"
+509 RCDATA "../textures/backdrops/death_valley_c.jpg"
+609 RCDATA "../textures/backdrops/death_valley_m.jpg"
+510 RCDATA "../textures/backdrops/rainier_peak_c.jpg"
+610 RCDATA "../textures/backdrops/rainier_peak_m.jpg"
+511 RCDATA "../textures/backdrops/robson_ridge_c.jpg"
+611 RCDATA "../textures/backdrops/robson_ridge_m.jpg"
+512 RCDATA "../textures/backdrops/superior_shore_c.jpg"
+612 RCDATA "../textures/backdrops/superior_shore_m.jpg"
+513 RCDATA "../textures/backdrops/alpine_crest_c.jpg"
+613 RCDATA "../textures/backdrops/alpine_crest_m.jpg"
+// Photographic tree cards (src/render/backdrop.cpp kTreeCards; colour 700 + layer, mask 800 + layer).
+700 RCDATA "../textures/trees/fir_rime_a_c.jpg"
+800 RCDATA "../textures/trees/fir_rime_a_m.jpg"
+701 RCDATA "../textures/trees/fir_rime_b_c.jpg"
+801 RCDATA "../textures/trees/fir_rime_b_m.jpg"
+702 RCDATA "../textures/trees/fir_rime_big_c.jpg"
+802 RCDATA "../textures/trees/fir_rime_big_m.jpg"
+703 RCDATA "../textures/trees/fir_rime_c_c.jpg"
+803 RCDATA "../textures/trees/fir_rime_c_m.jpg"
+704 RCDATA "../textures/trees/spruce_pair_c.jpg"
+804 RCDATA "../textures/trees/spruce_pair_m.jpg"
+705 RCDATA "../textures/trees/pine_yosemite_r_c.jpg"
+805 RCDATA "../textures/trees/pine_yosemite_r_m.jpg"
+706 RCDATA "../textures/trees/pine_yosemite_l_c.jpg"
+806 RCDATA "../textures/trees/pine_yosemite_l_m.jpg"
+707 RCDATA "../textures/trees/spruce_norris_a_c.jpg"
+807 RCDATA "../textures/trees/spruce_norris_a_m.jpg"
+708 RCDATA "../textures/trees/spruce_norris_b_c.jpg"
+808 RCDATA "../textures/trees/spruce_norris_b_m.jpg"
+709 RCDATA "../textures/trees/spruce_dark_l_c.jpg"
+809 RCDATA "../textures/trees/spruce_dark_l_m.jpg"
+710 RCDATA "../textures/trees/spruce_dark_r_c.jpg"
+810 RCDATA "../textures/trees/spruce_dark_r_m.jpg"
+// Painted signboards (src/render/backdrop.cpp kSignNames; RCDATA 900 + layer).
+900 RCDATA "../textures/signs/town_00.png"
+901 RCDATA "../textures/signs/town_01.png"
+902 RCDATA "../textures/signs/town_02.png"
+903 RCDATA "../textures/signs/town_03.png"
+904 RCDATA "../textures/signs/town_04.png"
+905 RCDATA "../textures/signs/town_05.png"
+906 RCDATA "../textures/signs/town_06.png"
+907 RCDATA "../textures/signs/town_07.png"
+908 RCDATA "../textures/signs/town_08.png"
+909 RCDATA "../textures/signs/town_09.png"
+910 RCDATA "../textures/signs/town_10.png"
+911 RCDATA "../textures/signs/town_11.png"
+912 RCDATA "../textures/signs/station.png"
+913 RCDATA "../textures/signs/cutter.png"
+914 RCDATA "../textures/signs/sled.png"
+915 RCDATA "../textures/signs/stall.png"
+916 RCDATA "../textures/signs/mill.png"
+917 RCDATA "../textures/signs/loco.png"
+918 RCDATA "../textures/signs/tender.png"
+919 RCDATA "../textures/signs/coach.png"
+
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
+
+// tools/build.ps1 compiles this script twice: once for the player and once with WP_TOOL for wp-tool.
+#ifdef WP_TOOL
+#define WP_DESCRIPTION "Winter Postcards 2 tool (offline renders and studies)"
+#define WP_INTERNAL "wp-tool"
+#define WP_FILENAME "wp-tool.exe"
+#else
+#define WP_DESCRIPTION "Winter Postcards 2"
+#define WP_INTERNAL "WinterPostcards"
+#define WP_FILENAME "WinterPostcards.exe"
+#endif
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 2,0,0,1
 PRODUCTVERSION 2,0,0,1
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "FileDescription", "Winter Postcards 2"
-      VALUE "ProductName", "Winter Postcards 2"
+      VALUE "CompanyName", "BigSamYork"
+      VALUE "FileDescription", WP_DESCRIPTION
       VALUE "FileVersion", "2.0.0-r1"
+      VALUE "InternalName", WP_INTERNAL
+      VALUE "LegalCopyright", "Copyright (C) 2026 BigSamYork"
+      VALUE "OriginalFilename", WP_FILENAME
+      VALUE "ProductName", "Winter Postcards 2"
       VALUE "ProductVersion", "2.0.0-r1"
+      VALUE "Comments", "https://github.com/BigSamYork/Winter-Postcards-2"
     END
   END
   BLOCK "VarFileInfo"

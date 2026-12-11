@@ -136,6 +136,10 @@ void JourneyClock::cue() {
     Card c = route.next();
     if (setting(c.plate) == setting(now.card.plate)) c = route.next();
     incoming = play(c); phase = 0; fading = true;
+    uint32_t tseed = shuffleKey(key ^ (++fadeCount * 0x9e3779b9u) ^ 0x51a7c0deu);
+    fade = pickTransition(now.card, incoming.card, tseed, recent, recentCount);
+    if (recentCount < 5) recent[recentCount++] = fade.id;
+    else { for (int i = 0; i < 4; ++i) recent[i] = recent[i + 1]; recent[4] = fade.id; }
 }
 
 void JourneyClock::finish() {

@@ -26,6 +26,9 @@ cbuffer Scene : register(b0) {
     float4 skyMoonDir;  // xyz, clouds
     float4 skyAurora;   // rgb, cloudShade
     float4 skyMisc;     // meteor, _, _, _
+    float4 backdropA;   // photo backdrop (src/render/backdrop.hpp): card px of its top-left, card px per photo px, on
+    float4 backdropB;   // rgb gain on the inverse-tonemapped photo, sun over it
+    float4 backdropC;   // the card's lens: focal, horizon (close-ups turn the camera; the photograph stays on the card); saturation
 };
 
 StructuredBuffer<float4> bones : register(t0);
@@ -34,9 +37,18 @@ Texture2D<float4> reflectionTex : register(t2);
 // Material textures (src/render/textures.hpp): albedo rgb; surface normal xy, roughness.
 Texture2DArray<float4> matAlb : register(t3);
 Texture2DArray<float4> matSurf : register(t4);
+// The plate's photographic backdrop: colour (sRGB) and, in alpha, where it covers the procedural sky.
+Texture2D<float4> backdropTex : register(t5);
+// Trees cut out of photographs (M_PHOTOTREE): colour and coverage; a card's layer is its object-space z.
+Texture2DArray<float4> treeTex : register(t6);
+// The backdrop's moving water: r river, g falls (src/render/backdrop.hpp).
+Texture2D<float4> backdropAnim : register(t7);
+// Painted wooden signboards (M_SIGN, src/render/backdrop.hpp): rgb painted board/lettering, a gold-leaf mask.
+Texture2DArray<float4> signTex : register(t8);
 SamplerComparisonState shadowCmp : register(s0);
 SamplerState linearClamp : register(s1);
 SamplerState wrapAniso : register(s2);
+float4 photoTreeAt(float3 op) { return treeTex.Sample(wrapAniso, float3(saturate(op.x + .5), 1 - saturate(op.y), round(op.z))); }
 
 // Texture layers: the order of kTextureLayers in src/render/textures.cpp.
 #define T_ROCK_STRATA 0
@@ -480,13 +492,40 @@ Surf material(PSIn i, float3 V) {
     bool mini = STYLE > .5;
     gObjScale = max(length(i.ax), 1e-4);
     gWdx = ddx(wp); gWdy = ddy(wp); gOdx = ddx(op) * gObjScale; gOdy = ddy(op) * gObjScale;
+    float2 sdx = ddx(i.flow.xy), sdy = ddy(i.flow.xy);
     { float3 ax = normalize(i.ax + 1e-7), ay = normalize(i.ay - ax * dot(i.ay, ax) + 1e-7); gObj = float3x3(ax, ay, cross(ax, ay)); }
     bool tex = TEX_ON;
     s.albedo = i.col.rgb; s.n = N; s.rough = .7; s.spec = .03; s.wrap = .15; s.sheen = 0; s.sss = 0; s.sssColor = 0;
     s.emit = 0; s.rim = .35; s.glint = 0; s.ao = 1; s.foam = 0; s.specMax = 1e9; s.hairT = 0; s.aniso = 0;
     // Texture strengths: the storybook surfaces are smoother, the miniature's are hand-made objects.
     float kS = mini ? 1 : .7;
-    if (m == 1 || m == 30) { // cloth / felt
+    if (m == 45) { // painted wooden signboard (textures/signs): wood board + gold-leaf / hand-painted lettering
+        float4 sg = signTex.SampleGrad(wrapAniso, float3(saturate(i.flow.xy), round(i.flow.z * 255)), sdx, sdy);
+        float gold = sg.a;
+        s.albedo = sg.rgb * i.col.rgb;
+        s.rough = lerp(mini ? .62 : .48, mini ? .38 : .22, gold);
+        s.spec = lerp(.04, mini ? .45 : .82, gold);
+        s.wrap = lerp(.18, .08, gold);
+        s.rim = lerp(.12, .32, gold);
+        s.glint = mini ? gold * .25 : 0;
+        // Gentle self-lit sheen on the gold lettering so night signs remain legible in street/moonlight.
+        s.emit = sg.rgb * gold * (mini ? .14 : .12);
+        if (tex) {
+            Tex wd = texObject(T_WOOD_PAINT, op + var * 2.9, N, 1.1);
+            float bk = (1 - gold * .75) * (mini ? .55 : .28);
+            s.albedo *= lerp(1, wd.alb / max(texMean(T_WOOD_PAINT), .02), bk);
+            s.n = normalize(s.n + (wd.n - N) * (mini ? .55 : .25) * (1 - gold * .5));
+        } else if (mini) {
+            s.n = bumpNormal(N, wp, 60, .12 * (1 - gold * .5));
+        }
+    } else if (m == 44) { // a tree cut out of a photograph, lit as a soft volume: the photograph carries its own shading
+        float4 ph = photoTreeAt(i.opos);
+        clip(ph.a - .5);
+        // The photographs' shadows are blue with their clear skies; part of that cast goes, so the set's light colours them.
+        ph.rgb = lerp(dot(ph.rgb, float3(.2126, .7152, .0722)).xxx, ph.rgb, .6);
+        s.albedo = ph.rgb * i.col.rgb; s.n = normalize(N + float3(0, .7, 0)); s.rough = .9; s.spec = .01; s.wrap = .6; s.rim = 0;
+        s.sss = .25; s.sssColor = s.albedo * .5;
+    } else if (m == 1 || m == 30) { // cloth / felt
         s.rough = .85; s.sheen = mini ? .9 : .5; s.wrap = .3;
         if (tex) {
             bool felt = mini || m == 30; float L = felt ? T_FELT : T_CLOTH;
@@ -568,7 +607,7 @@ Surf material(PSIn i, float3 V) {
                 if (o < 2) fT += f2 * (o == 0 ? .6 : .4);
             }
             float rough = saturate(length(vel) / 3);           // faster water is choppier
-            s.n = normalize(N + float3(nxy.x, 0, nxy.y) * (.18 + .22 * rough) * (mini ? 1.3 : 1));
+            s.n = normalize(N + float3(nxy.x, 0, nxy.y) * (.07 + .12 * rough) * (mini ? 1.3 : 1));
             float3 Vv = normalize(camPos.xyz - wp);
             float cosv = max(Vv.y, .12);
             float2 bedXZ = wp.xz - Vv.xz / cosv * depth * .75 + nxy * depth * .12;
@@ -583,25 +622,53 @@ Surf material(PSIn i, float3 V) {
             cover = lerp(cover, smoothstep(.22, .85, foamAmt), saturate((px - .15) / .5));
             s.foam = cover;
             s.albedo = lerp(s.albedo, float3(.88, .91, .93), cover);
+            // Long exposure, as the photographs' rivers are: the ripple layer smeared along the current into soft,
+            // milky streaks that run with it, brighter where the water runs fast.
+            float sp = length(vel);
+            if (sp > .05 && tex) {
+                float2 fd = vel / sp, fn = float2(-fd.y, fd.x);
+                float wa = .4 * sc, wl2 = 7 * sc;
+                float2 q = float2(dot(wp.xz, fn) / wa, dot(wp.xz, fd) / wl2 - t * sp * .06);
+                float2 qx = float2(dot(gWdx.xz, fn) / wa, dot(gWdx.xz, fd) / wl2), qy = float2(dot(gWdy.xz, fn) / wa, dot(gWdy.xz, fd) / wl2);
+                float a = matSurf.SampleGrad(wrapAniso, float3(q, T_WATER), qx, qy).z;
+                float b = matSurf.SampleGrad(wrapAniso, float3(q * float2(.53, .61) + .29, T_WATER), qx * .53, qy * .61).z;
+                float silk = smoothstep(.25, .85, a * .6 + b * .4) * (.35 + .65 * saturate(sp / 2.5));
+                s.albedo = lerp(s.albedo, float3(.62, .74, .76), saturate(silk * .55 + .12 * saturate(sp / 2)) * (1 - cover));
+                s.foam = max(s.foam, silk * .35);
+            }
             s.n = normalize(lerp(s.n, N, cover * .5));
             s.specMax = 25;   // sun glitter: bright, but within the half-float target
             s.rough = lerp(.07, .7, cover); s.wrap = .4 * cover; s.sss = .5 * cover; s.sssColor = float3(.6, .8, .85); s.glint = .3 * cover;
             if (i.mat.y > 0) s.emit += s.albedo * i.mat.y * .6;   // the canyon's night glow (instead of the generic one)
         } else {
-            // Lakes and the sea: the GIMP ripple layer at two scales drifting slowly with the wind, over a slow swell;
-            // far off the mips average it out and the water lies glassy. Without textures, animated value noise.
-            float3 g = vnoiseD(float3(wp.x * .12 + t * .03, t * .05, wp.z * .12 - t * .04)).xyz;
-            if (tex) {
-                float sc = mini ? 1.6 : 1;
-                float2 n1, n2; float f1, f2;
-                flowLayer(wp, float2(.18, -.08), 2.4 * sc, 3.2, 0, true, n1, f1);
-                flowLayer(wp, float2(.1, -.05), 9 * sc, 6.5, .5, true, n2, f2);
-                float2 nxy = n1 * .6 + n2 * .5;
-                s.n = normalize(N + float3(nxy.x + g.x * .3, 0, nxy.y + g.z * .3) * .11);
-            } else {
-                g = vnoiseD(float3(wp.x * 1.5 + t * .3, t * .4, wp.z * 1.5 - t * .9)).xyz + .5 * vnoiseD(float3(wp.x * 4 - t, t, wp.z * 5 + t * 2)).xyz;
-                s.n = normalize(N + float3(g.x, 0, g.z) * .06);
+            // Lakes and the sea, as the photographs show them: long, low swells running in toward the shore and fine
+            // wind ripples stretched across the view. Perspective packs them into horizontal bands, and their slopes
+            // along the view stretch the reflection into streaks. Each wave fades out once it is finer than a few
+            // pixels, so the far water lies glassy instead of averaging into mottle.
+            float fp = max(length(gWdx), length(gWdy)) + 1e-4;
+            float sc = mini ? 1.5 : 1;
+            float2 sl = 0;
+            const float4 W[4] = { float4(.12, 1, 9.0, .030), float4(-.38, 1, 5.3, .028), float4(.55, 1, 3.1, .024), float4(-.2, 1, 1.7, .02) };
+            const float TAU = 6.2831853;
+            [unroll] for (int k = 0; k < 4; k++) {
+                float2 d = normalize(W[k].xy); float lam = W[k].z * sc, kk = TAU / lam;
+                float ph = kk * dot(d, wp.xz) - sqrt(9.8 * kk) * t * .6 + k * 1.7;
+                sl += d * (W[k].w * cos(ph) * saturate(lam / (fp * 6) - 1));
             }
+            if (tex) {
+                float tile = 1.4 * sc;
+                float2 u0 = float2(wp.x / (tile * 3), -wp.z / tile) + float2(.013, .021) * t;
+                float2 u1 = float2(wp.x / (tile * 2.2), -wp.z / (tile * .8)) + float2(-.017, .029) * t + .37;
+                float2 dx0 = float2(gWdx.x / (tile * 3), -gWdx.z / tile), dy0 = float2(gWdy.x / (tile * 3), -gWdy.z / tile);
+                float2 n0 = matSurf.SampleGrad(wrapAniso, float3(u0, T_WATER), dx0, dy0).xy * 2 - 1;
+                float2 n1 = matSurf.SampleGrad(wrapAniso, float3(u1, T_WATER), dx0 * 1.36, dy0 * 1.25).xy * 2 - 1;
+                sl += (n0 + n1) * .035 * saturate(tile * .25 / (fp * 4) - .5);
+            } else {
+                float4 g = vnoiseD(float3(wp.x * 1.2 + t * .3, t * .4, wp.z * 4 - t * .9));
+                sl += g.xz * .02;
+            }
+            s.n = normalize(N - float3(sl.x, 0, sl.y) * (mini ? 1.3 : 1));
+            s.rough = .02;
         }
     } else if (m == 8 || m == 9) { // wood / bark
         s.rough = .8;
@@ -816,7 +883,7 @@ Surf material(PSIn i, float3 V) {
     }
     if (i.mat.y > 0 && m != 7 && m != 16 && m != 17 && m != 22) s.emit += s.albedo * i.mat.y;
     // Miniature: everything is a hand-made object - a touch more texture.
-    if (mini && m != 6 && m != 7 && m != 15 && m != 16 && m != 17 && m != 42 && m != 43) s.albedo *= .97 + .06 * vnoise(op * 25 + var);
+    if (mini && m != 6 && m != 7 && m != 15 && m != 16 && m != 17 && m != 42 && m != 43 && m != 44) s.albedo *= .97 + .06 * vnoise(op * 25 + var);
     return s;
 }
 
@@ -848,7 +915,8 @@ float4 shadeSurface(PSIn i, bool front) {
         bool river = m == 7 && i.wkind.x > .5;
         float3 refl;
         if (lensP.w > .5 && fogParams.w < .5) {
-            float2 uv = i.pos.xy * screen.zw + N.xz * (m == 7 ? (river ? .035 : .02) : .006);
+            float2 bend = m == 7 ? (river ? N.xz * .035 : float2(N.x * .012, N.z * .07)) : N.xz * .006;
+            float2 uv = i.pos.xy * screen.zw + bend;
             refl = reflectionTex.SampleLevel(linearClamp, uv, m == 6 ? 0.8 : 0).rgb;
         } else {
             float3 r = reflect(-V, N); refl = lerp(skyHorizon.rgb, skyZenith.rgb, saturate(r.y * 2)) * 1.2;
@@ -857,7 +925,13 @@ float4 shadeSurface(PSIn i, bool front) {
         }
         fres *= 1 - s.foam;   // foam does not mirror
         float3 body = lightSurface(s, i.wpos, V, sh);
-        col = lerp(body, refl, fres * (m == 7 ? .95 : .65));
+        if (m == 7 && !river) {
+            // Still water is almost all reflection at these low angles (a photograph shows it nearly as bright as the
+            // sky above the horizon); beneath it only a dark body lit by the sky, not the sun.
+            float fw = (0.02 + 0.98 * pow(1 - nv, 4)) * (1 - s.foam);
+            float3 deep = s.albedo * (skyAmb.rgb * .6 + groundAmb.rgb * .2) + s.emit;
+            col = lerp(deep, refl, saturate(fw * 1.05));
+        } else col = lerp(body, refl, fres * (m == 7 ? .95 : .65));
         float3 L = normalize(sunDir.xyz), H = normalize(L + V);
         col += sunColor.rgb * pow(saturate(dot(N, H)), 400) * 2 * sh * (1 - s.foam);
     } else col = lightSurface(s, i.wpos, V, sh);
@@ -877,11 +951,14 @@ float4 PS_Mesh(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
     // bloom and spreads. (Bit test, because the compiler may fold x != x away.)
     bool3 bad = (asuint(c.rgb) & 0x7f800000) == 0x7f800000;
     c.rgb = bad ? 0 : clamp(c.rgb, 0, 30000);
+    // Foreground actor wipe pass (counts.y > 0.5): output coverage alpha = 1.0 for 4x MSAA matte resolve.
+    if (counts.y > 0.5) c.a = 1.0;
     return c;
 }
 
 // Depth pre-pass for dithered (fading) instances: same coverage as PS_Mesh.
 void PS_DepthClip(PSIn i) {
+    if (i.mat.x == 44) clip(photoTreeAt(i.opos).a - .5);
     clip(i.col.a - hash12(floor(i.pos.xy)));
 }
 
@@ -958,10 +1035,58 @@ float3 skyColor(float3 d) {
     return col;
 }
 
+// Inverse of the composite's tone-map (post.hlsl aces, the Narkowicz fit), so a photograph drawn into the HDR scene
+// comes out of the composite as it went in (before the plate's grade).
+float3 invAces(float3 y) {
+    y = min(y, .985);
+    float3 a = 2.43 * y - 2.51, b = .59 * y - .03, c = .14 * y;
+    return (-b - sqrt(max(b * b - 4 * a * c, 0))) / (2 * a);
+}
+
+// The photograph carried along `dir` (texture uv per pixel), `len` pixels per cycle at `rate` cycles a second: two
+// copies half a cycle apart, each faded out as it jumps back, so the pixels run without ever drifting far.
+float3 backdropFlow(float2 uv, float2 dir, float len, float rate, float2 dx, float2 dy) {
+    float c = TIME * rate, p0 = frac(c), p1 = frac(c + .5), w0 = 1 - abs(2 * p0 - 1);
+    float3 a = backdropTex.SampleGrad(linearClamp, uv - dir * len * (p0 - .5), dx, dy).rgb;
+    float3 b = backdropTex.SampleGrad(linearClamp, uv - dir * len * (p1 - .5), dx, dy).rgb;
+    return lerp(b, a, w0);
+}
+
 float4 PS_Sky(SkyOut i) : SV_Target {
     float4 p = mul(invViewProj, float4(i.ndc, 0.0001, 1)); p.xyz /= p.w;
     float3 d = normalize(p.xyz - camPos.xyz);
-    return float4(skyColor(d), 5000);
+    float3 col = skyColor(d);
+    // The photograph, seen through the card's lens by direction, so the planar reflection mirrors it too.
+    if (backdropA.w > .5 && d.z < -.02) {
+        float2 card = float2(640 + backdropC.x * d.x / -d.z, backdropC.y - backdropC.x * d.y / -d.z);
+        float W, H; backdropTex.GetDimensions(W, H);
+        float2 uv = (card - backdropA.xy) / (backdropA.z * float2(W, H));
+        if (all(uv > 0) && all(uv < 1)) {
+            float2 dx = ddx(uv), dy = ddy(uv), texel = 1 / float2(W, H);
+            float4 ph = backdropTex.SampleGrad(linearClamp, uv, dx, dy);
+            // Moving water, as Winter Postcards 1 moved it: the photograph itself flows. The falls pour down their
+            // streaks; the river runs downstream and ripples.
+            float2 an = backdropAnim.SampleGrad(linearClamp, uv, dx, dy).rg;
+            if (an.x + an.y > .004) {
+                float t = TIME, cardPx = 1 / backdropA.z;   // texture pixels per card pixel
+                float2 cuv = card / float2(1280, 600);
+                float2 rip = float2(.94 * sin(1.13 * t + 331 * cuv.y + 1.5 * sin(29 * cuv.x)), .33 * cos(.79 * t + 36 * cuv.x + 211 * cuv.y));
+                float2 ruv = uv + rip * cardPx * texel * an.x;
+                float3 river = backdropFlow(ruv, normalize(float2(-.45, 1)) * texel, 12, .8, dx, dy);
+                float3 falls = backdropFlow(uv, float2(0, 1) * texel, 30, 1.1, dx, dy);
+                ph.rgb = lerp(ph.rgb, river, an.x);
+                ph.rgb = lerp(ph.rgb, falls, an.y);
+            }
+            float3 photo = invAces(ph.rgb);
+            photo = lerp(dot(photo, float3(.2126, .7152, .0722)).xxx, photo, backdropC.z) * backdropB.rgb;
+            // The set's sun over the photograph (it lights the 3D set, so it should show where it is).
+            float cs = dot(d, normalize(skySunDir.xyz));
+            photo += backdropB.w * skySunCol.rgb * (pow(saturate(cs), 30) * .2 + pow(saturate(cs), 300) * .8 + pow(saturate(cs), 3000) * 3 +
+                                                    smoothstep(.99994, .99997, cs) * 30);
+            col = lerp(col, photo, ph.a);
+        }
+    }
+    return float4(col, 5000);
 }
 
 // ------------------------------------------------------------------ snowfall

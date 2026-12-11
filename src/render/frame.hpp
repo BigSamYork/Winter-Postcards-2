@@ -54,12 +54,33 @@ struct SkyDesc {
 
 struct FogDesc { V3 color{.6f, .65f, .72f}; float density = .004f; float heightFalloff = .08f; float startDist = 20; };
 
+// A photograph behind the set (render/backdrop.hpp), placed in card pixels: photo pixel (u, v) shows at card pixel
+// (x0 + scale u, y0 + scale v) of the 1280 x 600 lens. exposure scales it in the scene's light (1: the photograph's
+// own brightness after the plate's exposure and tone-map), tint colours it (night grades), sun draws the set's sun
+// disc and glow over it (0..1). id 0: none.
+struct BackdropDesc { int id = 0; float x0 = 0, y0 = 0, scale = 1, exposure = 1; V3 tint{1, 1, 1}; float sun = 0;
+                     float saturation = 1;   // (night plates: moonlight shows little colour)
+                     float focal = 0, horizon = 0; };   // the card's lens (set by World::compose: close-ups turn the lens)
+
 struct PostDesc {
     float exposure = 1, bloom = .06f, vignette = .25f, grain = 0, saturation = 1.05f, contrast = 1.05f;
     V3 lift{0, 0, 0}, gain{1, 1, 1};
     float focusDist = 15, focusRange = 6, dofAmount = 0; // dofAmount px of max blur (tilt-shift)
     float tiltShift = 0;  // 0..1 strength of screen-space band focus
     float weave = 0;      // gate weave amplitude (px)
+};
+
+// Transition parameters passed to Renderer::present() -> PS_Blend.
+// id == -1 is the 0.8 s S-key style switch (plain smooth dissolve, never stepped on twos).
+// id >= 0 are the card-to-card transitions from show/transitions.hpp.
+struct TransitionParams {
+    int id = -1;
+    float progress = 0;       // raw linear [0, 1]
+    float seed = 0;           // normalized per-fade seed
+    Style style = Style::Storybook;
+    float time = 0;           // continuous clock (seconds)
+    float extra[4] = {};      // MatchCut: (uv0.xy, uv1.xy); ActorWipe: (edgeX, dir, soft, sparkle)
+    bool hasWipe = false;     // bind wipeTex on t2
 };
 
 struct FrameDesc {
@@ -72,7 +93,7 @@ struct FrameDesc {
     V3 skyAmbient{.35f, .42f, .55f}, groundAmbient{.30f, .30f, .32f};
     V3 rimColor{.6f, .7f, .9f};
     std::vector<PointLight> lights;
-    SkyDesc sky; FogDesc fog; PostDesc post;
+    SkyDesc sky; FogDesc fog; PostDesc post; BackdropDesc backdrop;
     std::vector<DrawItem> draws;
     std::vector<M4> bones;  // skin palette (bone world * inverse bind)
     std::vector<Particle> particles;

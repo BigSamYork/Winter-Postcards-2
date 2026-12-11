@@ -3,8 +3,9 @@
 Winter Postcards 2 is a C++17 / Direct3D 11 program with no third-party code. The motion of every character comes
 from the original show's choreography, kept verbatim except for a few staging changes the solid 3D sets need. Those
 are marked `Winter Postcards 2 (3D)` in `motion/upstream` and `motion/choreo.cpp`: the bears bend around the photo
-firs on plates 2 and 4, and the plate-4 Nativity stands 0.8 m nearer the lens (so, like the deer and bears, the Yeti
-does not visit it there). Everything that is drawn (sets, characters, skies) is generated in code; the materials
+firs on plates 2 and 4, the plate-4 Nativity stands 0.8 m nearer the lens (so, like the deer and bears, the Yeti
+does not visit it there), and in `Gifts` on plate 11 the background `roadWalker`s take distinct rigid lanes while
+Claudia pauses 2 s before exiting so she clears the courier. Everything that is drawn (sets, characters, skies) is generated in code; the materials
 are shader code plus GIMP-made textures from public-domain scans (`textures/`), and the photographs of the
 original are not used. This page explains how one postcard frame is made and where each piece lives.
 
@@ -52,7 +53,13 @@ Only `render/` and `app/` touch the graphics API. `motion/`, `show/`, `world/` a
    6. Bloom, depth of field and tilt-shift (Miniature).
    7. The composite: ACES tonemap, grade, vignette, grain and gate weave, into an LDR postcard slot.
 
-   `present()` blends the two slots for crossfades and the style dissolve.
+   For foreground actor-wipe fades, `renderWipe()` draws the near-lens wipe actor into a premultiplied 4× MSAA
+   `wipeTex` target (one tight shadow cascade, no sky or fog, `counts.y = 1` for coverage alpha). During any
+   card-to-card fade, once progress passes `t > 0.6`, the outgoing card captures and reuses a frozen copy of its
+   shadow cascades and planar reflection (`RenderReuse::Capture` / `Frozen`) while keeping its main pass live.
+   `present()` takes a `TransitionParams` struct (`frame.hpp`) and runs `PS_Blend` across the two LDR slots (and
+   optional `wipeTex`) for all 17 card-to-card transitions (id ≥ 0, chosen per fade by `show/transitions.cpp`) and
+   the plain unstepped **S** style dissolve (id −1).
 5. **Player** (`app/player_main.cpp`, `app/player.cpp`):
    - It letterboxes the 1280:600 picture.
    - It picks a dynamic render scale (100–50 %) that keeps one postcard inside 85 % of a 60 Hz frame.
@@ -113,6 +120,9 @@ sculpted to the claudia.gallery face sheets (`realHead` in `characters.cpp`):
 - Her streak is Christmas red or green, chosen per visit (`claudiaStreak(seed)`, the mesh variant in
   `World::compose`/`prepare`); the clip stays clay. Her sweater's microchip reads "AI"; its back has two snowflakes
   and a green A and a red I (`aiSweaterPainter`).
+- Her realistic five-fingered hands (`realHands` in `characters.cpp`) use `M_SKINFINE` in both styles, polygonised
+  once in canonical local centimetres and mapped symmetrically onto `LWRIST` and `RWRIST` from a relaxed hanging-arm
+  basis, with curved glossy fingernails and tailored knitted sweater cuffs.
 
 ## The Glacier fir (`world/glacier.cpp`)
 
@@ -191,12 +201,50 @@ Static water meshes carry per-vertex data in their (otherwise unused) bone bytes
   little toward the lens so the big soft cards never cut into the rock or the pool behind them.
 - **Wet rock** (`setRockWet`): static `M_TUFF` vertices can carry a wetness in the same bytes (kind 0); the shader
   holds no snow there and makes the rock darker and glossier. Plate 1's notch round the falls uses it.
-- Kind 0 is still water (lakes, the sea): the `water` layer at two scales drifting slowly with the wind over a slow
-  swell; far off its mips average out and the water lies glassy.
+- Kind 0 is still water (lakes, the sea): as the original's photographs, almost all reflection over a dark body lit by
+  the sky (a Fresnel nearer the physical curve), with long swells running in to the shore and fine ripples stretched
+  across the view, each faded out once finer than a few pixels; the reflection is bent mostly vertically, so lights
+  stretch into streaks. Rivers (kind 1) also carry long-exposure streaks smeared along the current.
 
 The water data is interpolated with `centroid`: far water is seen almost edge-on, and a sample outside a thin
 triangle would extrapolate it. `PS_Mesh` also clears Inf/NaN and clamps the HDR output, so one hot pixel can never
 spread through the bloom.
+
+## Photographic backdrops and tree cards (`render/backdrop.*`)
+
+Some plates show a public-domain photograph behind the 3D set (`SetEnv::backdrop`, `BackdropDesc`): `PS_Sky` maps
+each view direction through the card's own lens to a photo pixel, inverse-tonemaps it (`invAces`) and blends it over
+the procedural sky by the mask's red channel, so stars, aurora and the night sky show above the skyline and the
+planar reflection mirrors the photograph too. The mask's green and blue mark a river and a falls, which the shader
+flows (`backdropFlow`: two copies half a cycle apart, as the original moved its plates' water). Per plate: placement
+(card pixels), exposure, tint and saturation (day for night), and an optional sun drawn over the photo.
+- Sources and licences: `textures/backdrops/SOURCES.md`. Only public domain or CC0 (they are committed and embedded).
+- `tools\fetch-backdrops.ps1` downloads the sources (untracked); `python tools\make_backdrops.py` (Pillow, NumPy) crops,
+  cuts the skyline and draws the water masks; `trempealeau()` builds plate 21's hybrid (bluffs made taller).
+- RCDATA 500 + id (colour) and 600 + id (mask); `kBackdrops` in `backdrop.cpp` lists the names.
+- Plate 1 is photo-first (the 3D gorge is kept behind `kGorge3D`); the river plates 6–9/15 flatten their 3D walls.
+
+**Tree cards.** Unlit trees (`Kit::tree`) are real trees cut out of public-domain / CC0 photographs
+(`python tools\make_trees.py`: the sky grown from the top edge through smooth sky-coloured pixels, only the tree
+attached to the crown kept), drawn as `M_PHOTOTREE` cards turned to the fixed lens (11 cards from 5 photographs:
+9 rimed winter conifers and 3 snow-dusted dark spruces). The cards' layer is the quad's object z; they are
+alpha-tested in the depth pre-pass too (`GpuMesh::cutout`). Because the cards cast no 3D shadow, `buildSet` softly
+darkens snow terrain vertices beneath each card's foot (shifted opposite the sun) as a contact blob shadow. Lit
+Christmas trees and the photo firs (the Yeti seats stars on them, the bears bend round them) stay 3D. RCDATA 700 +
+layer and 800 + layer; `kTreeCards` (tip height, width) in `backdrop.cpp` must match what `make_trees.py` prints.
+
+**Painted signboards (`M_SIGN`, `signTex` on `t8`).** `tools/make_signs.py` renders 20 768 × 256 RGBA PNGs
+(`textures/signs/*.png`, RCDATA 900–919) using Windows' Georgia font (no font files committed): RGB holds the painted
+board, double gold border, corner studs and lettering, while alpha holds the gold-leaf mask so `PS_Mesh` gives
+Storybook a gleaming painted-gold finish and Miniature a warmer hand-painted wood finish. `MeshData::signFace`
+packs `(u, v, layer)` into `b[1..3]` (skinned actor meshes) or `w[0..2]` (rigid static meshes). Layers 0–11 are
+plate 21's 12 Driftless Region town names, chosen per visit (`H(0xc39d5a17) % 12`) in `World::compose`; layers 12–19
+are the Station, Cutter, Sled, Market Stall, Solstice Mill, and Evergreen Express train boards.
+
+**Snow tracks (plate 26).** `World::compose` overlays non-shadowing, low-relief snow-track ribbons flush on `y = 0`
+for plate 26 (`tracks26_cutter`: twin steel-runner ruts with raised snow lips and rhythmic horse hoof prints along
+`ground(640, 494)`; `tracks26_sled`: both diagonal toboggan lanes from `SledHill/hill.hpp` with packed slat beds,
+skeg grooves, snow lips and flanking boot prints), leaving `TreadField` ground height at 0.
 
 ## Studies (`app/tool_main.cpp`)
 

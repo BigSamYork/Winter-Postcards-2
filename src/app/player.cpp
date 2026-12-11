@@ -56,7 +56,10 @@ void Preparer::loop() {
             j = queue.front(); queue.pop_front(); running = j.key;
         }
         bool ok = false; std::string err;
-        try { ok = world.prepare(j.in, j.from, j.to, &cancel); }
+        try {
+            ok = j.isWipe ? world.prepareWipe(j.wipeId, j.in.style, j.wipeSeed, &cancel)
+                          : world.prepare(j.in, j.from, j.to, &cancel);
+        }
         catch (const std::exception& e) { err = e.what(); ok = true; }  // let the render thread report it
         std::lock_guard<std::mutex> l(m);
         running.clear();
@@ -140,9 +143,12 @@ void Overlay::draw(const D2D1_RECT_F& pic, const Content& c) {
         std::wstring keys, what;
         for (auto& [k, d] : kHelp) { keys += k; keys += L"\n"; what += d; what += L"\n"; }
         keys.pop_back(); what.pop_back();
-        DWRITE_TEXT_METRICS mt{}, mk{}, mw{};
+        DWRITE_TEXT_METRICS mt{}, mk{}, mw{}, mf{};
         auto lt = layout(c.helpTitle, fs * 1.15f, true, mt), lk = layout(keys, fs, true, mk), lw = layout(what, fs, false, mw);
-        float w = std::max(mt.width, mk.width + gap + mw.width) + 2 * pad, h = mt.height + fs * .7f + std::max(mk.height, mw.height) + 2 * pad;
+        ComPtr<IDWriteTextLayout> lf;
+        if (!c.helpFooter.empty()) lf = layout(c.helpFooter, fs * .82f, false, mf);
+        float footH = lf ? fs * .6f + mf.height : 0.f;
+        float w = std::max({mt.width, mk.width + gap + mw.width, mf.width}) + 2 * pad, h = mt.height + fs * .7f + std::max(mk.height, mw.height) + footH + 2 * pad;
         float x = (pic.left + pic.right - w) * .5f, y = (pic.top + pic.bottom - h) * .5f;
         brush->SetColor(D2D1::ColorF(.02f, .03f, .06f, .72f * c.helpAlpha));
         rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), fs * .6f, fs * .6f), brush.Get());
@@ -152,6 +158,10 @@ void Overlay::draw(const D2D1_RECT_F& pic, const Content& c) {
         brush->SetColor(D2D1::ColorF(1, .98f, .94f, c.helpAlpha));
         if (lk) rt->DrawTextLayout({x + pad, ty}, lk.Get(), brush.Get());
         if (lw) rt->DrawTextLayout({x + pad + mk.width + gap, ty}, lw.Get(), brush.Get());
+        if (lf) {
+            brush->SetColor(D2D1::ColorF(.78f, .88f, 1.f, c.helpAlpha));
+            rt->DrawTextLayout({x + pad, ty + std::max(mk.height, mw.height) + fs * .6f}, lf.Get(), brush.Get());
+        }
     }
     if (!c.stats.empty()) {
         float fs = std::max(11.f, ph * .022f), pad = fs * .4f; DWRITE_TEXT_METRICS m{};

@@ -1,0 +1,110 @@
+Seed 42: 41 card transitions
+ #  From (s/p)   To (s/p)     Transition               Category           Extra
+ 1   1/23 Polar  ->  0/ 1 Winter  Candlelight ember       Atmospheric        
+ 2   0/ 1 Winter ->  0/17 Winter  Gift-wrap ribbon        MatchCut/Postcard  
+ 3   0/17 Winter ->  2/ 4 Reinde  Santa's sled sweep      ActorWipe          dir L->R
+ 4   2/ 4 Reinde ->  7/25 Pepper  Whiteout snowfall       Atmospheric        
+ 5   7/25 Pepper ->  0/20 Winter  Claudia walk-past       ActorWipe          dir R->L
+ 6   0/20 Winter ->  0/ 7 Winter  Christmas bokeh         Atmospheric        
+ 7   0/ 7 Winter -> 18/21 Roofto  Classic crossfade       Atmospheric        
+ 8  18/21 Roofto ->  0/ 9 Winter  Horse and sleigh wipe   ActorWipe          dir R->L
+ 9   0/ 9 Winter ->  3/29 Snowba  Frost wipe              Atmospheric        
+10   3/29 Snowba ->  0/ 8 Winter  Golden starburst        MatchCut/Postcard  
+11   0/ 8 Winter -> 17/11 Lanter  Galloping deer wipe     ActorWipe          dir L->R
+12  17/11 Lanter ->  8/28 A wrea  Christmas bokeh         Atmospheric        
+13   8/28 A wrea -> 13/14 Snowy   Claudia walk-past       ActorWipe          dir R->L
+14  13/14 Snowy  ->  0/15 Winter  Snow globe shake        MatchCut/Postcard  
+15   0/15 Winter ->  0/10 Winter  Classic crossfade       Atmospheric        
+16   0/10 Winter -> 20/30 Lanter  Frost wipe              Atmospheric        
+17  20/30 Lanter -> 10/26 Horse-  Match-cut zoom          MatchCut/Postcard  Tree (0.25,0.55)->(0.59,0.60)
+18  10/26 Horse- -> 19/11 The pa  Postcard slide-in       MatchCut/Postcard  
+19  19/11 The pa ->  0/ 3 Winter  Christmas bokeh         Atmospheric        
+20   0/ 3 Winter ->  0/ 2 Winter  Storybook page turn     MatchCut/Postcard  
+21   0/ 2 Winter ->  0/ 6 Winter  Candlelight ember       Atmospheric        
+22   0/ 6 Winter -> 11/26 Sleddi  Claudia walk-past       ActorWipe          dir R->L
+23  11/26 Sleddi ->  0/19 Winter  Gift-wrap ribbon        MatchCut/Postcard  
+24   0/19 Winter ->  0/ 5 Winter  Frost wipe              Atmospheric        
+25   0/ 5 Winter -> 21/31 Lanter  Snow globe shake        MatchCut/Postcard  
+26  21/31 Lanter ->  6/ 5 Santa'  Storybook page turn     MatchCut/Postcard  
+27   6/ 5 Santa' ->  9/24 Evergr  Christmas bokeh         Atmospheric        
+28   9/24 Evergr ->  0/16 Winter  Claudia walk-past       ActorWipe          dir R->L
+29   0/16 Winter ->  0/14 Winter  Whiteout snowfall       Atmospheric        
+30   0/14 Winter -> 14/ 4 Wishin  Match-cut zoom          MatchCut/Postcard  Tree (0.18,0.53)->(0.40,0.68)
+31  14/ 4 Wishin ->  0/12 Winter  Gift-wrap ribbon        MatchCut/Postcard  
+32   0/12 Winter ->  5/11 Santa'  Storybook page turn     MatchCut/Postcard  
+33   5/11 Santa' -> 12/ 4 A quie  Candlelight ember       Atmospheric        
+34  12/ 4 A quie ->  0/18 Winter  Classic crossfade       Atmospheric        
+35   0/18 Winter -> 16/22 Glacie  Frost wipe              Atmospheric        
+36  16/22 Glacie -> 22/20 Skatin  Swooping owl wipe       ActorWipe          dir L->R
+37  22/20 Skatin ->  0/21 Winter  Whiteout snowfall       Atmospheric        
+38   0/21 Winter ->  1/29 Polar   Christmas bokeh         Atmospheric        
+39   1/29 Polar  -> 15/13 Ribbon  Candlelight ember       Atmospheric        
+40  15/13 Ribbon ->  4/29 Mounta  Classic crossfade       Atmospheric        
+41   4/29 Mounta -> 20/30 Lanter  Snow globe shake        MatchCut/Postcard  
+
+Category share over 41 fades: Atmospheric 48.8% (20), ActorWipe 19.5% (8), MatchCut/Postcard 31.7% (13)
+Anti-repetition checks: consecutive ActorWipes = 0, consecutive MatchCuts = 0, repeats within 5 = 0
+Per-transition counts:
+   0 Classic crossfade        4 (9.8%)
+   1 Whiteout snowfall        3 (7.3%)
+   2 Frost wipe               4 (9.8%)
+   3 Christmas bokeh          5 (12.2%)
+   4 Candlelight ember        4 (9.8%)
+   5 Postcard slide-in        1 (2.4%)
+   6 Golden starburst         1 (2.4%)
+   7 Storybook page turn      3 (7.3%)
+   8 Gift-wrap ribbon         3 (7.3%)
+   9 Snow globe shake         3 (7.3%)
+  10 Match-cut zoom           2 (4.9%)
+  11 Claudia walk-past        4 (9.8%)
+  12 Horse and sleigh wipe    1 (2.4%)
+  13 Santa's sled sweep       1 (2.4%)
+  14 Galloping deer wipe      1 (2.4%)
+  15 Polar bear wipe          0 (0.0%)
+  16 Swooping owl wipe        1 (2.4%)
+
+=== Seed 12345 (400 fades summary) ===
+
+Category share over 400 fades: Atmospheric 46.2% (185), ActorWipe 25.5% (102), MatchCut/Postcard 28.2% (113)
+Anti-repetition checks: consecutive ActorWipes = 0, consecutive MatchCuts = 0, repeats within 5 = 0
+Per-transition counts:
+   0 Classic crossfade       29 (7.2%)
+   1 Whiteout snowfall       44 (11.0%)
+   2 Frost wipe              37 (9.2%)
+   3 Christmas bokeh         41 (10.2%)
+   4 Candlelight ember       34 (8.5%)
+   5 Postcard slide-in       16 (4.0%)
+   6 Golden starburst        17 (4.2%)
+   7 Storybook page turn     18 (4.5%)
+   8 Gift-wrap ribbon        18 (4.5%)
+   9 Snow globe shake        14 (3.5%)
+  10 Match-cut zoom          30 (7.5%)
+  11 Claudia walk-past       18 (4.5%)
+  12 Horse and sleigh wipe   24 (6.0%)
+  13 Santa's sled sweep      15 (3.8%)
+  14 Galloping deer wipe     15 (3.8%)
+  15 Polar bear wipe         13 (3.2%)
+  16 Swooping owl wipe       17 (4.2%)
+
+=== Seed 99999 (400 fades summary) ===
+
+Category share over 400 fades: Atmospheric 47.0% (188), ActorWipe 26.8% (107), MatchCut/Postcard 26.2% (105)
+Anti-repetition checks: consecutive ActorWipes = 0, consecutive MatchCuts = 0, repeats within 5 = 0
+Per-transition counts:
+   0 Classic crossfade       34 (8.5%)
+   1 Whiteout snowfall       43 (10.8%)
+   2 Frost wipe              35 (8.8%)
+   3 Christmas bokeh         39 (9.8%)
+   4 Candlelight ember       37 (9.2%)
+   5 Postcard slide-in       18 (4.5%)
+   6 Golden starburst        18 (4.5%)
+   7 Storybook page turn     18 (4.5%)
+   8 Gift-wrap ribbon        16 (4.0%)
+   9 Snow globe shake        12 (3.0%)
+  10 Match-cut zoom          23 (5.8%)
+  11 Claudia walk-past        9 (2.2%)
+  12 Horse and sleigh wipe   21 (5.2%)
+  13 Santa's sled sweep      25 (6.2%)
+  14 Galloping deer wipe     15 (3.8%)
+  15 Polar bear wipe         14 (3.5%)
+  16 Swooping owl wipe       23 (5.8%)

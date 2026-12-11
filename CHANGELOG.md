@@ -2,6 +2,73 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 10
+- **Painted sign lettering (Agent A):** all signs carry Winter Postcards 1's wording (`tools/make_signs.py`, 20 RGBA
+  textures embedded as RCDATA 900–919, `M_SIGN` material 45 on `t8`, gleaming painted gold in Storybook and warm
+  hand-painted wood in Miniature):
+  - Plate 21 storefront sign: all 12 Driftless Region town names (`TREMPEALEAU`, `STRUM`, `OSSEO`, `WHITEHALL`,
+    `PIGEON FALLS`, `WINONA`, `ARCADIA`, `BLAIR`, `ETTRICK`, `GALESVILLE`, `ALMA`, `PRAIRIE DU CHIEN`), chosen per
+    visit via `H(0xc39d5a17) % 12`.
+  - Plate 24 `EVERGREEN` station sign (`NORTH FORK LINE / WINTER HALT • FLAG STOP`), plus `No. 24`, `EVERGREEN
+    VALLEY RAILWAY` and `PARLOUR` railway boards on the locomotive, tender and coach.
+  - Plate 26 `CUTTER LANE` and `SLED HILL` signboards (board geometry re-centred to `j[17].z`, hanging icicles on
+    bones 1–12 and corner frost/berries on 13–16 matching upstream `signboard()`).
+  - Plate 25 `CANDLE & CLOVE` market stall headboard and `SOLSTICE MILL` windmill board.
+- **Downtown Trempealeau's buildings rebuilt (plate 21, Agent A):** the foreground shopfront is now the 1888 Hankey
+  Building (red brick, aged limestone belt courses, mullioned storefront, round-arched upper window under a stone
+  pediment, and the octagonal corner turret with conical roof and finial), followed by the 1895 Masonic Building
+  (red brick, dark hunter-green storefront and bracketed cornice, maroon awnings, with Peek looking over the low
+  one-story annex parapet) and the white clapboard Trempealeau Hotel with green trim and peaked false-front gable.
+- **Photographic backdrops for all remaining landscape plates (Agent A):** 8 new public-domain / CC0 backdrops
+  (`textures/backdrops/SOURCES.md`): Zion snow walls on plate 5 (overlook), Grand Canyon winter-solstice sunset on
+  plate 16, Joshua Tree twilight hills on plate 18, Death Valley low desert range under the Milky Way on plate 19,
+  Mount Rainier closing Mountain Avenue / Lantern Market on plates 11 & 25, Mount Robson on plates 2, 17, 24 & 29,
+  Lake Superior's Pictured Rocks headland on plates 14 & 20, and a snow-dusted alpine crest on plates 4, 10, 26, 28,
+  30 & 31. Plate 12's bare American elm rebuilt with a full arching vase crown and fine weeping twigs.
+- **Depot decorations, snow tracks, and tree cards (Agent A):** Village models 36–38 implemented in `actors.cpp`
+  (depot light cable, 12 red/gold/green bulbs, 4 ruby/honey/teal/ivory blown-glass ornaments); plate 26 Cutter
+  (runner ruts + horse hoof prints) and Sled (dual toboggan slat beds, skeg grooves, snow lips and flanking boot
+  prints) snow tracks added; 6 new public-domain / CC0 winter tree cards (11 total across 5 photographs) plus soft
+  terrain contact blob shadows beneath photo-tree cards.
+- **Claudia has realistic five-fingered hands (Agent B)** in both styles (`realHands` in `src/art/characters.cpp`),
+  matching her realistic face (`M_SKINFINE`), with slender curved fingers, opposable thumb, subtle knuckle/fingertip
+  warmth, natural fingernails and tailored sweater cuffs (`wp-tool portrait <out> [style] hands`; evidence in
+  `studies/r1/s10/polish/`).
+- **Parcel / Avenue staging (Story 19, Plate 11, Agent B):** gave each background `roadWalker` (and its carried
+  lantern) a distinct rigid lane across the avenue and the 4 m cross-street gap, and paused Claudia's departure in
+  `ParcelVisit` by 2.0 s after her wave so she clears the courier's exit (`choreo.cpp`, `Winter Postcards 2 (3D)`).
+  Pairwise clearance improved from −0.40 m to +0.14 m with unchanged foot slip (3.6 mm p99) and 0 obstacle hits.
+- **Transitions follow-ups (Agent B):** balanced foreground actor-wipe lighting so close-up faces and white
+  polar-bear fur hold shading detail across both daylight and moonlit photographic backdrops; froze the outgoing
+  postcard's shadow map and planar reflection after `t > 0.6` during fades (`RenderReuse` in `Renderer`), keeping
+  the card live while skipping those two passes late in the fade.
+
+### Session 9 (photographic backdrops, real trees, water, the whale, the cubs' vests)
+- **Photographic backgrounds** from public-domain photographs (`textures/backdrops/SOURCES.md`), seen through each
+  card's lens behind the 3D set, mirrored by water and graded to the plate's light:
+  - **1 Yellowstone:** the Lower Falls from Lookout Point in winter (NPS); the falls pour and the river runs, as the
+    original moved its plates' water.
+  - **6–9, 15 the canyon river:** the Towers of the Virgin in snow (Zion NPS), by moonlight.
+  - **21 downtown Trempealeau:** past the end of Main Street the frozen Mississippi and the Minnesota bluffs (USFWS,
+    from the Trempealeau refuge), made about three times taller, with a towering Queen's Bluff prow.
+  - **22 Glacier:** the range across Lake McDonald (Glacier NPS) under the aurora.
+  - **23 Arctic shore:** clouds and pack ice on the Chukchi Sea (USFWS) with the low sun.
+- **Background trees are real trees**, cut out of CC0 photographs (`textures/trees`, `tools/make_trees.py`).
+- **Water** looks like the original's photographs: lakes and the sea glassy and mirror-like, rivers silky.
+- **The whale** bends through its dive (head under first, back rolling over, flukes up), rides lower in the water and
+  throws a crown of spray as its flukes slip under.
+- **The snowman has two arms** (it also drew a static pair). **The polar bear cubs wear ugly Christmas vests.**
+- **Defender:** fewer false-positive signals in the executables (an application manifest, full version information,
+  Control Flow Guard, no cryptographic import).
+- **Christmas scene transitions** (`docs/spec/transitions.md`, PLAN phase J): deterministic seeded picker
+  (`src/show/transitions.*`, ~50/25/25 category weights, anti-repetition rules checked over 841 fades), 10 shader
+  transitions in `PS_Blend` (crossfade, whiteout snowfall, frost wipe, Christmas bokeh, candlelight ember, postcard
+  slide-in, golden starburst, storybook page turn, gift-wrap ribbon, snow globe shake), Tier 1 match-cut zoom on
+  shared tree/present/water/animal anchors, and 6 foreground 3D actor wipes (`wipeTex` 4× MSAA matte pass: Claudia
+  walk-past, horse and sleigh, Santa's sled with four reindeer, deer, polar bear and cub, snowy owl). Miniature steps
+  transitions on twos (exact 38-step grid) with tactile edges; the 0.8 s **S** style switch stays a plain dissolve.
+  `fxc` now builds with `/WX`. New `wp-tool` commands: `transition`, `transition-batch`, `route`, `bench-wipe`.
+
 ### Session 8 (the Lower Falls, plaster, still water, a realistic Claudia)
 - **Claudia's face and hair are realistic**, sculpted to the official face sheets on claudia.gallery (kept as local
   reference only), the same in both styles while her body keeps the Storybook look:

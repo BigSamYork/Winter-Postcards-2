@@ -32,6 +32,24 @@ void setRockWet(Vertex& v, float wet) { v.w[1] = unorm8(wet); }
 
 void setStrand(Vertex& v, V3 d) { v.b[1] = unorm8(d.x * .5f + .5f); v.b[2] = unorm8(d.y * .5f + .5f); v.b[3] = unorm8(d.z * .5f + .5f); }
 
+void MeshData::signFace(const M4& m, float halfW, float halfH, uint8_t layer, bool skinned, int bone) {
+    V3 n = normalXform(m, {0, 0, 1});
+    const V3 pts[4] = {{-halfW, halfH, 0}, {halfW, halfH, 0}, {halfW, -halfH, 0}, {-halfW, -halfH, 0}};
+    const uint8_t uv[4][2] = {{0, 0}, {255, 0}, {255, 255}, {0, 255}};
+    uint32_t idx[4];
+    for (int k = 0; k < 4; k++) {
+        idx[k] = add(m.point(pts[k]), n, {{1, 1, 1}, M_SIGN}, bone);
+        auto& vx = v[idx[k]];
+        if (skinned) {
+            vx.b[0] = uint8_t(bone); vx.b[1] = uv[k][0]; vx.b[2] = uv[k][1]; vx.b[3] = layer;
+            vx.w[0] = 255; vx.w[1] = vx.w[2] = vx.w[3] = 0;
+        } else {
+            vx.w[0] = uv[k][0]; vx.w[1] = uv[k][1]; vx.w[2] = layer; vx.w[3] = 255;
+        }
+    }
+    quad(idx[0], idx[1], idx[2], idx[3]);
+}
+
 uint32_t MeshData::add(V3 p, V3 n, Paint paint, int bone) {
     Vertex x{};
     x.p[0] = p.x; x.p[1] = p.y; x.p[2] = p.z; x.n[0] = n.x; x.n[1] = n.y; x.n[2] = n.z;
@@ -206,6 +224,7 @@ void GpuMesh::upload(Gpu& gpu, const MeshData& d) {
     ib = gpu.buffer(UINT(d.i.size() * 4), D3D11_BIND_INDEX_BUFFER, d.i.data()).Detach();
     count = uint32_t(d.i.size());
     MeshData tmp; tmp.v = d.v; tmp.computeBounds(); lo = tmp.lo; hi = tmp.hi;
+    cutout = std::any_of(d.v.begin(), d.v.end(), [](const Vertex& x) { return x.c[3] == M_PHOTOTREE; });
 }
 
 void GpuMesh::release() {
