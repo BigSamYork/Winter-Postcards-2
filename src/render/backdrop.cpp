@@ -167,6 +167,9 @@ ComPtr<ID3D11ShaderResourceView> buildTrees(Gpu& g) {
         if (!loadTreePart(l, false, col) || col.w != kCardW || col.h != kCardH) return nullptr;
         if (loadTreePart(l, true, msk) && msk.w == col.w && msk.h == col.h)
             for (size_t p = 0; p < size_t(col.w) * col.h; p++) col.rgba[p * 4 + 3] = msk.rgba[p * 4 + 1];
+        // Guarantee a clean transparent top margin so mip filtering can never draw horizontal bars above treetops.
+        for (UINT y = 0; y < 4 && y < col.h; y++)
+            for (UINT x = 0; x < col.w; x++) col.rgba[(size_t(y) * col.w + x) * 4 + 3] = 0;
         // Mips: colour averaged in linear light weighted by coverage (no dark fringes), coverage averaged and then
         // lifted slightly so far trees do not thin away as alpha testing eats their averaged edges.
         std::vector<Image> chain{col};
@@ -180,7 +183,7 @@ ComPtr<ID3D11ShaderResourceView> buildTrees(Gpu& g) {
                 float wsum = 0, al = 0, c3[3] = {};
                 for (auto* p : q) { float w = p[3] / 255.f + .002f; wsum += w; al += p[3] / 255.f; for (int ch = 0; ch < 3; ch++) c3[ch] += toLin(p[ch]) * w; }
                 for (int ch = 0; ch < 3; ch++) o[ch] = fromLin(c3[ch] / wsum);
-                o[3] = uint8_t(std::lround(std::fmin(1.f, al * .25f * 1.12f) * 255));
+                o[3] = (y == 0 && b.h > 4) ? 0 : uint8_t(std::lround(std::fmin(1.f, al * .25f * 1.12f) * 255));
             }
             chain.push_back(std::move(b));
         }

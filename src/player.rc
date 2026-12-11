@@ -72,6 +72,10 @@
 432 RCDATA "../textures/limestone_ashlar_s.jpg"
 333 RCDATA "../textures/rundle_stone_a.jpg"
 433 RCDATA "../textures/rundle_stone_s.jpg"
+334 RCDATA "../textures/sleigh_lacquer_a.jpg"
+434 RCDATA "../textures/sleigh_lacquer_s.jpg"
+335 RCDATA "../textures/gift_wrap_a.jpg"
+435 RCDATA "../textures/gift_wrap_s.jpg"
 // Photographic backdrops (src/render/backdrop.cpp kBackdrops; colour 500 + id, mask 600 + id).
 501 RCDATA "../textures/backdrops/mcdonald_c.jpg"
 601 RCDATA "../textures/backdrops/mcdonald_m.jpg"

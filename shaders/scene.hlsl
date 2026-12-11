@@ -50,7 +50,12 @@ Texture2DArray<float4> signTex : register(t8);
 SamplerComparisonState shadowCmp : register(s0);
 SamplerState linearClamp : register(s1);
 SamplerState wrapAniso : register(s2);
-float4 photoTreeAt(float3 op) { return treeTex.Sample(wrapAniso, float3(saturate(op.x + .5), 1 - saturate(op.y), round(op.z))); }
+float4 photoTreeAt(float3 op) {
+    float2 uv = float2(saturate(op.x + .5), 1 - saturate(op.y));
+    float4 s = treeTex.Sample(linearClamp, float3(uv, round(op.z)));
+    s.a *= smoothstep(0.0, 0.015, uv.y);
+    return s;
+}
 
 // Texture layers: the order of kTextureLayers in src/render/textures.cpp.
 #define T_ROCK_STRATA 0
@@ -87,6 +92,8 @@ float4 photoTreeAt(float3 op) { return treeTex.Sample(wrapAniso, float3(saturate
 #define T_BENCH_WOOD 31
 #define T_LIMESTONE_ASHLAR 32
 #define T_RUNDLE_STONE 33
+#define T_SLEIGH_LACQUER 34
+#define T_GIFT_WRAP 35
 
 static const float PI = 3.14159265;
 #define STYLE (sunDir.w)
@@ -209,12 +216,29 @@ PSIn VS_Mesh(VSIn v) {
     // Open ocean wave vertex displacement (water kind 3, setOceanWave): rolling Gerstner swells out to the horizon.
     if (rigid && v.bi.y == 3 && fogParams.w < .5) {
         float shoreD = v.bw.x * 25.0;
-        float shoreAtt = smoothstep(0.0, 5.5, shoreD);
+        bool isLake = v.bw.z > 0.01;
+        float lakeScale = isLake ? 0.68 : 1.0;
+        float shoreAtt = smoothstep(0.0, isLake ? 1.4 : 5.5, shoreD) * lakeScale;
         float farAtt = smoothstep(2600.0, 260.0, -wp.z);
         float2 sl;
-        float4 wv = oceanWaves(wp.xz, FTIME, shoreAtt, farAtt, 0, sl);
+        float4 wv = oceanWaves(wp.xz * (isLake ? 1.55 : 1.0), FTIME, shoreAtt, farAtt, 0, sl);
         wp += wv.xyz;
         wn = normalize(float3(-sl.x, 1.0, -sl.y));
+    }
+    // Flowing river vertex displacement (water kind 1, setWaterFlow): subtle 3D standing ripples & rapids.
+    if (rigid && v.bi.y == 1 && fogParams.w < .5) {
+        float2 vel = clamp((v.bw.xy * 255 - 128) / 16, -8, 8);
+        float depth = saturate(v.bw.w) * 4.0;
+        float sp = length(vel);
+        float env = smoothstep(0.06, 0.35, depth) * smoothstep(90.0, 12.0, -wp.z) * saturate(sp * 0.85);
+        if (env > 0.005) {
+            float2 fd = vel / max(sp, 0.05), fn = float2(-fd.y, fd.x);
+            float along = dot(wp.xz, fd), across = dot(wp.xz, fn);
+            float ft = FTIME;
+            float w1 = sin(along * 2.4 - ft * sp * 3.1 + sin(across * 1.9) * 1.4);
+            float w2 = cos(along * 4.8 - ft * sp * 4.7 + across * 3.5);
+            wp.y += (w1 * 0.014 + w2 * 0.007) * env * (0.7 + 0.7 * v.bw.z);
+        }
     }
     // Stop-motion "boil": tiny per-step jitter of whole objects (miniature style only).
     if (STYLE > .5 && v.mat.w > 0) {
@@ -646,80 +670,84 @@ Surf material(PSIn i, float3 V) {
         }
     } else if (m == 7) { // water
         s.rough = .05; s.spec = .02; s.wrap = 0; s.rim = 0;
-        float t = TIME;
+        float t = FTIME;
         if (i.wkind.x > .5 && i.wkind.x < 1.5) {
-            // Running water (rivers). Ripples, chop and swells (three octaves) carried by the current; foam
-            // gathered where the vertex data says (rapids, pillows and wakes at stones, the shore line, below the
-            // falls) and drawn from the advected foam pattern; through the shallows the bed shows, shifted by
-            // refraction and dimmed by the water's absorption over the light's path.
+            // Photorealistic flowing mountain river (Zion Canyon Plates 6-9, 15): crisp multi-scale advected wavelets,
+            // clear refracted cobbled shallows, vivid reflections of fairy lights/fire/canyon, boulder pillows & wakes.
             float2 vel = clamp((i.flow.xy * 255 - 128) / 16, -8, 8);
             float foamAmt = saturate(i.flow.z), depth = saturate(i.flow.w) * 4;
-            float sc = mini ? 1.6 : 1, ph = vnoise(wp * .13);
+            float sp = length(vel);
+            float2 fd = sp > 0.05 ? vel / sp : float2(0, 1);
+            float2 fn = float2(-fd.y, fd.x);
+            float sc = mini ? 1.5 : 1.0, ph = vnoise(wp * .17);
             float2 nxy = 0; float fT = 0;
             [unroll] for (int o = 0; o < 3; o++) {
-                float tile = sc * (o == 0 ? 1.1 : o == 1 ? 4 : 15), period = o == 0 ? .45 : o == 1 ? 1.3 : 4;
+                float tile = sc * (o == 0 ? 1.15 : o == 1 ? 3.8 : 13.0), period = o == 0 ? .42 : o == 1 ? 1.15 : 3.2;
                 float2 n2; float f2;
-                flowLayer(wp, vel, tile, period, ph + o * .37, tex, n2, f2);
-                nxy += n2 * (o == 0 ? 1 : o == 1 ? .7 : .55);
-                if (o < 2) fT += f2 * (o == 0 ? .6 : .4);
+                flowLayer(wp, vel * 1.15, tile, period, ph + o * .37, tex, n2, f2);
+                nxy += n2 * (o == 0 ? 1.0 : o == 1 ? .82 : .65);
+                if (o < 2) fT += f2 * (o == 0 ? .62 : .38);
             }
-            float rough = saturate(length(vel) / 3);           // faster water is choppier
-            s.n = normalize(N + float3(nxy.x, 0, nxy.y) * (.07 + .12 * rough) * (mini ? 1.3 : 1));
+            // Add crisp directional current chop running along local stream tangent (breaks tree/fire lights into glints).
+            float along = dot(wp.xz, fd), across = dot(wp.xz, fn);
+            float fp = max(length(gWdx), length(gWdy)) + 1e-4;
+            float chopFade = saturate(0.85 / (fp * 5.0) - 0.25);
+            float c1 = sin(along * 5.2 - t * (sp * 4.2 + 1.8) + sin(across * 3.1) * 1.6);
+            float c2 = cos(along * 11.5 - t * (sp * 6.8 + 2.4) + across * 6.4);
+            nxy += (fd * (c1 * 0.26 + c2 * 0.14) + fn * (c2 * 0.16 - c1 * 0.10)) * chopFade * (0.45 + 0.55 * saturate(sp));
+            float rough = saturate(sp / 2.2);
+            s.n = normalize(N + float3(nxy.x, 0, nxy.y) * (.22 + .24 * rough) * (mini ? 1.25 : 1.0));
+            // Physically refracted cobbled/sandstone riverbed visible through crystal-clear shallows.
             float3 Vv = normalize(camPos.xyz - wp);
-            float cosv = max(Vv.y, .12);
-            float2 bedXZ = wp.xz - Vv.xz / cosv * depth * .75 + nxy * depth * .12;
-            float3 bed = float3(.13, .12, .095);
-            if (tex) { Tex b = texWorld(T_ROCK_BOULDER, float3(bedXZ.x, wp.y - depth, bedXZ.y), float3(0, 1, 0), .8); bed *= b.alb / max(texMean(T_ROCK_BOULDER), .02); }
-            float3 Tr = exp(-(float3(.55, .16, .12) + .3) * depth * (1 + 1 / cosv));   // absorption + silt, down and back up
-            s.albedo = bed * Tr + i.col.rgb * (1 - Tr);
-            float cover = saturate((fT - (1 - foamAmt)) * 3.2 + foamAmt * foamAmt * .55);
-            // Where the foam pattern is finer than a pixel its mip average no longer crosses the threshold, so the
-            // expected coverage takes over (rapids still read white from the canyon rim).
-            float px = max(length(gWdx), length(gWdy)) / (1.1 * sc);
-            cover = lerp(cover, smoothstep(.22, .85, foamAmt), saturate((px - .15) / .5));
-            s.foam = cover;
-            s.albedo = lerp(s.albedo, float3(.88, .91, .93), cover);
-            // Long exposure, as the photographs' rivers are: the ripple layer smeared along the current into soft,
-            // milky streaks that run with it, brighter where the water runs fast.
-            float sp = length(vel);
-            if (sp > .05 && tex) {
-                float2 fd = vel / sp, fn = float2(-fd.y, fd.x);
-                float wa = .4 * sc, wl2 = 7 * sc;
-                float2 q = float2(dot(wp.xz, fn) / wa, dot(wp.xz, fd) / wl2 - t * sp * .06);
-                float2 qx = float2(dot(gWdx.xz, fn) / wa, dot(gWdx.xz, fd) / wl2), qy = float2(dot(gWdy.xz, fn) / wa, dot(gWdy.xz, fd) / wl2);
-                float a = matSurf.SampleGrad(wrapAniso, float3(q, T_WATER), qx, qy).z;
-                float b = matSurf.SampleGrad(wrapAniso, float3(q * float2(.53, .61) + .29, T_WATER), qx * .53, qy * .61).z;
-                float silk = smoothstep(.25, .85, a * .6 + b * .4) * (.35 + .65 * saturate(sp / 2.5));
-                s.albedo = lerp(s.albedo, float3(.62, .74, .76), saturate(silk * .55 + .12 * saturate(sp / 2)) * (1 - cover));
-                s.foam = max(s.foam, silk * .35);
+            float cosv = max(Vv.y, .14);
+            float2 bedXZ = wp.xz - Vv.xz / cosv * depth * .72 + nxy * depth * .16;
+            float3 bed = float3(.18, .14, .11);
+            if (tex) {
+                Tex b = texWorld(T_ROCK_BOULDER, float3(bedXZ.x, wp.y - depth, bedXZ.y), float3(0, 1, 0), .75);
+                bed *= b.alb / max(texMean(T_ROCK_BOULDER), .02);
             }
-            s.n = normalize(lerp(s.n, N, cover * .5));
-            s.specMax = 25;   // sun glitter: bright, but within the half-float target
-            s.rough = lerp(.07, .7, cover); s.wrap = .4 * cover; s.sss = .5 * cover; s.sssColor = float3(.6, .8, .85); s.glint = .3 * cover;
-            if (i.mat.y > 0) s.emit += s.albedo * i.mat.y * .6;   // the canyon's night glow (instead of the generic one)
+            float3 Tr = exp(-(float3(.62, .22, .16) + .22) * depth * (1 + 1 / cosv));
+            float3 deepCol = i.col.rgb * float3(0.45, 0.65, 0.72);
+            s.albedo = bed * Tr + deepCol * (1 - Tr);
+            // Crisp lacy aerated foam on boulder pillows, trailing wakes, rapids, and animated bank-lap ripples.
+            float bankLap = (1.0 - smoothstep(0.0, 0.24, depth)) * (0.45 + 0.55 * sin(along * 3.5 - t * 2.8 + fT * 4.0));
+            float foamDrive = saturate(foamAmt * 1.08 + bankLap * 0.42);
+            float cover = saturate((fT - (1.0 - foamDrive)) * 3.6 + foamAmt * foamAmt * .52);
+            float px = max(length(gWdx), length(gWdy)) / (1.1 * sc);
+            cover = lerp(cover, smoothstep(.24, .85, foamAmt), saturate((px - .15) / .5));
+            s.foam = cover;
+            s.albedo = lerp(s.albedo, float3(.86, .90, .94), cover);
+            s.n = normalize(lerp(s.n, N, cover * .52));
+            s.specMax = 30;
+            s.rough = lerp(.045, .68, cover); s.wrap = .38 * cover; s.sss = .45 * cover + .18 * saturate(rough) * (1 - cover);
+            s.sssColor = lerp(float3(.14, .44, .46), float3(.72, .84, .90), cover);
+            s.glint = .28 * cover;
+            if (i.mat.y > 0) s.emit += s.albedo * i.mat.y * .42;
         } else if (i.wkind.x > 2.5) {
-            // Open Arctic ocean swells running all the way to the horizon (plate 23): Gerstner swell normals +
+            // Open Arctic ocean swells (plate 23) & alpine lake swells (plate 22): Gerstner swell normals +
             // multi-octave wind chop + cold teal crest subsurface glow + whitecaps + shoreline wave-lap/brash foam.
             float ft = FTIME;
             float fp = max(length(gWdx), length(gWdy)) + 1e-4;
             float shoreD = i.flow.x * 25.0;
             float floeMask = saturate(i.flow.y);
-            float shoreAtt = smoothstep(0.0, 5.5, shoreD);
+            bool isLake = i.flow.z > 0.01;
+            float lakeScale = isLake ? 0.68 : 1.0;
+            float shoreAtt = smoothstep(0.0, isLake ? 1.4 : 5.5, shoreD) * lakeScale;
             float farAtt = smoothstep(2600.0, 260.0, -wp.z);
             float2 sl;
-            float4 wv = oceanWaves(wp.xz, ft, shoreAtt, farAtt, fp, sl);
+            float4 wv = oceanWaves(wp.xz * (isLake ? 1.55 : 1.0), ft, shoreAtt, farAtt, fp, sl);
             float sc = mini ? 1.4 : 1.0;
             float chopFade = saturate(1.8 / (fp * 5.0) - 0.35);
             float foamTex = 0.5;
             if (tex) {
-                float tile1 = 2.4 * sc, tile2 = 6.5 * sc;
+                float tile1 = (isLake ? 1.6 : 2.4) * sc, tile2 = (isLake ? 4.2 : 6.5) * sc;
                 float2 u0 = wp.xz / float2(tile1 * 1.4, tile1) + float2(0.025, -0.09) * ft;
                 float2 u1 = wp.xz / float2(tile2, tile2 * 1.3) + float2(-0.018, -0.055) * ft + 0.41;
                 float2 dx0 = gWdx.xz / float2(tile1 * 1.4, tile1), dy0 = gWdy.xz / float2(tile1 * 1.4, tile1);
                 float2 dx1 = gWdx.xz / float2(tile2, tile2 * 1.3), dy1 = gWdy.xz / float2(tile2, tile2 * 1.3);
                 float4 t0 = matSurf.SampleGrad(wrapAniso, float3(u0, T_WATER), dx0, dy0);
                 float4 t1 = matSurf.SampleGrad(wrapAniso, float3(u1, T_WATER), dx1, dy1);
-                sl += ((t0.xy * 2 - 1) * 0.085 + (t1.xy * 2 - 1) * 0.065) * chopFade;
+                sl += ((t0.xy * 2 - 1) * (isLake ? 0.14 : 0.095) + (t1.xy * 2 - 1) * (isLake ? 0.10 : 0.072)) * chopFade;
                 foamTex = t0.z * 0.6 + t1.z * 0.4;
             } else {
                 float4 g = vnoiseD(float3(wp.x * 0.7 + ft * 0.4, ft * 0.5, wp.z * 1.3 - ft * 1.1));
@@ -727,26 +755,27 @@ Surf material(PSIn i, float3 V) {
                 foamTex = g.w;
             }
             s.n = normalize(float3(-sl.x, 1.0, -sl.y));
-            // Deep Arctic ocean colour with cold blue-green subsurface light through thin crests.
-            float crest = smoothstep(0.55, 0.92, wv.w) * farAtt;
-            float3 deepSea = i.col.rgb * float3(0.55, 0.78, 0.92);
-            float3 crestCol = float3(0.09, 0.24, 0.28);
-            s.albedo = lerp(deepSea, crestCol, crest * 0.75);
-            // Windblown whitecaps on steeper swells + animated lapping surge & brash foam at the ice shelf and floes.
+            // Deep cold water colour with blue-green subsurface light through thin crests.
+            float crest = smoothstep(0.48, 0.88, wv.w) * farAtt;
+            float3 deepSea = i.col.rgb * (isLake ? float3(1.25, 1.55, 1.85) : float3(0.55, 0.78, 0.92));
+            float3 crestCol = isLake ? float3(0.16, 0.38, 0.48) : float3(0.09, 0.24, 0.28);
+            s.albedo = lerp(deepSea, crestCol, crest * 0.82);
+            // Windblown whitecaps on steeper swells + animated lapping surge & brash foam at the snow/ice shore.
             float slopeMag = length(sl);
-            float whitecap = smoothstep(0.24, 0.48, slopeMag + crest * 0.22 + (foamTex - 0.5) * 0.35) * shoreAtt * smoothstep(900, 120, -wp.z);
-            float lapWave = 0.5 + 0.5 * sin(shoreD * 3.2 - ft * 2.4 + vnoise(wp * 0.65) * 4.5);
-            float shoreBand = (1.0 - smoothstep(0.0, 2.6, shoreD));
-            float shoreFoam = saturate(shoreBand * (0.55 + 0.65 * lapWave) * (0.45 + 0.85 * foamTex) + (1.0 - smoothstep(0.0, 0.45, shoreD)) * 0.82);
+            float whitecap = smoothstep(isLake ? 0.15 : 0.24, isLake ? 0.34 : 0.48, slopeMag + crest * 0.24 + (foamTex - 0.5) * 0.36) * shoreAtt * smoothstep(900, 120, -wp.z);
+            float lapWave = 0.5 + 0.5 * sin(shoreD * 3.4 - ft * 2.5 + vnoise(wp * 0.65) * 4.5);
+            float shoreBand = (1.0 - smoothstep(0.0, isLake ? 1.45 : 2.6, shoreD));
+            float shoreFoam = saturate(shoreBand * (0.60 + 0.65 * lapWave) * (0.50 + 0.85 * foamTex) + (1.0 - smoothstep(0.0, isLake ? 0.35 : 0.45, shoreD)) * 0.82);
             float floeLap = floeMask * (0.45 + 0.55 * foamTex) * (0.65 + 0.35 * sin(ft * 2.1 + wp.x * 1.4));
-            float foam = saturate(max(whitecap * 0.75, max(shoreFoam, floeLap)));
+            float foam = saturate(max(whitecap * 0.80, max(shoreFoam, floeLap)));
             s.foam = foam;
             s.albedo = lerp(s.albedo, float3(0.84, 0.89, 0.94), foam);
             s.n = normalize(lerp(s.n, float3(0, 1, 0), foam * 0.55));
             s.rough = lerp(0.04, 0.68, foam);
             s.wrap = 0.35 * foam;
-            s.sss = 0.45 * crest + 0.35 * foam;
-            s.sssColor = lerp(float3(0.18, 0.55, 0.62), float3(0.75, 0.86, 0.94), foam);
+            s.sss = (isLake ? 0.72 : 0.45) * crest + 0.38 * foam;
+            s.sssColor = lerp(float3(0.22, 0.62, 0.72), float3(0.78, 0.88, 0.96), foam);
+            if (isLake) s.emit += (crestCol * crest * 0.22 + float3(0.08, 0.18, 0.24) * foam * 0.35);
             s.specMax = 28;
         } else {
             // Lakes and the sea, as the photographs show them: long, low swells running in toward the shore and fine
@@ -924,6 +953,32 @@ Surf material(PSIn i, float3 V) {
         } else {
             s.albedo *= .78 + .35 * fbm3(wp * 4.5);
             s.n = bumpNormal(N, wp, 16, .35);
+        }
+    } else if (m == 56) { // Victorian lacquered crimson wood & embossed gold-leaf filigree sleigh panels (layer 34)
+        s.rough = .22; s.spec = .065; s.wrap = .12; s.rim = .38;
+        if (tex) {
+            Tex t = texObject(T_SLEIGH_LACQUER, op, N, .72);
+            // Preserve the true crimson-lacquer & 24k gold filigree albedo directly, gently tinted by paint!
+            float goldMask = saturate((t.alb.g - t.alb.b * 1.4) * 2.2);
+            s.albedo = lerp(t.alb * i.col.rgb * 2.1, t.alb * 1.25, goldMask);
+            s.rough = lerp(t.rough, .14, goldMask);
+            s.spec = lerp(.065, .88, goldMask);
+            s.n = normalize(lerp(N, t.n, .85));
+        } else {
+            s.albedo *= .90 + .16 * vnoise(op * 18);
+            s.n = bumpNormal(N, op, 22, .16);
+        }
+    } else if (m == 57) { // photorealistic holiday gift wrapping paper with metallic gold foil motifs (layer 35)
+        s.rough = .52; s.spec = .045; s.wrap = .18; s.rim = .18;
+        if (tex) {
+            Tex t = texObject(T_GIFT_WRAP, op + var * 1.7, N, .42);
+            float foil = saturate((.45 - t.rough) * 3.5);
+            s.albedo = lerp(i.col.rgb * (t.alb / max(texMean(T_GIFT_WRAP), .02)), float3(.96, .80, .34), foil * .72);
+            s.rough = lerp(t.rough, .16, foil);
+            s.spec = lerp(.045, .82, foil);
+            s.n = normalize(lerp(N, t.n, .70));
+        } else {
+            s.albedo *= .92 + .14 * vnoise(op * 24);
         }
     }
     else if (m == 17) { // fire
@@ -1209,18 +1264,69 @@ float3 skyColor(float3 d) {
         float star = step(.985, h) * smoothstep(.22, .0, r) * (0.6 + 0.4 * sin(TIME * (2 + h * 5) + h * 40));
         col += star * skySunDir.w * lerp(float3(.8, .85, 1), float3(1, .9, .7), hash13(c + 2)) * 2.5 * saturate(up * 5);
     }
-    // Aurora curtains.
-    if (skySunCol.w > 0 && up > 0.02) {
+    // Aurora Borealis: physically-inspired volumetric vertical-ray folded curtains (studies/r1/s14/aurora-study.md).
+    if (skySunCol.w > 0 && up > 0.015) {
+        float at = FTIME;
         float3 acc = 0;
-        [loop] for (int k = 0; k < 18; k++) {
-            float h = 0.08 + k * 0.022;
-            float2 q = d.xz / max(up, 0.05) * h;
-            float band = vnoise(float3(q.x * 1.3 + TIME * .02, q.y * 2.5, TIME * .05)) ;
-            float curtain = pow(saturate(1 - abs(band - .5) * 5), 3);
-            float fall = exp(-k * .17);
-            acc += lerp(skyAurora.rgb, float3(.8, .2, .9), k / 24.0) * curtain * fall;
+        float horizFade = smoothstep(0.02, 0.14, up);
+        [loop] for (int k = 0; k < 24; k++) {
+            float u = (k + 0.5) / 24.0;
+            // Altitude projection: evaluating the same 2D meandering ribbon across rising altitude slices z produces
+            // true perspective-foreshortened vertical curtains sweeping cleanly toward the magnetic zenith.
+            float zAlt = 1.0 + u * 1.45;
+            float2 q = d.xz * (zAlt / (up + 0.085));
+            // Slow macro meander + travelling ripple waves along 3 curved magnetic draperies.
+            float warp1 = 0.38 * sin(q.x * 0.62 + at * 0.065) + 0.22 * sin(q.x * 1.45 - at * 0.11)
+                        + 0.26 * (fbm2(float2(q.x * 0.42 + at * 0.022, q.y * 0.25)) - 0.5);
+            float warp2 = 0.45 * sin(q.x * 0.52 - at * 0.055 + 1.9) + 0.24 * cos(q.x * 1.18 + at * 0.095)
+                        + 0.28 * (fbm2(float2(q.x * 0.36 - at * 0.018 + 3.1, q.y * 0.22)) - 0.5);
+            float warp3 = 0.32 * sin(q.x * 0.85 + at * 0.045 + 4.2);
+
+            float d1 = abs(q.y + 3.45 + warp1 * 1.55);
+            float d2 = abs(q.y + 5.20 + warp2 * 1.85);
+            float d3 = abs(q.y + 2.15 + warp3 * 1.25);
+
+            float c1 = exp(-d1 * d1 * 4.0);
+            float c2 = exp(-d2 * d2 * 3.0) * 0.80;
+            float c3 = exp(-d3 * d3 * 4.4) * 0.68;
+
+            // Fine vertical magnetic striations ("picket-fence" rays) shimmering laterally along each fold.
+            float arc1 = q.x * 3.2 + warp1 * 2.1;
+            float arc2 = q.x * 2.7 + warp2 * 2.4 + 4.7;
+            float ray1 = smoothstep(0.16, 0.90, fbm2(float2(arc1 * 2.6 + at * 0.24, at * 0.08)))
+                       * (0.52 + 0.48 * pow(0.5 + 0.5 * sin(arc1 * 14.0 + at * 1.15 + fbm2(float2(arc1, at * 0.1)) * 4.0), 2.0));
+            float ray2 = smoothstep(0.18, 0.92, fbm2(float2(arc2 * 2.3 - at * 0.20, at * 0.07 + 2.3)))
+                       * (0.50 + 0.50 * pow(0.5 + 0.5 * sin(arc2 * 11.5 - at * 0.95), 2.0));
+            float ray3 = smoothstep(0.22, 0.90, fbm2(float2(q.x * 6.5 + at * 0.18, 1.7 + at * 0.05)));
+
+            // Sharp luminous ~100 km lower border, tall exponential upward veil, and higher-reaching vertical rays.
+            float baseEnv = smoothstep(0.0, 0.085, u) * exp(-u * 2.55);
+            float rayEnv  = smoothstep(0.0, 0.11, u) * exp(-u * 1.55);
+            float dens1 = c1 * (baseEnv * 0.55 + rayEnv * ray1 * 1.25);
+            float dens2 = c2 * (baseEnv * 0.48 + rayEnv * ray2 * 1.15);
+            float dens3 = c3 * (baseEnv * 0.40 + rayEnv * ray3 * 0.90);
+            float dens = dens1 + dens2 + dens3;
+
+            // Physically stratified altitude emission spectrum:
+            //   95-105 km: subtle rose-magenta N2 rim on intense folds
+            //   105-155 km: luminous emerald-green O I (557.7 nm)
+            //   155-210 km: cool teal-cyan transition
+            //   210-300 km: ethereal violet -> deep crimson-plum O I (630.0 nm)
+            float3 coreGreen = lerp(float3(0.14, 0.96, 0.46), skyAurora.rgb * 1.15, 0.35);
+            float3 midTeal   = float3(0.10, 0.70, 0.66);
+            float3 highViol  = float3(0.48, 0.13, 0.72);
+            float3 tipCrim   = float3(0.62, 0.10, 0.34);
+            float3 lowPink   = float3(0.88, 0.18, 0.54);
+
+            float3 aCol = lerp(coreGreen, midTeal, smoothstep(0.22, 0.52, u));
+            aCol = lerp(aCol, highViol, smoothstep(0.46, 0.78, u));
+            aCol = lerp(aCol, tipCrim, smoothstep(0.76, 1.00, u));
+            float pinkEdge = (1.0 - smoothstep(0.04, 0.14, u)) * smoothstep(0.32, 0.75, dens1 + dens2);
+            aCol = lerp(aCol, lowPink, pinkEdge * 0.55);
+
+            acc += aCol * dens;
         }
-        col += acc * skySunCol.w * .12 * saturate(up * 6);
+        col += acc * skySunCol.w * 0.105 * horizFade;
     }
     // Clouds (thin layered).
     if (skyMoonDir.w > 0 && up > 0.0) {
@@ -1239,28 +1345,36 @@ float3 skyColor(float3 d) {
         float st = step(.975 - band * .06, h) * smoothstep(.3, 0, length(frac(sp) - .5));
         col += (mw * .07 + st * .5 * (.3 + band)) * skyMisc.y * saturate(up * 4);
     }
-    // Realistic shooting star (all nighttime scenes): incandescent bolide head, bloom halo, tapered ionization trail.
+    // Realistic shooting star (all nighttime scenes): graceful flight, long ionization trail & lingering afterglow.
     if (skyMisc.x >= 0 && skyMisc.x < 1 && up > 0.01) {
         float t = skyMisc.x;
         float3 a = normalize(skyMeteorA.xyz), b = normalize(skyMeteorB.xyz);
         float bright = max(skyMeteorA.w, 0.5), tint = skyMeteorB.w;
-        float u = t * (0.86 + 0.14 * t);  // subtle apparent acceleration across sky
+        float pathLen = max(length(b - a), 1e-4);
+        float3 moveDir = normalize(b - a);
+        // Active bolide travels across the first 64% of the window; lingering ionization wake fades across 64..100%.
+        float headT = saturate(t / 0.64);
+        float u = headT * (0.88 + 0.12 * headT);
         float3 hp = normalize(lerp(a, b, u));
-        float3 tailDir = normalize(a - b);
+        float3 tailDir = -moveDir;
         float along = dot(d - hp, tailDir);
         float across = length((d - hp) - tailDir * along);
         float distHead = length(d - hp);
-        // Smooth ignite, terminal ionization flare near t = 0.65, clean burnout.
-        float env = smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.72, 1.0, t)) * (0.82 + 0.55 * exp(-pow((t - 0.64) / 0.16, 2.0)));
-        float tailLen = 0.17 * (0.45 + 0.55 * smoothstep(0.0, 0.35, t));
+        float headEnv = smoothstep(0.0, 0.14, headT) * (1.0 - smoothstep(0.78, 1.0, headT))
+                      * (0.85 + 0.55 * exp(-pow((headT - 0.68) / 0.16, 2.0)));
+        float wakeEnv = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.55, 1.0, t));
+        float tailLen = min(pathLen * u + 0.02, 0.34 * (0.45 + 0.55 * smoothstep(0.0, 0.38, headT)));
         float inTail = step(0.0, along) * smoothstep(tailLen, 0.0, along);
-        float core = smoothstep(0.0011, 0.0, across) * exp(-along / 0.052) * inTail;
-        float sheath = smoothstep(0.0024, 0.0, across) * exp(-along / 0.072) * inTail;
-        float head = smoothstep(0.0015, 0.0, distHead) * 2.6 + exp(-distHead * 440.0) * 0.38;
+        // After the head burns out (t > 0.64), the persistent afterglow filament softens and diffuses slowly.
+        float post = saturate((t - 0.58) / 0.42);
+        float coreW = lerp(0.0012, 0.0020, post);
+        float core = smoothstep(coreW, 0.0, across) * exp(-along / 0.115) * inTail;
+        float sheath = smoothstep(lerp(0.0028, 0.0046, post), 0.0, across) * exp(-along / 0.155) * inTail;
+        float head = (smoothstep(0.0016, 0.0, distHead) * 2.5 + exp(-distHead * 420.0) * 0.40) * headEnv;
         float3 headCol = float3(0.95, 0.98, 1.0);
-        float3 wakeCol = lerp(float3(1.0, 0.86, 0.62), float3(0.75, 1.0, 0.88), tint);
-        float3 trailCol = lerp(headCol, wakeCol, saturate(along / 0.065));
-        col += (headCol * head + trailCol * (core * 2.2 + sheath * 0.32)) * env * bright * saturate(up * 6.0);
+        float3 wakeCol = lerp(float3(1.0, 0.84, 0.58), float3(0.68, 1.0, 0.86), tint);
+        float3 trailCol = lerp(headCol, wakeCol, saturate(along / 0.095 + post * 0.65));
+        col += (headCol * head + trailCol * (core * 2.1 + sheath * 0.42) * wakeEnv) * bright * saturate(up * 6.0);
     }
     return col;
 }
@@ -1299,48 +1413,68 @@ float4 PS_Sky(SkyOut i) : SV_Target {
             float2 dx = ddx(uv), dy = ddy(uv), texel = 1 / float2(W, H);
             float4 ph = backdropTex.SampleGrad(linearClamp, uv, dx, dy);
             // Smooth continuous water animation (Yellowstone Lower Falls & river): always driven by unstepped FTIME
-            // with 3-phase Hann advection + monotonic scrolling T_FALLS / T_WATER detail so there are never any jumps.
+            // with 3-phase Hann advection + monotonic scrolling T_FALLS / T_WATER detail so flow is unmistakable.
             float2 an = backdropAnim.SampleGrad(linearClamp, uv, dx, dy).rg;
             if (an.x + an.y > .004) {
                 float t = FTIME, cardPx = 1 / backdropA.z;
                 float2 cuv = card / float2(1280, 600);
-                // River: curved tangent following the Yellowstone gorge bend + smooth multi-octave ripples & shimmer.
+                // River: curved tangent following the Yellowstone gorge bend + crisp downstream currents, sunlit glints & foam trails.
                 if (an.x > .004) {
-                    float bendX = lerp(-0.56, -0.22, smoothstep(0.75, 0.99, cuv.y));
+                    float bendX = lerp(-0.62, -0.24, smoothstep(0.75, 0.99, cuv.y));
                     float2 rDir = normalize(float2(bendX, 1.0)) * texel;
-                    float2 rip = float2(0.55 * sin(1.35 * t + 240 * cuv.y + 1.4 * sin(24 * cuv.x)),
-                                        0.22 * cos(0.95 * t + 32 * cuv.x + 170 * cuv.y));
-                    float2 ruv = uv + rip * cardPx * texel * an.x * 0.65;
-                    float3 rFine = backdropFlow3(ruv, rDir, 8.5, 0.72, dx, dy, t);
-                    float3 rBroad = backdropFlow3(ruv, rDir, 16.0, 0.38, dx, dy, t + 0.17);
-                    float3 river = lerp(rFine, rBroad, 0.42);
+                    float2 perp = float2(-rDir.y, rDir.x);
+                    float alongR = cuv.y * 1.15 - cuv.x * 0.45;
+                    float acrossR = cuv.x * 1.15 + cuv.y * 0.45;
+                    float2 rip = float2(0.85 * sin(2.1 * t + 210 * alongR + 1.8 * sin(34 * acrossR)),
+                                        0.38 * cos(1.65 * t + 42 * acrossR + 165 * alongR));
+                    float2 ruv = uv + rip * cardPx * texel * an.x * 0.95;
+                    float3 rFine = backdropFlow3(ruv, rDir, 15.0, 0.95, dx, dy, t);
+                    float3 rBroad = backdropFlow3(ruv, rDir, 28.0, 0.52, dx, dy, t + 0.19);
+                    float3 river = lerp(rFine, rBroad, 0.45);
+                    // Monotonic downstream ripples, aerated whitewater foam veins, and crisp cold-water glints.
+                    float n1 = fbm2(float2(acrossR * 72.0, alongR * 22.0 - t * 2.15));
+                    float n2 = fbm2(float2(acrossR * 135.0 + 3.7, alongR * 36.0 - t * 3.10));
+                    float foamVein = smoothstep(0.56, 0.80, n1 * 0.62 + n2 * 0.38);
+                    float plungeFoam = smoothstep(0.86, 0.72, cuv.y) * smoothstep(0.38, 0.72, n1);
+                    float glint = pow(saturate(n2 * 1.25 - 0.18), 5.0) * smoothstep(0.45, 0.78, n1);
                     if (TEX_ON) {
-                        float2 wuv = float2(cuv.x * 22.0 + cuv.y * 8.0, cuv.y * 18.0 - t * 0.52);
-                        float wDetail = matSurf.SampleGrad(wrapAniso, float3(wuv, T_WATER), dx * 24, dy * 18).z;
-                        float wDetail2 = matSurf.SampleGrad(wrapAniso, float3(wuv * 1.85 + float2(0.31, -t * 0.25), T_WATER), dx * 44, dy * 34).z;
-                        float shimmer = (wDetail * 0.6 + wDetail2 * 0.4 - 0.5) * 0.18;
-                        river = saturate(river + shimmer * (0.35 + river));
+                        float2 wuv = float2(acrossR * 28.0, alongR * 18.0 - t * 1.25);
+                        float wDetail = matSurf.SampleGrad(wrapAniso, float3(wuv, T_WATER), dx * 28, dy * 18).z;
+                        float wDetail2 = matSurf.SampleGrad(wrapAniso, float3(wuv * 1.9 + float2(0.31, -t * 0.65), T_WATER), dx * 50, dy * 34).z;
+                        float shimmer = (wDetail * 0.6 + wDetail2 * 0.4 - 0.46) * 0.32;
+                        river = saturate(river + shimmer * (0.28 + river));
                     }
+                    // Subtle cold steel-blue ripple modulation + bright aerated foam ribbons flowing downstream
+                    river = saturate(river + float3(0.08, 0.11, 0.14) * (n1 - 0.48) * 0.55);
+                    river = lerp(river, float3(0.76, 0.82, 0.88), saturate(foamVein * 0.34 + plungeFoam * 0.42));
+                    river = saturate(river + float3(0.85, 0.90, 0.96) * glint * 0.45);
                     ph.rgb = lerp(ph.rgb, river, an.x);
                 }
-                // Waterfall: gravity-accelerated 3-phase Hann flow + monotonic falling white-water filaments.
+                // Waterfall: gravity-accelerated 3-phase Hann cascade + crisp falling whitewater chutes + rising plunge mist.
                 if (an.y > .004) {
                     float dropFrac = saturate((cuv.y - 0.48) / 0.30);
-                    float gravBoost = 0.78 + 0.52 * sqrt(dropFrac + 0.12);
+                    float gravBoost = 0.82 + 0.75 * sqrt(dropFrac + 0.08);
                     float2 fDir = float2(0, 1) * texel;
-                    float3 fFine = backdropFlow3(uv, fDir, 12.0 * gravBoost, 1.15, dx, dy, t);
-                    float3 fCoarse = backdropFlow3(uv, fDir, 22.0 * gravBoost, 0.62, dx, dy, t + 0.23);
-                    float3 falls = lerp(fFine, fCoarse, 0.45);
+                    float3 fFine = backdropFlow3(uv, fDir, 22.0 * gravBoost, 1.55, dx, dy, t);
+                    float3 fCoarse = backdropFlow3(uv, fDir, 38.0 * gravBoost, 0.88, dx, dy, t + 0.23);
+                    float3 falls = lerp(fFine, fCoarse, 0.46);
+                    // High-contrast vertical surging water filaments & billowing aerated plumes (monotonic downward, zero loop jump)
+                    float chuteA = fbm2(float2(cuv.x * 165.0, cuv.y * 16.0 - t * 3.4 * gravBoost));
+                    float chuteB = fbm2(float2(cuv.x * 290.0 + 4.3, cuv.y * 26.0 - t * 4.8 * gravBoost));
+                    float surge = (chuteA * 0.60 + chuteB * 0.40 - 0.46);
                     if (TEX_ON) {
-                        // Monotonic scrolling strands (no phase reset!) give crisp, continuous falling water energy.
-                        float2 s1 = float2(cuv.x * 52.0, cuv.y * 14.0 - t * (1.25 * gravBoost));
-                        float2 s2 = float2(cuv.x * 88.0 + 0.37, cuv.y * 22.0 - t * (1.85 * gravBoost));
-                        float st1 = matSurf.SampleGrad(wrapAniso, float3(s1, T_FALLS), dx * 52, dy * 14).z;
-                        float st2 = matSurf.SampleGrad(wrapAniso, float3(s2, T_FALLS), dx * 88, dy * 22).z;
-                        float strand = (st1 * 0.58 + st2 * 0.42 - 0.48);
-                        float lum = dot(falls, float3(0.299, 0.587, 0.114));
-                        falls = saturate(falls + strand * 0.22 * smoothstep(0.18, 0.75, lum));
+                        float2 s1 = float2(cuv.x * 58.0, cuv.y * 13.0 - t * (1.85 * gravBoost));
+                        float2 s2 = float2(cuv.x * 102.0 + 0.37, cuv.y * 22.0 - t * (2.65 * gravBoost));
+                        float st1 = matSurf.SampleGrad(wrapAniso, float3(s1, T_FALLS), dx * 58, dy * 13).z;
+                        float st2 = matSurf.SampleGrad(wrapAniso, float3(s2, T_FALLS), dx * 102, dy * 22).z;
+                        surge = surge * 0.55 + (st1 * 0.58 + st2 * 0.42 - 0.47) * 0.65;
                     }
+                    float lum = dot(falls, float3(0.299, 0.587, 0.114));
+                    falls = saturate(falls + surge * 0.42 * smoothstep(0.14, 0.68, lum));
+                    // Dynamic plunge-pool spray & billowing aerated white mist near the bottom of the drop
+                    float plunge = smoothstep(0.66, 0.77, cuv.y);
+                    float mist = fbm2(float2(cuv.x * 46.0 + t * 0.18, cuv.y * 28.0 + t * 0.55));
+                    falls = lerp(falls, float3(0.90, 0.93, 0.96), plunge * smoothstep(0.35, 0.78, mist) * 0.38);
                     ph.rgb = lerp(ph.rgb, falls, an.y);
                 }
             }

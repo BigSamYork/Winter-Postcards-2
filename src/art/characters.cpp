@@ -834,21 +834,85 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
 
     // ---------------------------------------------------------------- torso
     float shoulderW = std::fabs(j[LSHOULDER].x);
+    bool isElf = (body == Body::Elf);
+    float swDrape = o.sweater ? 1.12f : 1.0f;  // naturally draping relaxed knit sweaters (Item 5.1)
     V3 chestC{0, mix(j[CHEST].y, j[LSHOULDER].y, .52f), j[CHEST].z - .005f * hs};
-    V3 chestR{shoulderW * .9f * g, (j[LSHOULDER].y - j[CHEST].y) * .78f + .035f * hs, .118f * hs * g};
+    V3 chestR{shoulderW * .9f * g * swDrape, (j[LSHOULDER].y - j[CHEST].y) * .78f + .035f * hs, .118f * hs * g * swDrape};
     if (female) chestR.z *= 1.04f;
     if (K.story) { chestR.x *= 1.04f; chestR.z *= 1.06f; }
     if (body == Body::AdultM && o.beard) { chestR.z *= 1.25f; chestR.x *= 1.08f; } // Santa's round belly
     m.ellipsoid(chestC, chestR, CHEST, coat, .05f * hs * bl).noiseAmp = K.clay;
-    float bellyR = (o.beard ? .19f : .145f) * hs * g;
+    float bellyR = (o.beard ? .19f : .145f) * hs * g * (o.sweater ? 1.09f : 1.0f);
     auto& ab = m.capsule(j[PELVIS] + V3{0, .06f * hs, .01f * hs}, j[CHEST] + V3{0, .02f * hs, 0}, bellyR, bellyR * .96f, PELVIS, coat, .06f * hs * bl, CHEST);
     ab.noiseAmp = K.clay;
     if (o.beard) m.ellipsoid(j[PELVIS] + V3{0, .16f * hs, .06f * hs}, V3{.21f, .2f, .2f} * hs, PELVIS, coat, .08f * hs);
-    float hipW = std::fabs(j[LHIP].x) + .062f * hs;
-    m.ellipsoid(j[PELVIS] + V3{0, -.01f * hs, .025f * hs}, V3{hipW * g * (female ? 1.06f : 1), .105f * hs, .118f * hs * g}, PELVIS,
-                o.coatLong || o.lower == Lower::Robe || o.lower == Lower::Dress ? coat : (o.sweater ? trousers : coat), .05f * hs * bl);
+    float hipW = std::fabs(j[LHIP].x) + .056f * hs;
+    // Realistic anatomical pelvis & rear contour (eliminates the low-hanging bulbous "full diaper" bulge — Item 5.1):
+    // tighter waist-to-hip taper, raised crotch cutoff, and subtle paired left/right gluteal contours over LHIP/RHIP.
+    Paint pelvP = (o.coatLong || isElf || o.lower == Lower::Robe || o.lower == Lower::Dress) ? coat : (o.sweater ? trousers : coat);
+    m.ellipsoid(j[PELVIS] + V3{0, .025f * hs, .004f * hs}, V3{hipW * g * (female ? 1.03f : .98f), .074f * hs, .086f * hs * g}, PELVIS, pelvP, .034f * hs * bl);
+    for (int sd = -1; sd <= 1; sd += 2) {
+        int hbone = sd < 0 ? LHIP : RHIP;
+        V3 gluteC{j[hbone].x * .86f, j[PELVIS].y + .005f * hs, j[PELVIS].z - .022f * hs};
+        m.ellipsoid(gluteC, V3{.066f * (female ? 1.08f : .96f), .068f, .064f * (female ? 1.06f : .95f)} * hs * g, hbone, pelvP, .026f * hs * bl);
+    }
+    // Naturally draping knit sweater overhang & ribbed waist hem stepping physically proud over the trousers (Item 5.1).
+    if (o.sweater && !o.coatLong && o.lower != Lower::Robe && o.lower != Lower::Dress) {
+        float hemY = j[PELVIS].y - .058f * hs;
+        float topR = bellyR * 1.02f, botR = (hipW * 1.08f + .018f * hs) * g;
+        auto& drape = m.capsule({0, j[CHEST].y - .02f * hs, j[PELVIS].z + .004f * hs}, {0, hemY + .022f * hs, j[PELVIS].z + .004f * hs},
+                                topR, botR, PELVIS, coat, .035f * hs, CHEST);
+        drape.priority = .003f; drape.noiseAmp = K.clay + .002f * hs;
+        // Ribbed knit waist hem cuff draping naturally over the hip crest
+        auto& rib = m.torus({0, hemY + .014f * hs, j[PELVIS].z + .004f * hs}, botR * .96f, .020f * hs * g, PELVIS, coat, .009f * hs);
+        rib.priority = .0045f; rib.noiseAmp = .0015f * hs;
+    }
     // Shoulder caps.
-    for (int s = 0; s < 2; s++) m.ellipsoid(j[s ? RSHOULDER : LSHOULDER] + V3{0, -.005f * hs, -.005f * hs}, V3{.062f, .06f, .062f} * hs * g, s ? RSHOULDER : LSHOULDER, coat, .045f * hs * bl);
+    for (int s = 0; s < 2; s++) m.ellipsoid(j[s ? RSHOULDER : LSHOULDER] + V3{0, -.005f * hs, -.005f * hs}, V3{.062f, .06f, .062f} * hs * g * (o.sweater ? 1.08f : 1.0f), s ? RSHOULDER : LSHOULDER, coat, .045f * hs * bl);
+    // Decorative flared hanging elf tunic coat skirt, scalloped collar & brass bells (Item 4.3)!
+    if (isElf && !o.coatLong && o.lower != Lower::Robe && o.lower != Lower::Dress) {
+        float bottom = mix(j[LKNEE].y, j[LHIP].y, .28f);
+        float rTop = hipW * 1.04f * g, rBot = hipW * 1.48f * g;
+        auto& tunic = m.capsule({0, j[PELVIS].y + .03f * hs, j[PELVIS].z + .005f * hs}, {0, bottom + .02f * hs, j[PELVIS].z + .005f * hs},
+                                rTop, rBot, PELVIS, coat, .032f * hs);
+        tunic.exclusive = true; tunic.priority = .003f; tunic.noiseAmp = K.clay;
+        // Hollow out interior underside gently so the flared elf coat visibly hangs free off the thighs without detaching hem!
+        auto& hollow = m.capsule({0, bottom - .015f * hs, j[PELVIS].z + .005f * hs}, {0, j[PELVIS].y - .05f * hs, j[PELVIS].z + .005f * hs},
+                                 rBot * .64f, rTop * .60f, PELVIS, coat, .010f * hs);
+        hollow.subtract = true;
+        // Festive scalloped cream/gold trim along the flared elf coat hem with tiny golden jingle bells!
+        V3 trimCol = o.coatTrim.x > 0 ? o.coatTrim : rgb(0xf4ead2);
+        auto& hemTrim = m.torus({0, bottom + .022f * hs, j[PELVIS].z + .005f * hs}, rBot * .98f, .022f * hs, PELVIS, P(trimCol, M_COTTON), .008f * hs);
+        hemTrim.exclusive = true; hemTrim.priority = .005f;
+        const int nPts = 8;
+        for (int k = 0; k < nPts; k++) {
+            float ang = TAU * k / nPts + .22f;
+            V3 tip{std::sin(ang) * rBot * 1.02f, bottom - .018f * hs, j[PELVIS].z + .005f * hs + std::cos(ang) * rBot * 1.02f};
+            auto& sc = m.ellipsoid(tip + V3{0, .024f * hs, 0}, V3{.032f, .036f, .024f} * hs, PELVIS, P(trimCol, M_FELT), .008f * hs);
+            sc.exclusive = true; sc.priority = .0055f;
+            auto& bll = m.ellipsoid(tip, V3{.014f, .014f, .014f} * hs, PELVIS, P(rgb(0xe8be46), M_GOLD), .004f * hs);
+            bll.exclusive = true; bll.priority = .0065f;
+        }
+        // Decorative scalloped jester-elf collar draped over the shoulders with tiny golden jingle bells!
+        V3 colC{0, j[LSHOULDER].y + .008f * hs, j[CHEST].z};
+        auto& colRing = m.torus(colC, .105f * hs * g, .026f * hs, CHEST, P(o.hat.x > 0 ? o.hat : rgb(0xb81a24), M_FELT), .008f * hs, Q::rx(-.10f));
+        colRing.priority = .006f;
+        for (int k = 0; k < 7; k++) {
+            float ang = TAU * k / 7.f;
+            V3 cp = colC + V3{std::sin(ang) * .155f * hs * g, -.042f * hs, std::cos(ang) * .135f * hs * g};
+            auto& pt = m.ellipsoid(mix(colC, cp, .65f), V3{.032f, .022f, .032f} * hs, CHEST, P(o.hat.x > 0 ? o.hat : rgb(0xb81a24), M_FELT), .007f * hs);
+            pt.priority = .0062f;
+            auto& cb = m.ellipsoid(cp, V3{.013f, .013f, .013f} * hs, CHEST, P(rgb(0xe8be46), M_GOLD), .004f * hs);
+            cb.priority = .0068f;
+        }
+        // Festive fur cuffs at both wrists
+        for (int sd = 0; sd < 2; sd++) {
+            int el = sd ? RELBOW : LELBOW, wr = sd ? RWRIST : LWRIST;
+            V3 wd = normalize(j[wr] - j[el]);
+            auto& cf = m.torus(j[wr] - wd * (.022f * hs), .048f * hs * g, .018f * hs, el, P(trimCol, M_COTTON), .006f * hs, fromTo({0, 1, 0}, wd));
+            cf.priority = .0055f;
+        }
+    }
     // Coat skirt / robe / dress (skinned to the pelvis only).
     if (o.coatLong || o.lower == Lower::Robe || o.lower == Lower::Dress || o.lower == Lower::Skirt) {
         bool full = o.lower == Lower::Robe || o.lower == Lower::Dress;
@@ -986,12 +1050,15 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
     for (int s = 0; s < 2; s++) {
         int sh = s ? RSHOULDER : LSHOULDER, el = s ? RELBOW : LELBOW, wr = s ? RWRIST : LWRIST;
         V3 dir = normalize(j[wr] - j[el]);
-        m.capsule(j[sh], j[el], .054f * hs * g, .046f * hs * g, sh, coat, .03f * hs * bl, el).noiseAmp = K.clay;
+        float slv = o.sweater ? 1.12f : 1.0f;
+        m.capsule(j[sh], j[el], .054f * hs * g * slv, .048f * hs * g * slv, sh, coat, .03f * hs * bl, el).noiseAmp = K.clay;
         if (o.realHead) {
             // End Claudia's knitted cuff cleanly at her wrist crease; realHands() emerges from inside it.
-            m.capsule(j[el], j[wr] - dir * (.022f * hs), .046f * hs * g, .033f * hs * g, el, coat, .025f * hs * bl, wr).noiseAmp = K.clay;
+            m.capsule(j[el], j[wr] - dir * (.022f * hs), .048f * hs * g * slv, .036f * hs * g * slv, el, coat, .025f * hs * bl, wr).noiseAmp = K.clay;
+            if (o.sweater) m.torus(j[wr] - dir * (.028f * hs), .040f * hs * g, .012f * hs, el, coat, .006f * hs, fromTo({0, 1, 0}, dir)).priority = .004f;
         } else {
-            m.capsule(j[el], j[wr], .046f * hs * g, .041f * hs * g, el, coat, .025f * hs * bl, wr).noiseAmp = K.clay;
+            m.capsule(j[el], j[wr], .046f * hs * g * slv, .041f * hs * g * slv, el, coat, .025f * hs * bl, wr).noiseAmp = K.clay;
+            if (o.sweater) m.torus(j[wr] - dir * (.024f * hs), .044f * hs * g, .013f * hs, el, coat, .006f * hs, fromTo({0, 1, 0}, dir)).priority = .004f;
             // Cuff.
             if (o.coatTrim.x > 0 && o.hatKind == Hat::Santa) m.torus(j[wr] - dir * .02f * hs, .047f * hs, .016f * hs, el, P(o.coatTrim, M_COTTON), .005f * hs, fromTo({0, 1, 0}, dir)).priority = .004f;
             // Mitten / hand.
@@ -1009,7 +1076,7 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
         int hp = s ? RHIP : LHIP, kn = s ? RKNEE : LKNEE, an = s ? RANKLE : LANKLE, so = s ? RSOLE : LSOLE;
         float thick = (o.baggySnowPants ? 1.40f : o.lower == Lower::SnowPants ? 1.15f : o.lower == Lower::Leggings ? .9f : 1.f) * g;
         Paint legP = trousers;
-        m.capsule(j[hp] + V3{0, .02f * hs, 0}, j[kn], .084f * hs * thick, .066f * hs * thick, hp, legP, .04f * hs * bl, kn).noiseAmp = K.clay;
+        m.capsule(j[hp] + V3{0, .012f * hs, 0}, j[kn], .078f * hs * thick, .064f * hs * thick, hp, legP, .028f * hs * bl, kn).noiseAmp = K.clay;
         m.capsule(j[kn], j[an] + V3{0, .03f * hs, 0}, .064f * hs * thick, (o.baggySnowPants ? .058f : .046f) * hs * thick, kn, legP, .03f * hs * bl, an).noiseAmp = K.clay;
         if (o.baggySnowPants) {
             // Relaxed knee fabric folds and wide insulated boot-gaiter cuff flaring over winter boots.
@@ -1727,6 +1794,28 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
         m.ellipsoid(hc, V3{.15f, .17f, .15f} * (K.story ? 1.12f : 1.f), 2, f, .06f).noiseAmp = .008f;
         auto& face = m.ellipsoid(hc + V3{0, -.03f, .1f}, V3{.1f, .1f, .07f}, 2, P(rgb(0x8fa3b8), M_SKIN), .03f);
         face.priority = .01f;
+        // Friendly sculpted Yeti nose, warm gentle smile, rosy cheeks & expressive snowy brow tufts (Item 4.4).
+        auto& yNose = m.ellipsoid(hc + V3{0, -.026f, .170f}, V3{.026f, .019f, .022f}, 2, P(rgb(0x7489a0), M_SKIN), .010f);
+        yNose.priority = .015f;
+        for (int sd = -1; sd <= 1; sd += 2) {
+            // Soft nostril dimples & warm friendly brow tufts
+            auto& nos = m.ellipsoid(hc + V3{sd * .011f, -.033f, .184f}, V3{.006f, .005f, .006f}, 2, P(rgb(0x4a596c), M_SKIN), .003f);
+            nos.priority = .018f;
+            auto& brow = m.ellipsoid(hc + V3{sd * .042f, .030f, .156f}, V3{.032f, .015f, .020f}, 2, f, .009f, Q::rz(-sd * .18f));
+            brow.priority = .014f;
+            auto& dimple = m.ellipsoid(hc + V3{sd * .048f, -.058f, .152f}, V3{.018f, .014f, .014f}, 2, P(rgb(0x9ea0b6), M_SKIN), .008f);
+            dimple.paintOnly = true; dimple.priority = .012f;
+        }
+        // Friendly curved smile arc across lower face
+        for (int sm = -3; sm <= 3; sm++) {
+            float u = sm / 3.f;
+            V3 sp = hc + V3{u * .042f, -.072f + u * u * .014f, .163f - u * u * .013f};
+            auto& lip = m.ellipsoid(sp, V3{.011f, .0065f, .008f}, 2, P(rgb(0x3a4252), M_SKIN), .004f);
+            lip.priority = .018f;
+        }
+        // Soft warm lower chin cushion below smile
+        auto& chin = m.ellipsoid(hc + V3{0, -.088f, .154f}, V3{.036f, .016f, .018f}, 2, P(rgb(0x889cb2), M_SKIN), .008f);
+        chin.priority = .013f;
         for (int k = 0; k < 2; k++) {
             int a = 3 + k * 3;
             m.capsule(j[a] + V3{0, .05f, 0}, j[a + 1], .15f, .12f, a, f, .06f, a + 1).noiseAmp = .01f;
@@ -1737,13 +1826,16 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
             m.capsule(j[b + 1], j[b + 2], .1f, .08f, b + 1, f, .04f, b + 2).noiseAmp = .008f;
             m.ellipsoid(j[b + 2] + V3{0, -.07f, .02f}, V3{.07f, .1f, .05f}, b + 2, P(rgb(0x9fb2c4), M_SKIN), .03f).priority = .004f;
         }
-        MeshData eyes;
+        MeshData eyes, lids;
         for (int sd = -1; sd <= 1; sd += 2) {
             V3 c = hc + V3{sd * .04f, .0f, .16f}; float r = K.story ? .02f : .015f;
             eyes.sphere(M4::trs(c, {}, {r, r, r * .7f}), P(rgb(0x0e0b0c), M_EYE), 10, 8);
             eyes.sphere(M4::trs(c + V3{-.3f * r, .3f * r, .6f * r}, {}, V3{1, 1, 1} * (r * .25f)), P({3, 3, 3}, M_LAMP), 6, 4);
+            // Blinking upper eyelid hoods skinned to bone 15 (upstream drops bone 15 by -0.038 * blink(...))!
+            lids.sphere(M4::trs(c + V3{0, r * 1.48f, .0035f}, {}, {r * 1.16f, r * 0.96f, r * 0.85f}), P(rgb(0x889cb2), M_SKIN), 10, 8);
         }
         rigidParts[2].append(eyes, M4{});
+        rigidParts[15].append(lids, M4{});
         break;
     }
     case Beast::Owl: {

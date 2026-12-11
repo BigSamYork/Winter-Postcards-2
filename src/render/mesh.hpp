@@ -45,7 +45,9 @@ enum Mat : uint8_t {
     M_WORKSHOPWALL = 52,// hand-troweled rustic cottage workshop plaster wall (layer 30)
     M_BENCHWOOD = 53,   // seasoned oak carpenter workbench & wainscot planks (layer 31)
     M_LIMESTONE = 54,   // dressed cut-limestone ashlar masonry (layer 32)
-    M_RUNDLESTONE = 55  // coursed alpine Rundle quarry stone masonry (layer 33)
+    M_RUNDLESTONE = 55, // coursed alpine Rundle quarry stone masonry (layer 33)
+    M_SLEIGH = 56,      // Victorian lacquered crimson sleigh panel with gold-leaf filigree (layer 34)
+    M_GIFTWRAP = 57     // photorealistic festive holiday wrapping paper with gold foil motifs (layer 35)
 };
 
 struct Vertex {

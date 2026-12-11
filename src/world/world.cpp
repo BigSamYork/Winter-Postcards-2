@@ -1,6 +1,7 @@
 #include "world.hpp"
 #include "glacier.hpp"
 #include "whale.hpp"
+#include "../motion/sled_hill.hpp"
 #include "../art/actors.hpp"
 #include "../art/characters.hpp"
 #include "../art/whale_model.hpp"
@@ -167,15 +168,15 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
             f.sky.aurora = (k % 5 == 0 ? 0.f : gate) * (.67f + .23f * float(std::sin(in.evening * .37)) + .1f * float(std::sin(in.evening * 1.58)));
         } else f.sky.aurora = .77f + .22f * float(std::sin(in.evening * .081));
     }
-    // Random realistic shooting stars across ALL nighttime scenes (deterministic per seed + time slot).
+    // Random realistic shooting stars across ALL nighttime scenes (rarer, slower, longer lingering trail).
     f.sky.meteor = -1.f;
     if (E.night || E.sky.stars >= 0.10f) {
-        constexpr double kMeteorWindow = 18.0;
+        constexpr double kMeteorWindow = 40.0;
         int slot = int(std::floor(std::max(0.0, in.time) / kMeteorWindow));
         uint32_t mh = shuffleKey(in.seed ^ uint32_t(slot + 1) * 0x6c8e9cf5u ^ uint32_t(in.plate) * 0x27d4eb2du);
-        if ((mh % 100u) < 44u) {
-            double onset = slot * kMeteorWindow + 2.5 + hash01(mh ^ 0x11u) * 12.5;
-            double dur = 0.55 + hash01(mh ^ 0x22u) * 0.45;
+        if ((mh % 100u) < 28u) {
+            double onset = slot * kMeteorWindow + 4.0 + hash01(mh ^ 0x11u) * 31.0;
+            double dur = 1.45 + hash01(mh ^ 0x22u) * 0.65;
             double prog = (in.time - onset) / dur;
             if (prog >= 0.0 && prog < 1.0 && f.lens.horizon > 40.f) {
                 // Compute start/end rays directly in card sky pixels so the meteor is guaranteed visible
@@ -208,7 +209,11 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     // Campfires (visits + permanent canyon fires).
     const GpuMesh* pit = firePit(lib, in.plate, in.style);
     float tf = float(in.time);
-    if (co.fire.z > 0) { float w; V3 p = fireWorld(f.lens, co.fire, w); addFire(f, p, w, tf, in.seed, pit, mini); }
+    if (co.fire.z > 0) {
+        float w; V3 p = fireWorld(f.lens, co.fire, w);
+        if (in.plate == 26 && in.story == int(Story::Sled)) p.y = sledSlopeY(p.x, p.z);
+        addFire(f, p, w, tf, in.seed, pit, mini);
+    }
     for (auto& fi : S.fires) addFire(f, fi.pos, fi.width, tf + .413f * in.plate, 77u + uint32_t(in.plate), pit, mini);
 
     // Chimney smoke and waterfall spray.
@@ -255,6 +260,7 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     // Actors.
     V3 sum{}; int count = 0;
     unsigned lastBody = 0;
+    int crownStarIdx = 0;
     for (auto& a : co.actors) {
         if (a.group == ActorGroup::Cast && a.model <= 8) lastBody = a.model;
         if (a.opacity <= 0.002f) continue;
@@ -282,6 +288,29 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
         for (int b = 0; b < 17; b++) f.bones.push_back(root * a.bones[size_t(b)]);
         Instance inst; inst.boneOffset = off; inst.alpha = a.opacity;
         inst.variation = float((int(a.group) * 37 + int(a.model) * 11 + int(a.member) * 5) % 97) / 97.f + .01f;
+        // Seated Yeti tree stars light up and slowly glow & fade with warm golden starlight (Item 4.5)!
+        if (a.group == ActorGroup::Wildlife && a.model == 8) {
+            static constexpr double kForestSeated[2] = {10.7, 24.8};
+            int sIdx = crownStarIdx++;
+            double age = -1.0;
+            if (in.story == int(Story::Elves)) {
+                age = in.time - kElfStarSeated;
+            } else {
+                double yetiT = (in.story == int(Story::Yeti)) ? in.time
+                    : (in.yetiStart >= 0 ? in.time - in.yetiStart
+                       : (co.guest == int(Guest::Yeti) ? in.time - arrivalStart(in.seed) : -1.0));
+                if (yetiT >= 0.0) age = yetiT - kForestSeated[sIdx & 1];
+            }
+            if (age >= 0.0) {
+                float ignite = smoothstep(0.f, 1.8f, float(age));
+                float phase = float(age) * 1.02f - PI * .5f + float(sIdx) * 2.1f;
+                float breath = .5f + .5f * std::sin(phase);
+                float pulse = .35f + 3.85f * breath * breath;
+                inst.emissive = ignite * pulse;
+                f.lights.push_back({a.world + V3{0, .20f * a.scale, 0}, 2.6f + 1.4f * breath,
+                                    V3{1.9f, 1.42f, .58f} * (.28f + 1.55f * breath) * ignite, .03f});
+            }
+        }
         f.add(m, inst, a.shadow);
         if (a.group != ActorGroup::Village || a.model >= 26) {
             if (a.world.z < -1 && a.world.z > -60) { sum += a.world; count++; }
@@ -304,6 +333,8 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
             const V3 packed = snow * V3{.62f, .67f, .76f};
             const V3 deep = snow * V3{.46f, .52f, .64f};
             const V3 lip = snow * V3{1.05f, 1.05f, 1.04f};
+            auto groundY = [&](float x, float z) { return isCutter ? 0.f : sledSlopeY(x, z); };
+            auto groundN = [&](float x, float z) { return isCutter ? V3{0, 1, 0} : sledSlopeNormal(x, z); };
             auto addRibbon = [&](V3 a, V3 b, float halfW, float y, V3 col, int segs) {
                 V3 dir = normalize(b - a);
                 V3 side{-dir.z, 0, dir.x};
@@ -311,8 +342,10 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
                 for (int k = 0; k <= segs; k++) {
                     float u = k / float(segs);
                     V3 p = mix(a, b, u);
-                    m.add(p - side * halfW + V3{0, y, 0}, {0, 1, 0}, {col, M_SNOW});
-                    m.add(p + side * halfW + V3{0, y, 0}, {0, 1, 0}, {col, M_SNOW});
+                    V3 pL = p - side * halfW, pR = p + side * halfW;
+                    pL.y = groundY(pL.x, pL.z) + y; pR.y = groundY(pR.x, pR.z) + y;
+                    m.add(pL, groundN(pL.x, pL.z), {col, M_SNOW});
+                    m.add(pR, groundN(pR.x, pR.z), {col, M_SNOW});
                 }
                 for (int k = 0; k < segs; k++) {
                     uint32_t i = base + uint32_t(k * 2);
@@ -321,13 +354,15 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
             };
             auto addStamp = [&](V3 c, float yaw, float rx, float rz, float y, V3 col) {
                 V3 dx{std::cos(yaw), 0, -std::sin(yaw)}, dz{std::sin(yaw), 0, std::cos(yaw)};
-                uint32_t ctr = m.add(c + V3{0, y, 0}, {0, 1, 0}, {col, M_SNOW});
+                V3 cc = c; cc.y = groundY(cc.x, cc.z) + y;
+                uint32_t ctr = m.add(cc, groundN(cc.x, cc.z), {col, M_SNOW});
                 const int N = 10;
                 uint32_t ring = uint32_t(m.v.size());
                 for (int k = 0; k < N; k++) {
                     float a = TAU * k / N;
-                    V3 p = c + dx * (std::cos(a) * rx) + dz * (std::sin(a) * rz) + V3{0, y, 0};
-                    m.add(p, {0, 1, 0}, {col, M_SNOW});
+                    V3 p = c + dx * (std::cos(a) * rx) + dz * (std::sin(a) * rz);
+                    p.y = groundY(p.x, p.z) + y;
+                    m.add(p, groundN(p.x, p.z), {col, M_SNOW});
                 }
                 for (int k = 0; k < N; k++) m.tri(ctr, ring + uint32_t(k), ring + uint32_t((k + 1) % N));
             };

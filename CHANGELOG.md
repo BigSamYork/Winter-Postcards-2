@@ -2,6 +2,35 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 14
+- **Critical Visual Bugs, Masking & Yellowstone (`docs/REMAINING-FIXES.md` Items 2.1–2.5):**
+  - **Plate 2 Campfire & Global Audit:** Relocated Plate 2's visiting campfire from `(716, 581)` under `photoTree(731, 556)` into the open snowy clearing at `(455, 495)` (`src/show/show.cpp`, `src/motion/choreo.cpp`); audited all other campfires.
+  - **Split Rock Lighthouse Lantern Mask (Plate 14):** Restored solid alpha coverage across the lantern parapet and cupola finial in `textures/backdrops/lighthouse_wp1_m.jpg` (reproducible via `tools/make_backdrops.py repair_lighthouse`) so aurora no longer bleeds beneath the light.
+  - **Photo-Tree Treetop Lines & Robson Skyline:** Switched `photoTreeAt()` (`shaders/scene.hlsl`) to `linearClamp` with a top-margin alpha taper, zeroed top-border mask pixels in `pine_yosemite_l_m.jpg`, `tools/make_trees.py`, `src/render/backdrop.cpp`, `src/macos/gpu_metal.mm`, and `src/linux/gpu_gl.cpp`, and repaired the overhang snow-face cutout in `robson_ridge_m.jpg`.
+  - **Yellowstone Falls (Plate 1):** Removed the artificial foreground `grandTree` (`src/world/sets.cpp`), tightened `yellowstone_m.jpg` falls/river polygons (`tools/make_backdrops.py`), and overhauled `PS_Sky` (`shaders/scene.hlsl`) for unmistakable continuous waterfall cascade, plunge-pool mist, and flowing gorge river animation.
+  - **Yellowstone Frequency Study & Deck Rebalancing (`studies/r1/s14/yellowstone-frequency-study.md`):** Removed the hard-coded Round-0 Polar Bear opening lock and redundant `{Story::Bears, 29}` duplicate card, balanced `Guest::Bears` cadence, and promoted Yellowstone Falls to signature dwell time (`46–64 s`), lifting Yellowstone from 1.09% to 2.46% screen share (matching peer stories at 2.59%).
+- **Aurora Borealis, Meteors & Water Photorealism (Items 3.1–3.4):**
+  - **Aurora Borealis Study & Overhaul (`studies/r1/s14/aurora-study.md`):** Replaced horizontal noise smears in `shaders/scene.hlsl` with a 24-step perspective-projected volumetric curtain shader featuring folded magnetic draperies, shimmering vertical picket-fence rays, sharp ~100 km lower borders (with subtle N₂ rose-magenta rim), 557.7 nm emerald cores, and 630.0 nm violet-crimson upper tips.
+  - **Meteors / Shooting Stars:** Made meteors rarer (`40 s` window, 28% chance) and slower (`1.45–2.10 s`) with a 2× longer ionization trail and lingering afterglow wake (`src/world/world.cpp`, `shaders/scene.hlsl`).
+  - **Zion Canyon River (Plates 6–9, 15):** Finely subdivided river meshes (`184×152`) and overhauled `wkind == 1` (`shaders/scene.hlsl`) with subtle 3D standing wavelets, crisp directional advected ripples, refracted cobbled shallows, vivid reflections, and boulder/shore foam.
+  - **Glacier Elves Lake Water (Plate 22):** Replaced static `M_ICE` on Lake McDonald with a finely subdivided `M_WATER` mesh reusing the Polar Bear Gerstner wave + wind-chop + shore-lap foam system (`src/world/sets.cpp`, `shaders/scene.hlsl`).
+- **Glacier Elves & Yeti Overhaul (Items 4.1–4.6):**
+  - Clamped all Glacier tree ornaments, garlands, and light strands onto `coneR(y)` (zero floating right-side decorations), scaled up hero striped candy canes, added sculpted 3D velvet ribbon bows, filled bare spots progressively, and fixed elf-leg/light depth clearance (`src/world/glacier.cpp`, `src/motion/choreo.cpp`).
+  - Decoupled Glacier Elf timelines for playful independent choreography and sculpted flared open-hem decorative elf tunic coats with scalloped trim, brass jingle bells, fur cuffs, and scalloped collars (`src/art/characters.cpp`, `src/art/actors.cpp`, `src/motion/choreo.cpp`).
+  - Added a friendly sculpted Yeti nose, curved smile, brow tufts, and bone-15 blinking upper eyelids (`src/art/characters.cpp`); added smooth ignition and breathing glow/fade + dynamic warm point lights to seated `CrownStar`s (`src/world/world.cpp`); documented and implemented conical tree-clearance arm IK (`studies/r1/s14/yeti-arm-motion-study.md`, `polishYetiStarPlacement()` in `src/motion/choreo.cpp`).
+- **Characters, Animals & Story Choreography (Items 5.1–5.3, 6.1–6.3):**
+  - Replaced the bulbous rear pelvis sphere with anatomical hip/gluteal shaping ("full diaper" fix) and added physically overhanging relaxed knit sweaters with ribbed waist/wrist cuffs (`src/art/characters.cpp`).
+  - Completed `studies/r1/s14/horse-anatomy-and-gait-study.md`; rebuilt the Horse (`Village 9`) with a smooth S-arch neck, integrated cheek/throatlatch/muzzle anatomy, continuous under-crest mane volume, and 56 overlapping `M_ANIMALHAIR` mane locks + forelock (`src/art/actors.cpp`); added `polishEquineWalk()` and `enrichReindeerBehavior()` (head turns/tilts, grazing with ground safety & hoof pawing, playful calf hops & antler flicks) in `src/motion/choreo.cpp`.
+  - Updated Santa's Workshop (`performWorkshop()`): train assembly starts with Golden Wheels first, Elf 2 walks exclusively along open floor aisles (zero table clipping), and Elf 2 collects both completed toys to Santa's sack before fresh parts replenish.
+  - Updated Lantern Village Snowman (`Cast 30`, `polishVillageSnowmanBuild()`): kids step close and hand-place every decoration (no throwing), place the Magic Top Hat LAST, and awaken the snowman with a curved smile, blinking eyes, and joyful head motion.
+  - Rescaled Plate 26 `Story::Cutter` snowball cameo fighters from `0.51` to `0.88` to match true perspective.
+- **Hero Scenes, Vehicles & Props Polish (Items 7.1–7.5):**
+  - **Grand Canyon (Plate 16):** Upgraded to `heroChristmasTree` with blinking/sparkling `M_BLINKLAMP` lights, textured `M_GIFTWRAP` linen/tartan/foil presents with 4-loop bows, rustic hand-hewn split-rail cedar rim fence, sandstone rim outcrops, and wind-carved rim snowdrifts (`src/world/sets.cpp`, `src/world/props.cpp`).
+  - **Evergreen Express (Plate 24) & Log Cabins:** Opened the locomotive cab side windows with warm interior lighting exposing the WP1-style engineer (`src/art/actors.cpp`), and split horizontal log courses cleanly around doors & windows with recessed timber casings in `building()` (`src/world/props.cpp`).
+  - **Downhill Skiing (Plate 32):** Added animated 7-bone fluttering knitted skier scarves (`Cast 55..58`) and 6-bone wind-flapping striped slalom flags (`Cast 59..60`).
+  - **Sledding Hill (Plate 26):** Added `src/motion/sled_hill.hpp` (`sledSlopeY`), split `setVariant(26, Story::Sled)`, and conformed terrain, snow tracks, campfires, sleds, and riders to a true downhill sledding slope without affecting `Story::Cutter`.
+  - **Santa's Sleigh (Plate 5 & Wipes):** Generated seamless PBR `sleigh_lacquer` and `gift_wrap` textures (layers 34 & 35, wired across DX11/Metal/GL) and upgraded `santaSleigh()` with Victorian lacquered filigree panels, gilded swan-neck runners, tufted velvet seat, glowing carriage lanterns, and overflowing wrapped gifts.
+
 ### Session 12
 - **Photorealistic Sheep & Motion Study (`Beast::Lamb`, `Cast` 13, `studies/r1/s12/sheep-study.md`):**
   - Fixed the `cast_bind.inc` bone-0 pivot mismatch (`j[0] = (0, 0.34, 0)`) in `src/art/actors.cpp` that previously

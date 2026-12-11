@@ -150,10 +150,10 @@ MeshData villagePerson(unsigned id, Style s) {
         o.apron = true; o.apronColor = rgb(0xefe6d6); o.hatKind = Hat::Beanie; o.hat = rgb(0xb81c24);
         o.hatTrim = rgb(0xe8dcc6); o.scarf = rgb(0xb81c24); o.trousers = rgb(0x34302c); o.seed = 26; return human(G, id, Body::Woman, o, s);
     }
-    case 27: {  // DriverActor: engineer / cutter driver in navy duffel winter coat with wooden toggles
-        Outfit o; o.coat = rgb(0x223046); o.coatStyle = CoatStyle::DuffelToggle; o.coatLong = true;
-        o.hatKind = Hat::Earmuffs; o.hat = rgb(0x4a2e22); o.hatTrim = rgb(0x222222); o.scarf = rgb(0xc8202e);
-        o.scarf2 = rgb(0xf0e6d0); o.trousers = rgb(0x2a2a2e); o.mittens = rgb(0x3a2a20); o.beard = false; o.seed = 27; return human(G, id, Body::AdultM, o, s);
+    case 27: {  // DriverActor: WP1-style railroad engineer / cutter driver in navy winter jacket, striped cap & red scarf
+        Outfit o; o.coat = rgb(0x223856); o.coatStyle = CoatStyle::DuffelToggle; o.coatLong = true;
+        o.hatKind = Hat::Beanie; o.hat = rgb(0x284874); o.hatTrim = rgb(0xe4e8f0); o.scarf = rgb(0xc81c28);
+        o.scarf2 = rgb(0xf4ece0); o.trousers = rgb(0x242834); o.mittens = rgb(0x3a2a20); o.beard = false; o.seed = 27; return human(G, id, Body::AdultM, o, s);
     }
     case 28: {  // Guest: shopper / sled puller in rich crimson fur-trimmed winter parka
         Outfit o; o.coat = rgb(0x9a1e2a); o.coatStyle = CoatStyle::ParkaFurTrim; o.coatTrim = rgb(0xeee6d8); o.coatLong = true;
@@ -363,14 +363,30 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
                 eyes.sphere(M4::trs(pins[2] + V3{sd * .082f, .062f, radii[2] * .92f}, {}, V3{1, 1, 1} * .028f), coalP, 8, 6);
             appendRigid(out, eyes, 11);
         }
-        // Bone 12: 9 small coal pieces forming a warm smile.
+        // Bone 12: flat resting coal mouth (before the Magic Hat brings him to life — Item 6.2).
         {
-            MeshData mouth;
-            for (int q = 0; q < 9; q++) {
-                float a = ((q / 8.f) * 2.f - 1.f) * .54f;
-                mouth.sphere(M4::trs(pins[2] + V3{std::sin(a) * .14f, -.072f - std::cos(a) * .026f + .026f, std::cos(a) * radii[2] * .90f}, {}, V3{1, 1, 1} * .014f), coalP, 6, 4);
+            MeshData restMouth;
+            for (int q = 0; q < 7; q++) {
+                float a = ((q / 6.f) * 2.f - 1.f) * .42f;
+                restMouth.sphere(M4::trs(pins[2] + V3{std::sin(a) * .13f, -.080f, std::cos(a) * radii[2] * .91f}, {}, V3{1, 1, 1} * .0135f), coalP, 6, 4);
             }
-            appendRigid(out, mouth, 12);
+            appendRigid(out, restMouth, 12);
+        }
+        // Bone 13: joyful curved coal smile (activates the moment the Magic Hat is placed last!).
+        {
+            MeshData smileMouth;
+            for (int q = 0; q < 9; q++) {
+                float a = ((q / 8.f) * 2.f - 1.f) * .58f;
+                smileMouth.sphere(M4::trs(pins[2] + V3{std::sin(a) * .148f, -.092f + a * a * .115f, std::cos(a) * radii[2] * .91f}, {}, V3{1, 1, 1} * .0145f), coalP, 6, 4);
+            }
+            appendRigid(out, smileMouth, 13);
+        }
+        // Bone 14: snowy eyelid hoods for happy awakening blinks once the Magic Hat is seated.
+        {
+            MeshData lids;
+            for (int sd = -1; sd <= 1; sd += 2)
+                lids.sphere(M4::trs(pins[2] + V3{sd * .082f, .062f + .034f, radii[2] * .935f}, {}, {.034f, .026f, .028f}), P({.93f, .95f, .98f}, M_SNOW), 8, 6);
+            appendRigid(out, lids, 14);
         }
         out.computeBounds(); return out;
     }
@@ -590,6 +606,46 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
         m.append(wr, M4::trs({.52f, 1.52f, .048f}, Q::rx(PI / 2)));
         return rigidOn(m, 0);
     }
+    case 55: case 56: case 57: case 58: {  // Animated 7-bone fluttering knitted skier scarf (Item 7.3)
+        // Bones 0..6 run along -z (0..0.96 m behind collar), with woven knit stripes and tasseled fringe tip!
+        static const uint32_t cA[4] = {0xc41c26, 0xe8b434, 0x1e6c3c, 0x2662a8};
+        static const uint32_t cB[4] = {0xf4eee0, 0x1e3660, 0xd42228, 0xf2eee6};
+        int ci = int(id - 55);
+        V3 col0 = rgb(cA[ci]), col1 = rgb(cB[ci]);
+        MeshData out;
+        const float segL = .145f;
+        for (int b = 0; b < 7; b++) {
+            MeshData seg;
+            float w = .062f + .004f * b;
+            V3 col = (b & 1) ? col1 : col0;
+            // Ribbed knit cloth segment with slight thickness and curved edges
+            seg.roundBox(M4::translate({0, 0, -segL * .5f}), {w, .011f, segL * .56f}, .007f, P(col, M_KNIT), 2);
+            // Contrasting stripe band across middle of segment
+            seg.roundBox(M4::translate({0, 0, -segL * .5f}), {w * 1.01f, .012f, segL * .14f}, .005f, P((b & 1) ? col0 : col1, M_KNIT), 1);
+            if (b == 6) {  // woven tassel fringes fluttering at the tail end
+                for (int fr = -3; fr <= 3; fr++)
+                    seg.cylinder(M4::trs({fr * .018f, 0, -segL}, Q::rx(-PI / 2)), .0045f, .003f, .095f, P(col1, M_KNIT), 5);
+            }
+            appendRigid(out, seg, b);
+        }
+        out.computeBounds(); return out;
+    }
+    case 59: case 60: {  // Animated 6-bone wind-flapping slalom ski flag (Item 7.3): 59=red, 60=blue
+        // Bone 0 pinned at pole (x=0), bones 1..5 extend along +x across the 0.62 m pennant/banner.
+        V3 col = id == 59 ? rgb(0xd42228) : rgb(0x2058a8);
+        V3 stripe = rgb(0xf4f2ec);
+        MeshData out;
+        const float segW = .115f, halfH = .175f;
+        for (int b = 0; b < 6; b++) {
+            MeshData seg;
+            float taper = 1.f - .06f * b;
+            seg.roundBox(M4::translate({segW * .5f, 0, 0}), {segW * .56f, halfH * taper, .007f}, .004f, P(col, M_CLOTH), 1);
+            // Crisp white horizontal racing stripe across the flag
+            seg.box(M4::translate({segW * .5f, 0, 0}), {segW * .56f, .036f * taper, .009f}, P(stripe, M_CLOTH));
+            appendRigid(out, seg, b);
+        }
+        out.computeBounds(); return out;
+    }
     case 200: case 201: {  // Superior collar knits (rigid to the chest)
         bool child = id == 201; Bind j = bindFor(ActorGroup::Cast, bodyModel);
         float hs = (j[HEAD].y - j[LSOLE].y) / 1.54f;
@@ -608,7 +664,7 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
 MeshData villageProp(unsigned id, Style s) {
     const V3 black = rgb(0x18191b), brass = rgb(0xd9b13b), red = rgb(0x9a1a1a), green = rgb(0x1d4a33);
     switch (id) {
-    case 0: {  // Locomotive body (faces +x). Bone 1: cab regulator lever.
+    case 0: {  // Locomotive body (faces +x). Open side cab windows so WP1 engineer is clearly visible (Item 7.2). Bone 1: regulator lever.
         MeshData out, m;
         m.cylinder(M4::trs({-.9f, 1.55f, 0}, Q::rz(-PI / 2)), .6f, .6f, 3.5f, P(green, M_PAINT), 24);
         for (int k = 0; k < 3; k++) m.torus(M4::trs({-.4f + k * 1.1f, 1.55f, 0}, Q::rz(PI / 2)), .61f, .025f, P(brass, M_GOLD), 24, 6);
@@ -616,17 +672,36 @@ MeshData villageProp(unsigned id, Style s) {
         m.cylinder(M4::translate({1.28f, 2.0f, 0}), .2f, .28f, .45f, P(black, M_METAL), 14);
         m.cylinder(M4::translate({1.28f, 2.45f, 0}), .3f, .24f, .15f, P(black, M_METAL), 14);
         m.sphere(M4::trs({.3f, 2.15f, 0}, {}, {.2f, .2f, .2f}), P(brass, M_GOLD), 12, 8);
-        m.roundBox(M4::translate({-1.9f, 1.85f, 0}), {.75f, .95f, .85f}, .06f, P(green, M_PAINT), 2);
-        m.box(M4::translate({-1.15f, 2.3f, 0}), {.02f, .28f, .5f}, P(rgb(0xffc77a), M_WINDOW));
-        m.roundBox(M4::translate({-1.9f, 2.88f, 0}), {.85f, .07f, .95f}, .05f, P(black, M_METAL), 2);
-        m.roundBox(M4::translate({-1.9f, 2.98f, 0}), {.82f, .06f, .92f}, .06f, P({.93f, .95f, .98f}, M_SNOW), 2);
+        // Open-windowed heritage steam cab (x in [-2.65, -1.15], z in [-0.85, +0.85], y in [0.95, 2.85]):
+        // Lower cab floor, front boiler-backhead wall (with warm firebox glow), lower side wainscoting up to sill (y=1.68),
+        // sturdy corner pillars + brass window trim + handrails, leaving wide open side windows (y=1.68..2.74) exposing the engineer!
+        m.box(M4::translate({-1.90f, 1.04f, 0}), {.76f, .09f, .86f}, P(rgb(0x3a281c), M_WOOD));                   // cab floor
+        m.roundBox(M4::translate({-1.20f, 1.88f, 0}), {.08f, .92f, .84f}, .03f, P(green, M_PAINT), 1);            // front cab wall
+        m.box(M4::translate({-1.29f, 1.48f, 0}), {.03f, .38f, .52f}, P(rgb(0xff9840), M_WINDOW));                 // warm firebox/gauge glow inside cab!
+        m.box(M4::translate({-1.14f, 2.30f, 0}), {.02f, .26f, .50f}, P(rgb(0xffc77a), M_WINDOW));                 // front lookout glass
+        // Lower side wainscoting panels below window sill (y = 0.96..1.68)
+        for (int sd = -1; sd <= 1; sd += 2) {
+            m.roundBox(M4::translate({-1.90f, 1.32f, sd * .81f}), {.74f, .36f, .05f}, .025f, P(green, M_PAINT), 1);
+            m.box(M4::translate({-1.90f, 1.69f, sd * .82f}), {.74f, .03f, .065f}, P(brass, M_GOLD));              // brass windowsill armrest
+            // Front and rear corner pillars framing the wide open engineer cab window
+            m.roundBox(M4::translate({-1.22f, 2.25f, sd * .80f}), {.075f, .58f, .06f}, .02f, P(green, M_PAINT), 1);
+            m.roundBox(M4::translate({-2.56f, 2.25f, sd * .80f}), {.09f, .58f, .06f}, .02f, P(green, M_PAINT), 1);
+            // Upper valance & brass grab rail along cab side
+            m.box(M4::translate({-1.90f, 2.75f, sd * .81f}), {.74f, .08f, .05f}, P(green, M_PAINT));
+            m.cylinder(M4::translate({-2.64f, 1.25f, sd * .84f}), .016f, .016f, 1.30f, P(brass, M_GOLD), 8);
+        }
+        // Rear half-bulkhead on far side + warm cab ceiling lamp illuminating the engineer clearly!
+        m.box(M4::translate({-2.58f, 1.32f, 0}), {.06f, .36f, .80f}, P(green, M_PAINT));
+        m.sphere(M4::trs({-1.85f, 2.72f, 0}, {}, {.14f, .06f, .14f}), P(rgb(0xffe2a8), M_LAMP), 10, 6);
+        m.roundBox(M4::translate({-1.9f, 2.88f, 0}), {.88f, .07f, .96f}, .05f, P(black, M_METAL), 2);
+        m.roundBox(M4::translate({-1.9f, 2.98f, 0}), {.84f, .06f, .93f}, .06f, P({.93f, .95f, .98f}, M_SNOW), 2);
         m.box(M4::translate({.3f, .92f, 0}), {2.6f, .1f, .78f}, P(red, M_PAINT));
         m.sphere(M4::trs({2.72f, 1.5f, 0}, {}, {.08f, .18f, .18f}), P(rgb(0xfff0c0), M_LAMP), 12, 8);
         m.cone(M4::trs({3.05f, .5f, 0}, Q::rz(-1.0f)), .65f, .55f, P(red, M_PAINT), 4);
         // Cylinders and steam chest.
         for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({1.2f, .78f, sd * .62f}, Q::rz(-PI / 2)), .18f, .18f, .7f, P(black, M_METAL), 12);
         appendRigid(out, m, 0);
-        out.signFace(M4::translate({-1.9f, 1.55f, .86f}), .62f, .21f, 17, true, 0);
+        out.signFace(M4::translate({-1.9f, 1.34f, .875f}), .60f, .20f, 17, true, 0);
         MeshData lever; lever.cylinder(M4::trs({-1.46f, 1.34f, .095f}, fromTo({0, 1, 0}, normalize(V3{-1.63f + 1.46f, 1.578f - 1.34f, .007f}))), .02f, .015f, .3f, P(brass, M_GOLD), 6);
         appendRigid(out, lever, 1);
         out.computeBounds(); return out;
@@ -752,43 +827,61 @@ MeshData villageProp(unsigned id, Style s) {
         m.ellipsoid({.42f, 1.44f, 0}, {.34f, .34f, .27f}, 0, coatP(bay), .09f);     // broad muscular chest
         m.ellipsoid({.22f, 1.62f, 0}, {.22f, .16f, .19f}, 0, coatP(bay), .08f);     // withers
         m.ellipsoid({-.56f, 1.44f, 0}, {.36f, .32f, .29f}, 0, coatP(bay), .09f);    // muscular croup/hindquarters
-        // Arched muscular neck tapering cleanly to the throatlatch.
-        m.capsule(h[15] + V3{-.04f, .02f, 0}, h[2], .22f, .175f, 15, coatP(bay), .06f, 2);
-        m.capsule(h[2], h[3], .175f, .145f, 2, coatP(bay), .045f, 3);
-        m.capsule(h[3], h[4] + V3{-.01f, -.02f, 0}, .145f, .112f, 3, coatP(bay), .04f, 4);
-        // Sculpted anatomical equine head (poll, broad forehead, prominent rounded cheek/jowl, slender tapered
-        // nasal bridge, soft velvety muzzle with nostrils & lip cleft, alert curved tulip ears) on bone 13.
-        const V3 poll = h[4] + V3{.02f, -.01f, 0};
-        const V3 brow = h[13] + V3{.04f, .05f, 0};
-        const V3 jowl = h[13] + V3{-.06f, -.09f, 0};
-        const V3 midNose = h[13] + V3{.20f, -.11f, 0};
-        const V3 muzzle = h[13] + V3{.35f, -.28f, 0};
-        m.ellipsoid(poll + V3{.02f, -.02f, 0}, {.095f, .088f, .086f}, 13, coatP(bay), .035f);
-        m.ellipsoid(brow, {.092f, .078f, .092f}, 13, coatP(bay), .03f);             // broad equine forehead
+        // Smooth muscular S-arch carriage-horse neck (Item 5.2, studies/r1/s14/horse-anatomy-and-gait-study.md):
+        // Eliminate the backward h[2].x kink by building a continuous forward-arching crest & full brisket-to-throatlatch
+        // musculature blended cleanly across bones 15 -> 2 -> 3 -> 4!
+        const V3 nBase = {h[15].x - .04f, h[15].y + .06f, 0};
+        const V3 nLow  = {mix(h[15].x, h[3].x, .38f) + .04f, mix(h[15].y, h[3].y, .45f), 0};
+        const V3 nMid  = {h[3].x + .03f, h[3].y + .01f, 0};
+        const V3 nTop  = {h[4].x + .01f, h[4].y - .02f, 0};
+        // Muscular dorsal crest ridge + deeper lower throat/brachiocephalicus muscle
+        m.capsule(nBase + V3{-.08f, .09f, 0}, nLow + V3{-.05f, .06f, 0}, .23f, .195f, 15, coatP(bay), .08f, 2);
+        m.capsule(nLow + V3{-.05f, .06f, 0}, nMid + V3{-.04f, .05f, 0}, .195f, .158f, 2, coatP(bay), .06f, 3);
+        m.capsule(nMid + V3{-.04f, .05f, 0}, nTop + V3{-.03f, .03f, 0}, .155f, .122f, 3, coatP(bay), .05f, 4);
+        // Full ventral neck/windpipe sweep rising gracefully from chest to throatlatch (zero kink!)
+        m.capsule({.52f, 1.44f, 0}, nMid + V3{.06f, -.07f, 0}, .21f, .135f, 15, coatP(bay), .075f, 3);
+        m.capsule(nMid + V3{.06f, -.07f, 0}, h[4] + V3{.04f, -.09f, 0}, .135f, .098f, 3, coatP(bay), .045f, 4);
+
+        // Photorealistic anatomical equine head on bone 13 (true wedge-shaped equine cranium, integrated masseter cheek
+        // & jawline sweeping cleanly into throatlatch, straight tapered nasal bridge, soft square-rounded velvety muzzle).
+        const V3 poll    = h[4] + V3{.02f, .02f, 0};
+        const V3 brow    = h[13] + V3{.03f, .05f, 0};
+        const V3 cheekC  = h[13] + V3{-.03f, -.055f, 0};
+        const V3 midNose = h[13] + V3{.20f, -.10f, 0};
+        const V3 muzzle  = h[13] + V3{.35f, -.255f, 0};
+        m.ellipsoid(poll + V3{.01f, -.02f, 0}, {.105f, .095f, .090f}, 13, coatP(bay), .045f);
+        m.ellipsoid(brow, {.098f, .084f, .096f}, 13, coatP(bay), .038f);             // broad planar equine forehead
+        // Smooth throatlatch bridge tying poll & cheek seamlessly to upper neck (eliminates floating jowl!)
+        m.capsule(poll + V3{-.05f, -.07f, 0}, cheekC + V3{.02f, -.01f, 0}, .096f, .092f, 13, coatP(bay), .042f, 4);
         for (int sd = -1; sd <= 1; sd += 2) {
-            // Prominent rounded masseter cheek / jowl (the defining equine profile curve).
-            m.ellipsoid(jowl + V3{0, 0, sd * .042f}, {.105f, .095f, .058f}, 13, coatP(bay), .032f);
-            // Subtle supraorbital brow ridge over the eyes.
-            m.ellipsoid(brow + V3{.01f, .02f, sd * .072f}, {.042f, .024f, .024f}, 13, coatP(bay), .015f);
+            // Integrated rounded masseter cheek & lower mandible tapering forward smoothly into the chin
+            m.ellipsoid(cheekC + V3{0, 0, sd * .034f}, {.098f, .086f, .064f}, 13, coatP(bay), .042f);
+            m.capsule(cheekC + V3{.02f, -.02f, sd * .030f}, muzzle + V3{-.06f, -.028f, sd * .018f}, .062f, .034f, 13, coatP(bay), .030f);
+            // Subtle supraorbital brow arch over each lateral eye
+            m.ellipsoid(brow + V3{.012f, .024f, sd * .074f}, {.044f, .022f, .024f}, 13, coatP(bay), .016f);
         }
-        // Tapered, flat-sided nasal bridge sloping down at ~48 deg to the muzzle.
-        m.capsule(brow + V3{.02f, -.02f, 0}, midNose, .082f, .062f, 13, coatP(bay), .028f);
-        m.capsule(midNose, muzzle - V3{.03f, -.03f, 0}, .062f, .052f, 13, coatP(bay), .024f);
-        // Sculpted soft velvety muzzle, flared nostrils, upper/lower lip cleft & chin groove.
-        m.ellipsoid(muzzle, {.060f, .054f, .058f}, 13, coatP(rgb(0x281e1a)), .018f).priority = .012f;
-        m.ellipsoid(muzzle + V3{-.048f, -.032f, 0}, {.042f, .032f, .042f}, 13, coatP(rgb(0x281e1a)), .014f).priority = .012f;
+        // Straight-to-gently-tapered equine nasal bridge & facial crest
+        m.capsule(brow + V3{.02f, -.01f, 0}, midNose, .084f, .066f, 13, coatP(bay), .032f);
+        m.capsule(midNose, muzzle - V3{.035f, -.025f, 0}, .066f, .056f, 13, coatP(bay), .028f);
+        // Sculpted soft velvety square-rounded muzzle, upper/lower lip cleft, chin groove & crescent nostrils
+        m.ellipsoid(muzzle, {.066f, .058f, .064f}, 13, coatP(rgb(0x281e1a)), .020f).priority = .012f;
+        m.ellipsoid(muzzle + V3{-.046f, -.036f, 0}, {.046f, .036f, .048f}, 13, coatP(rgb(0x281e1a)), .016f).priority = .012f;
         for (int sd = -1; sd <= 1; sd += 2) {
-            auto& nos = m.ellipsoid(muzzle + V3{-.004f, .016f, sd * .042f}, {.018f, .014f, .014f}, 13, P(rgb(0x16100e), M_SKIN), .005f);
+            auto& nos = m.ellipsoid(muzzle + V3{-.004f, .016f, sd * .045f}, {.020f, .016f, .015f}, 13, P(rgb(0x140e0c), M_SKIN), .005f);
             nos.priority = .018f;
         }
-        // Alert curved tulip-shaped horse ears with concave inner ear bowls.
+        // Alert curved tulip-shaped horse ears with concave inner ear bowls
         for (int sd = -1; sd <= 1; sd += 2) {
-            V3 e0 = poll + V3{-.01f, .05f, sd * .055f};
-            V3 e1 = poll + V3{.01f, .16f, sd * .072f};
-            V3 e2 = poll + V3{.03f, .24f, sd * .054f};
-            m.capsule(e0, e1, .034f, .024f, 13, coatP(bay), .010f);
-            m.capsule(e1, e2, .024f, .009f, 13, coatP(darkBay), .008f);
+            V3 e0 = poll + V3{-.01f, .06f, sd * .056f};
+            V3 e1 = poll + V3{.015f, .17f, sd * .072f};
+            V3 e2 = poll + V3{.038f, .25f, sd * .052f};
+            m.capsule(e0, e1, .036f, .025f, 13, coatP(bay), .010f);
+            m.capsule(e1, e2, .025f, .009f, 13, coatP(darkBay), .008f);
         }
+        // Continuous sculpted dark under-crest mane volume along dorsal ridge (prevents any bald gaps along the neck!)
+        m.capsule(nBase + V3{-.16f, .22f, 0}, nLow + V3{-.14f, .19f, 0}, .065f, .062f, 15, P(dark, M_HAIR), .022f, 2).priority = .008f;
+        m.capsule(nLow + V3{-.14f, .19f, 0}, nMid + V3{-.13f, .17f, 0}, .062f, .056f, 2, P(dark, M_HAIR), .020f, 3).priority = .008f;
+        m.capsule(nMid + V3{-.13f, .17f, 0}, poll + V3{-.07f, .10f, 0}, .056f, .042f, 3, P(dark, M_HAIR), .018f, 4).priority = .008f;
         for (int k = 0; k < 4; k++) {  // hooves: fetlock to ground with angled equine hoof wall & subtle feathering
             V3 crown = h[size_t(7 + k)], fet = L[size_t(4 + 4 * k)];
             m.capsule(fet, crown + V3{0, .02f, 0}, .052f, .058f, 7 + k, coatP(dark), .02f);
@@ -842,30 +935,39 @@ MeshData villageProp(unsigned id, Style s) {
             }
             appendRigid(mesh, lk, bone);
         };
-        // Flowing real-hair mane along the neck crest (20 overlapping locks falling naturally to the side) + forelock!
-        const V3 manePts[4] = {h[15] + V3{-.12f, .19f, 0}, h[2] + V3{-.10f, .14f, 0}, h[3] + V3{-.09f, .12f, 0}, h[4] + V3{-.04f, .09f, 0}};
+        // Lush, thick multi-layered full winter mane (56 overlapping M_ANIMALHAIR tresses across crest + fuller forelock — Item 5.2)!
+        const V3 manePts[4] = {nBase + V3{-.16f, .22f, 0}, nLow + V3{-.14f, .19f, 0}, nMid + V3{-.13f, .17f, 0}, poll + V3{-.05f, .10f, 0}};
         const int maneBones[4] = {15, 2, 3, 4};
         Rng hr(909);
-        for (int k = 0; k < 20; k++) {
-            float u = k / 19.f;
-            float segF = u * 3.f; int si = std::min(2, int(segF)); float sf = segF - si;
-            V3 root = mix(manePts[si], manePts[si + 1], sf);
-            int bone = maneBones[sf < .5f ? si : si + 1];
-            float side = (k % 5 == 0) ? -1.f : 1.f; // mostly cascading down one side like a groomed horse mane
-            float len = (.22f + .12f * std::sin(u * PI)) * hr.range(.85f, 1.15f);
-            float sweep = hr.range(-.04f, .03f);
-            V3 p1 = root + V3{sweep * .5f - .03f, .03f, side * .08f};
-            V3 p2 = root + V3{sweep - .06f, -len * .45f, side * (.14f + .02f * hr.uni())};
-            V3 p3 = root + V3{sweep * 1.4f - .08f, -len, side * (.13f + .03f * hr.uni())};
-            V3 hcol = dark * hr.range(.85f, 1.35f);
-            addHairLock({root, p1, p2, p3}, .028f, .005f, .016f, hcol, bone);
+        for (int layer = 0; layer < 2; layer++) {
+            int nLocks = layer == 0 ? 30 : 26;
+            for (int k = 0; k < nLocks; k++) {
+                float u = (k + .5f * layer) / float(nLocks - 1);
+                u = clamp(u, 0.f, 1.f);
+                float segF = u * 3.f; int si = std::min(2, int(segF)); float sf = segF - si;
+                V3 root = mix(manePts[si], manePts[si + 1], sf);
+                int bone = maneBones[sf < .5f ? si : si + 1];
+                // Richly cascades predominantly to +z (camera-facing side) with abundant locks draping over -z too so zero bald side!
+                float side = (layer == 0) ? ((k % 3 == 0) ? -1.f : 1.f) : ((k % 4 == 0) ? -1.f : 1.f);
+                float baseLen = (layer == 0 ? .26f : .34f) + .14f * std::sin(u * PI);
+                float len = baseLen * hr.range(.85f, 1.18f);
+                float sweep = hr.range(-.05f, .03f);
+                float outZ = (layer == 0 ? .085f : .115f) + .02f * hr.uni();
+                V3 p0 = root + V3{0, .01f, side * .015f};
+                V3 p1 = root + V3{sweep * .5f - .03f, .04f, side * outZ};
+                V3 p2 = root + V3{sweep - .065f, -len * .46f, side * (outZ + .075f)};
+                V3 p3 = root + V3{sweep * 1.4f - .095f, -len, side * (outZ + .055f)};
+                V3 hcol = dark * hr.range(.80f, 1.38f);
+                addHairLock({p0, p1, p2, p3}, layer == 0 ? .040f : .034f, .007f, layer == 0 ? .024f : .019f, hcol, bone);
+            }
         }
-        // Soft forelock draping between the ears over the forehead.
-        for (int k = -1; k <= 1; k++) {
-            V3 f0 = poll + V3{.01f, .06f, k * .018f};
-            V3 f1 = brow + V3{.05f, .07f, k * .026f};
-            V3 f2 = brow + V3{.11f, -.04f, k * .030f};
-            addHairLock({f0, f1, f2}, .024f, .004f, .012f, dark * (1.0f + .1f * std::fabs(float(k))), 13);
+        // Full layered forelock draping richly between the ears over the forehead.
+        for (int k = -3; k <= 3; k++) {
+            float fk = k / 3.f;
+            V3 f0 = poll + V3{.01f, .07f, fk * .038f};
+            V3 f1 = brow + V3{.055f, .08f, fk * .048f};
+            V3 f2 = brow + V3{.125f, -.055f - .025f * (1.f - std::fabs(fk)), fk * .052f};
+            addHairLock({f0, f1, f2}, .030f, .005f, .016f, dark * (1.0f + .12f * std::fabs(fk)), 13);
         }
         // Lush multi-layered real-hair cascading tail (16 long curving tresses from dock bone 14 past bone 6).
         for (int k = 0; k < 16; k++) {
@@ -990,9 +1092,9 @@ MeshData workshopMesh(unsigned id, Style s) {
         Bind j = bindFor(ActorGroup::Workshop, id == 3 ? 0u : id);
         Outfit o; o.hatKind = Hat::Elf; o.belt = true; o.scarfOn = false; o.coatButtons = true; o.boots = rgb(0x3a2412);
         o.lower = Lower::Trousers; o.mittens = rgb(0xe8dcc6); o.seed = 45 + id;
-        if (id == 0) { o.coat = rgb(0x2f7a3c); o.trousers = rgb(0xb3121b); o.hat = rgb(0xb3121b); o.hatTrim = rgb(0xf2efe6); o.hair = rgb(0x6a3a1a); }
-        else if (id == 1) { o.coat = rgb(0xa8232a); o.trousers = rgb(0x1f6a3c); o.hat = rgb(0x1f6a3c); o.hatTrim = rgb(0xe0b84a); o.hair = rgb(0x8a6a40); o.hairStyle = HairStyle::Ponytail; }
-        else { o.coat = rgb(0x1e4c7c); o.apron = true; o.apronColor = rgb(0xefe6d6); o.trousers = rgb(0xb3121b); o.hat = rgb(0x2f7a3c); o.hatTrim = rgb(0xe0b84a); o.hair = rgb(0x4a2e1a); }
+        if (id == 0) { o.coat = rgb(0x2f7a3c); o.coatTrim = rgb(0xf4ead2); o.trousers = rgb(0xb3121b); o.hat = rgb(0xb3121b); o.hatTrim = rgb(0xf2efe6); o.hair = rgb(0x6a3a1a); }
+        else if (id == 1) { o.coat = rgb(0xa8232a); o.coatTrim = rgb(0xf4e4b8); o.trousers = rgb(0x1f6a3c); o.hat = rgb(0x1f6a3c); o.hatTrim = rgb(0xe0b84a); o.hair = rgb(0x8a6a40); o.hairStyle = HairStyle::Ponytail; }
+        else { o.coat = rgb(0x1e4c7c); o.coatTrim = rgb(0xf4ead2); o.apron = true; o.apronColor = rgb(0xefe6d6); o.trousers = rgb(0xb3121b); o.hat = rgb(0x2f7a3c); o.hatTrim = rgb(0xe0b84a); o.hair = rgb(0x4a2e1a); }
         return buildHuman(Body::Elf, o, s, &j).mesh;
     }
     // Tree props: bone 1 ladder (ladder-local: side, height, outward); bones 2..16 ornaments hung at their hook.

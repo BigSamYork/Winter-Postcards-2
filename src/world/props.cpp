@@ -253,18 +253,56 @@ MeshData building(Style s, const BuildingOpts& o, std::vector<LightOut>* lights,
     MeshData m; Rng r(o.seed); const bool mn = mini(s);
     float w = o.w, d = o.d, H = o.h * o.floors;
     float bevel = mn ? .06f : .12f;
+    // Precompute door & front-window openings so log walls split cleanly around every opening (no logs across glass — Item 7.2!).
+    std::vector<float> doors;
+    if (o.units >= 2) doors = {-w * .25f, w * .25f}; else doors = {o.shopfront ? -w * .32f : 0.f};
+    auto nearDoor = [&](float x) { for (float dx : doors) if (std::fabs(x - dx) <= .8f) return true; return false; };
+    struct Opening { float x0, x1, y0, y1; };
+    std::vector<Opening> frontOpen;
+    if (o.logs) {
+        const float lift = o.decks ? .5f : 0.f;
+        for (float dx : doors) frontOpen.push_back({dx - .54f, dx + .54f, lift, 2.22f + lift});
+        for (int f = 0; f < o.floors; f++) {
+            float y = f * o.h + (f == 0 ? 1.4f : o.h * .55f);
+            if (o.shopfront && f == 0) {
+                frontOpen.push_back({w * .12f - w * .25f - .08f, w * .12f + w * .25f + .08f, 1.3f - .83f, 1.3f + .83f});
+            } else {
+                int nw = std::max(2, int(w / 2.6f));
+                float hh = (f > 0 && o.flatRoof) ? 1.5f : 1.0f;
+                for (int k = 0; k < nw; k++) {
+                    float x = nw == 2 ? (k ? 1 : -1) * w * .28f : -w / 2 + w * (k + .5f) / nw;
+                    if (!nearDoor(x) || f > 0) frontOpen.push_back({x - .48f, x + .48f, y - hh * .5f - .08f, y + hh * .5f + .08f});
+                }
+            }
+        }
+    }
     // Walls.
     if (o.logs) {
         int rows = int(H / .26f);
         for (int k = 0; k < rows; k++) {
             float y = .13f + k * .26f;
             V3 c = o.wall * r.range(.85f, 1.1f);
-            m.cylinder(M4::trs({-w / 2 - .15f, y, d / 2}, Q::rz(-PI / 2)), .14f, .14f, w + .3f, P(c, M_WOOD), 10, true);
+            // Split front log cleanly around all door & window openings so zero logs ever cross glass!
+            std::vector<std::pair<float, float>> segs = {{-w / 2 - .15f, w / 2 + .15f}};
+            for (const auto& op : frontOpen) {
+                if (y + .14f <= op.y0 || y - .14f >= op.y1) continue;
+                std::vector<std::pair<float, float>> next;
+                for (auto [a, b] : segs) {
+                    if (op.x1 <= a || op.x0 >= b) { next.push_back({a, b}); continue; }
+                    if (a < op.x0 - .02f) next.push_back({a, op.x0});
+                    if (b > op.x1 + .02f) next.push_back({op.x1, b});
+                }
+                segs.swap(next);
+            }
+            for (auto [a, b] : segs) {
+                if (b - a > .04f)
+                    m.cylinder(M4::trs({a, y, d / 2}, Q::rz(-PI / 2)), .14f, .14f, b - a, P(c, M_WOOD), 10, true);
+            }
             m.cylinder(M4::trs({-w / 2 - .15f, y, -d / 2}, Q::rz(-PI / 2)), .14f, .14f, w + .3f, P(c, M_WOOD), 10, true);
             m.cylinder(M4::trs({w / 2, y + .13f, d / 2 + .15f}, Q::rx(-PI / 2)), .14f, .14f, d + .3f, P(c, M_WOOD), 10, true);
             m.cylinder(M4::trs({-w / 2, y + .13f, d / 2 + .15f}, Q::rx(-PI / 2)), .14f, .14f, d + .3f, P(c, M_WOOD), 10, true);
         }
-        m.box(M4::translate({0, H / 2, 0}), {w / 2 - .05f, H / 2, d / 2 - .05f}, P(o.wall * .6f, M_WOOD));
+        m.box(M4::translate({0, H / 2, -.02f}), {w / 2 - .06f, H / 2, d / 2 - .07f}, P(o.wall * .55f, M_WOOD));
     } else {
         m.roundBox(M4::translate({0, H / 2, 0}), {w / 2, H / 2, d / 2}, bevel, P(o.wall, o.brick ? M_BRICK : o.wallMat), 2);
         // Corner trims and a plinth.
@@ -303,16 +341,21 @@ MeshData building(Style s, const BuildingOpts& o, std::vector<LightOut>* lights,
         m.cylinder(M4::translate({cx, H + rh * 1.4f + .45f, -d * .12f}), .09f, .08f, .25f, P(rgb(0x8a4a32), M_STONE), 8);
     }
     // Door(s), with an entry deck and steps when asked.
-    std::vector<float> doors;
-    if (o.units >= 2) doors = {-w * .25f, w * .25f}; else doors = {o.shopfront ? -w * .32f : 0.f};
     for (float doorX : doors) {
         const float lift = o.decks ? .5f : 0.f;
-        m.box(M4::translate({doorX, 1.05f + lift, d / 2 + .04f}), {.48f, 1.05f, .05f}, P(o.door, M_PAINT));
-        m.box(M4::translate({doorX, 2.18f + lift, d / 2 + .06f}), {.58f, .07f, .07f}, P(o.trim, M_PAINT));
-        m.sphere(M4::trs({doorX + .3f, 1.0f + lift, d / 2 + .1f}, {}, V3{.035f, .035f, .035f}), P(rgb(0xd9b13b), M_GOLD), 8, 6);
+        const float dz = o.logs ? .10f : 0.f;
+        if (o.logs) {
+            // Deep timber door jamb casings & heavy header lintel sealing log ends cleanly
+            for (int sd = -1; sd <= 1; sd += 2)
+                m.box(M4::translate({doorX + sd * .52f, 1.08f + lift, d / 2 + .06f}), {.055f, 1.08f, .12f}, P(o.trim * .85f, M_WOOD));
+            m.box(M4::translate({doorX, 2.20f + lift, d / 2 + .07f}), {.62f, .075f, .13f}, P(o.trim * .85f, M_WOOD));
+        }
+        m.box(M4::translate({doorX, 1.05f + lift, d / 2 + .04f + dz * .3f}), {.48f, 1.05f, .05f}, P(o.door, M_PAINT));
+        m.box(M4::translate({doorX, 2.18f + lift, d / 2 + .06f + dz * .5f}), {.58f, .07f, .07f}, P(o.trim, M_PAINT));
+        m.sphere(M4::trs({doorX + .3f, 1.0f + lift, d / 2 + .1f + dz * .3f}, {}, V3{.035f, .035f, .035f}), P(rgb(0xd9b13b), M_GOLD), 8, 6);
         if (o.wreath) {
             MeshData wr = wreath(s, .26f);
-            m.append(wr, M4::trs({doorX, 1.6f + lift, d / 2 + .1f}, Q::rx(PI / 2)));
+            m.append(wr, M4::trs({doorX, 1.6f + lift, d / 2 + .1f + dz * .35f}, Q::rx(PI / 2)));
         }
         if (o.decks) {
             const float top = .55f, half = std::min(1.6f, w * .2f), deep = 1.8f, z0 = d / 2 + deep / 2;
@@ -332,14 +375,27 @@ MeshData building(Style s, const BuildingOpts& o, std::vector<LightOut>* lights,
             }
         }
     }
-    auto nearDoor = [&](float x) { for (float dx : doors) if (std::fabs(x - dx) <= .8f) return true; return false; };
-    // Windows (lit).
+    // Windows (lit) — deep recessed timber casings on log buildings so glass & muntins sit cleanly proud of log walls!
     auto window = [&](float x, float y, float ww, float hh) {
-        m.box(M4::translate({x, y, d / 2 + .02f}), {ww / 2 + .08f, hh / 2 + .08f, .04f}, P(o.trim, M_PAINT));
-        m.box(M4::translate({x, y, d / 2 + .05f}), {ww / 2, hh / 2, .02f}, P(o.lit ? rgb(0xffc77a) : rgb(0x30384a), o.lit ? M_WINDOW : M_GLOSSY));
-        m.box(M4::translate({x, y, d / 2 + .075f}), {.025f, hh / 2, .02f}, P(o.trim, M_PAINT));
-        m.box(M4::translate({x, y, d / 2 + .075f}), {ww / 2, .025f, .02f}, P(o.trim, M_PAINT));
-        m.box(M4::translate({x, y - hh / 2 - .1f, d / 2 + .12f}), {ww / 2 + .12f, .05f, .12f}, P(SNOW, M_SNOW));
+        if (o.logs) {
+            // Architectural recessed log-cabin window casing: vertical jambs, deep header lintel, projecting sill,
+            // clean glowing recessed glass, crisp 4-pane muntins & snow-drifted sill ledge!
+            V3 casCol = o.trim * .88f;
+            for (int sd = -1; sd <= 1; sd += 2)
+                m.box(M4::translate({x + sd * (ww * .5f + .055f), y, d / 2 + .06f}), {.055f, hh * .5f + .08f, .12f}, P(casCol, M_WOOD));
+            m.box(M4::translate({x, y + hh * .5f + .065f, d / 2 + .07f}), {ww * .5f + .14f, .065f, .13f}, P(casCol, M_WOOD));
+            m.box(M4::translate({x, y - hh * .5f - .06f, d / 2 + .09f}), {ww * .5f + .15f, .055f, .15f}, P(casCol, M_WOOD));
+            m.box(M4::translate({x, y, d / 2 + .06f}), {ww * .5f, hh * .5f, .02f}, P(o.lit ? rgb(0xffc77a) : rgb(0x30384a), o.lit ? M_WINDOW : M_GLOSSY));
+            m.box(M4::translate({x, y, d / 2 + .09f}), {.028f, hh * .5f, .022f}, P(o.trim, M_WOOD));
+            m.box(M4::translate({x, y, d / 2 + .09f}), {ww * .5f, .028f, .022f}, P(o.trim, M_WOOD));
+            m.roundBox(M4::translate({x, y - hh * .5f - .01f, d / 2 + .175f}), {ww * .5f + .14f, .042f, .075f}, .025f, P(SNOW, M_SNOW), 1);
+        } else {
+            m.box(M4::translate({x, y, d / 2 + .02f}), {ww / 2 + .08f, hh / 2 + .08f, .04f}, P(o.trim, M_PAINT));
+            m.box(M4::translate({x, y, d / 2 + .05f}), {ww / 2, hh / 2, .02f}, P(o.lit ? rgb(0xffc77a) : rgb(0x30384a), o.lit ? M_WINDOW : M_GLOSSY));
+            m.box(M4::translate({x, y, d / 2 + .075f}), {.025f, hh / 2, .02f}, P(o.trim, M_PAINT));
+            m.box(M4::translate({x, y, d / 2 + .075f}), {ww / 2, .025f, .02f}, P(o.trim, M_PAINT));
+            m.box(M4::translate({x, y - hh / 2 - .1f, d / 2 + .12f}), {ww / 2 + .12f, .05f, .12f}, P(SNOW, M_SNOW));
+        }
         if (o.lit) pushLight(lights, place, {x, y, d / 2 + .8f}, V3{1.f, .62f, .3f} * .5f, 4.5f, .05f);
     };
     for (int f = 0; f < o.floors; f++) {
@@ -412,16 +468,48 @@ MeshData lamppost(Style s, float h, std::vector<LightOut>* lights, const M4* pla
 }
 
 MeshData fence(Style s, float L, float h, uint32_t seed, V3 c) {
-    MeshData m; Rng r(seed); int posts = std::max(2, int(L / 1.6f) + 1);
+    // Rustic weathered split-rail timber fence with irregular hand-hewn cedar posts, iron tie bolts, organic rails & wind-sculpted snow ledges (Item 7.1).
+    MeshData m; Rng r(seed); int posts = std::max(2, int(L / 1.55f) + 1);
+    std::vector<float> postX(posts, 0.f);
     for (int k = 0; k < posts; k++) {
         float x = -L / 2 + L * k / (posts - 1);
-        m.roundBox(M4::trs({x, h / 2, 0}, Q::rz(r.range(-.04f, .04f))), {.05f, h / 2, .05f}, .015f, P(c * r.range(.85f, 1.1f), M_WOOD), 1);
-        m.sphere(M4::trs({x, h + .02f, 0}, {}, {.07f, .05f, .07f}), P(SNOW, M_SNOW), 8, 5);
+        postX[size_t(k)] = x;
+        float ph = h * r.range(.96f, 1.07f);
+        float tiltZ = r.range(-.035f, .035f), tiltX = r.range(-.025f, .025f);
+        V3 pc = c * r.range(.80f, 1.12f);
+        // Hewn rough cedar post (M_BARK for natural timber grain & knots)
+        m.cylinder(M4::trs({x, -.05f, 0}, Q::rz(tiltZ) * Q::rx(tiltX)), .068f, .058f, ph + .05f, P(pc, M_BARK), 9);
+        // Iron lag bolt / mortise strap collar near top rail
+        m.cylinder(M4::trs({x, h * .78f, 0}, Q::rz(tiltZ)), .064f, .064f, .035f, P(rgb(0x282626), M_METAL), 8);
+        // Organic wind-drifted snow cap on post top & soft snow mound around base
+        m.sphere(M4::trs({x + .008f, ph + .018f, .005f}, {}, {.078f, .048f, .076f}), P(SNOW, M_SNOW), 10, 6);
+        m.sphere(M4::trs({x, .03f, 0}, {}, {.18f, .085f, .16f}), P(SNOW, M_SNOW), 10, 5);
     }
-    for (int k = 0; k < 2; k++) {
-        float y = h * (.35f + .45f * k);
-        m.roundBox(M4::translate({0, y, .05f}), {L / 2, .04f, .02f}, .01f, P(c, M_WOOD), 1);
-        m.roundBox(M4::translate({0, y + .05f, .05f}), {L / 2, .02f, .035f}, .015f, P(SNOW, M_SNOW), 1);
+    // Hand-hewn split rails spanning bay-to-bay with natural organic sag, taper & uneven snow ledges
+    for (int k = 0; k < posts - 1; k++) {
+        float x0 = postX[size_t(k)], x1 = postX[size_t(k + 1)];
+        for (int rl = 0; rl < 2; rl++) {
+            float y0 = h * (.34f + .44f * rl) + r.range(-.025f, .025f);
+            float y1 = h * (.34f + .44f * rl) + r.range(-.025f, .025f);
+            float sag = r.range(-.028f, -.006f);
+            float zOff = (rl & 1 ? .042f : .036f) + r.range(-.008f, .008f);
+            V3 rc = c * r.range(.78f, 1.14f);
+            std::vector<V3> pts; std::vector<float> rads;
+            for (int q = 0; q <= 6; q++) {
+                float u = q / 6.f;
+                pts.push_back({mix(x0 - .04f, x1 + .04f, u), mix(y0, y1, u) + sag * std::sin(PI * u), zOff + .008f * std::sin(u * PI * 2.f)});
+                rads.push_back(.038f * r.range(.92f, 1.08f));
+            }
+            m.tube(pts, rads, P(rc, M_BARK), 7);
+            // Organic snow pillow perched along the upper edge of each split rail
+            std::vector<V3> spts = pts; std::vector<float> srads;
+            for (size_t q = 0; q < spts.size(); q++) {
+                float u = q / float(spts.size() - 1);
+                spts[q].y += .034f + .012f * std::sin(u * PI * 3.f + k);
+                srads.push_back(.026f * (.65f + .55f * std::sin(PI * u)));
+            }
+            m.tube(spts, srads, P(SNOW, M_SNOW), 6);
+        }
     }
     m.computeBounds(); return m;
 }
@@ -525,10 +613,41 @@ MeshData wreath(Style s, float R) {
 }
 
 MeshData giftBox(Style s, V3 size, V3 paper, V3 ribbon) {
-    MeshData m; m.roundBox(M4::translate({0, size.y, 0}), size, std::min(size.x, size.y) * (mini(s) ? .12f : .2f), P(paper, M_PAINT), 2);
-    m.box(M4::translate({0, size.y, 0}), {size.x * .14f, size.y * 1.01f, size.z * 1.01f}, P(ribbon, M_GLOSSY));
-    m.box(M4::translate({0, size.y, 0}), {size.x * 1.01f, size.y * 1.01f, size.z * .14f}, P(ribbon, M_GLOSSY));
-    for (int sd = -1; sd <= 1; sd += 2) m.sphere(M4::trs({sd * size.x * .2f, size.y * 2.05f, 0}, Q::rz(sd * .5f), {size.x * .22f, size.y * .12f, size.z * .14f}), P(ribbon, M_GLOSSY), 10, 6);
+    // Photorealistic holiday gift box (Item 7.1): textured M_GIFTWRAP woven linen + tartan/gold-foil wrapping paper,
+    // crisp overhanging folded lid, satin cross-ribbons, sculpted 4-loop curled ribbon bow, flowing tails & gift tag!
+    MeshData m;
+    float bev = std::min(size.x, size.y) * (mini(s) ? .08f : .055f);
+    // Main wrapped box body
+    m.roundBox(M4::translate({0, size.y * .92f, 0}), {size.x, size.y * .92f, size.z}, bev, P(paper, M_GIFTWRAP), 2);
+    // Crisp slightly-overhanging separate wrapped gift box lid (adds realistic shadow crease!)
+    float lidH = std::max(.016f, size.y * .22f);
+    m.roundBox(M4::translate({0, size.y * 2.f - lidH, 0}), {size.x * 1.035f, lidH, size.z * 1.035f}, bev * .8f, P(paper * 1.04f, M_GIFTWRAP), 2);
+    // Satin ribbon bands hugging the box & overhanging lid cleanly
+    float rwX = std::max(.012f, size.x * .125f), rwZ = std::max(.012f, size.z * .125f);
+    m.roundBox(M4::translate({0, size.y, 0}), {rwX, size.y * 1.022f, size.z * 1.048f}, .004f, P(ribbon, M_GLOSSY), 1);
+    m.roundBox(M4::translate({0, size.y, 0}), {size.x * 1.048f, size.y * 1.022f, rwZ}, .004f, P(ribbon, M_GLOSSY), 1);
+    // Sculpted multi-loop luxury ribbon bow on top (center knot + 4 angled puffed loops + 2 draped curled tails)
+    float topY = size.y * 2.025f;
+    float bs = std::min(size.x, size.z);
+    m.sphere(M4::trs({0, topY + bs * .11f, 0}, {}, {bs * .14f, bs * .11f, bs * .14f}), P(ribbon, M_GLOSSY), 10, 6);
+    for (int k = 0; k < 4; k++) {
+        float ang = k * PI * .5f + .35f;
+        V3 dir{std::cos(ang), 0, std::sin(ang)};
+        Q rot = Q::ry(-ang) * Q::rz(.46f);
+        m.sphere(M4::trs(dir * (bs * .26f) + V3{0, topY + bs * .14f, 0}, rot, {bs * .28f, bs * .12f, bs * .15f}), P(ribbon, M_GLOSSY), 10, 6);
+        m.sphere(M4::trs(dir * (bs * .18f) + V3{0, topY + bs * .20f, 0}, rot * Q::rz(.35f), {bs * .18f, bs * .09f, bs * .11f}), P(ribbon * 1.08f, M_GLOSSY), 8, 5);
+    }
+    // Two cascading ribbon tails curling softly onto the lid top
+    for (int sd = -1; sd <= 1; sd += 2) {
+        std::vector<V3> tail = {
+            {sd * bs * .06f, topY + bs * .06f, bs * .06f},
+            {sd * bs * .28f, topY + bs * .03f, bs * .38f},
+            {sd * bs * .44f, topY + bs * .01f, bs * .68f},
+        };
+        m.tube(tail, {bs * .055f, bs * .065f, bs * .050f}, P(ribbon, M_GLOSSY), 5);
+    }
+    // Tiny festive cream paper gift tag resting beside the bow
+    m.roundBox(M4::trs({bs * .34f, topY + .006f, -bs * .28f}, Q::ry(.45f)), {bs * .16f, .004f, bs * .10f}, .003f, P(rgb(0xf6f0e2), M_CLOTH), 1);
     m.computeBounds(); return m;
 }
 
@@ -841,11 +960,104 @@ MeshData cutter(Style s, V3 body, V3 trim) {
 }
 
 MeshData santaSleigh(Style s) {
-    MeshData m = cutter(s, rgb(0xa3121b), rgb(0xe0b84a));
-    // Gift sack.
-    m.sphere(M4::trs({0, 1.05f, -.65f}, {}, {.38f, .42f, .3f}), P(rgb(0x7a4a2a), M_CLOTH), 16, 10);
-    MeshData g = giftBox(s, {.12f, .1f, .12f}, rgb(0x2f7a3c), rgb(0xe0b84a)); m.append(g, M4::trs({.2f, 1.25f, -.6f}, Q::ry(.4f)));
-    MeshData g2 = giftBox(s, {.1f, .12f, .1f}, rgb(0x2a5d8f), rgb(0xf2efe6)); m.append(g2, M4::trs({-.18f, 1.3f, -.7f}, Q::ry(-.3f)));
+    // Photorealistic Victorian Santa's Sleigh (Item 7.5): lacquered crimson wood & embossed 24k gold-leaf filigree
+    // panels (M_SLEIGH), ornate swan-neck curled gilded brass runners & scrollwork struts, tufted burgundy velvet seat,
+    // twin glowing brass carriage lanterns, evergreen side garland & overflowing wrapped-gift toy sack!
+    MeshData m;
+    const V3 crimson = rgb(0xa8161e), gold = rgb(0xe4ba48), velvet = rgb(0x52121e), woodDark = rgb(0x3a2416);
+
+    // Ornate swan-neck curled gilded brass runners with decorative S-scroll struts
+    for (int sd = -1; sd <= 1; sd += 2) {
+        std::vector<V3> run;
+        for (int k = 0; k <= 18; k++) {
+            float u = k / 18.f;
+            float z = mix(-1.22f, 1.48f, u);
+            float y = .04f;
+            if (u > .72f) {
+                float c = (u - .72f) / .28f;
+                y = .04f + c * c * .58f;
+                z -= std::max(0.f, c - .70f) * .55f;  // graceful spiral swan-neck curl at tip!
+            }
+            run.push_back({sd * .48f, y, z});
+        }
+        m.tube(run, std::vector<float>(run.size(), .028f), P(gold, M_GOLD), 8);
+        // Sculpted gilded brass curl finial at front runner tip
+        m.torus(M4::trs({sd * .48f, .60f, 1.30f}, Q::ry(PI / 2)), .055f, .018f, P(gold, M_GOLD), 12, 6);
+        // Four curved brass scroll stanchions connecting runner to sleigh bed
+        for (int k = 0; k < 4; k++) {
+            float sz = -.92f + k * .62f;
+            std::vector<V3> st = {
+                {sd * .48f, .05f, sz},
+                {sd * .50f, .24f, sz + .06f},
+                {sd * .46f, .44f, sz - .02f},
+            };
+            m.tube(st, {.022f, .018f, .022f}, P(gold, M_GOLD), 6);
+        }
+        // Horizontal brass undercarriage tie bar
+        m.cylinder(M4::trs({sd * .48f, .34f, -1.0f}, Q::rx(PI / 2)), .016f, .016f, 2.15f, P(gold, M_GOLD), 8);
+    }
+    // Cross-braces tying left & right runners
+    for (float cz : {-.90f, -.10f, .70f})
+        m.cylinder(M4::trs({-.48f, .34f, cz}, Q::rz(-PI / 2)), .016f, .016f, .96f, P(gold, M_GOLD), 8);
+
+    // Sculpted Victorian sleigh hull — textured M_SLEIGH crimson lacquer & 24k gold filigree panels!
+    // Solid wooden under-deck & contoured lower body tub
+    m.roundBox(M4::translate({0, .46f, -.10f}), {.50f, .10f, .92f}, .05f, P(woodDark, M_BENCHWOOD), 2);
+    // Left & right high-profile curved swan-neck sleigh side panels (M_SLEIGH texture!)
+    for (int sd = -1; sd <= 1; sd += 2) {
+        m.roundBox(M4::translate({sd * .50f, .72f, -.16f}), {.055f, .28f, .86f}, .035f, P(crimson, M_SLEIGH), 2);
+        // Swooping elevated rear wing-flare & high front dashboard flare
+        m.roundBox(M4::trs({sd * .51f, .96f, -.86f}, Q::rx(-.32f)), {.052f, .26f, .34f}, .04f, P(crimson, M_SLEIGH), 2);
+        m.roundBox(M4::trs({sd * .51f, .86f,  .66f}, Q::rx( .42f)), {.050f, .24f, .28f}, .04f, P(crimson, M_SLEIGH), 2);
+        // Gilded Victorian curved top molding rail sweeping from back crest to front dashboard
+        std::vector<V3> rail = {
+            {sd * .53f, 1.18f, -1.04f},
+            {sd * .53f, 1.02f, -.62f},
+            {sd * .53f,  .96f, -.05f},
+            {sd * .53f, 1.06f,  .62f},
+            {sd * .53f, 1.00f,  .88f},
+        };
+        m.tube(rail, std::vector<float>(rail.size(), .024f), P(gold, M_GOLD), 8);
+        // Festive pine garland with tiny holly berries draped along the outer sleigh side panel
+        std::vector<V3> gar = {
+            {sd * .565f, .94f, -.72f},
+            {sd * .575f, .80f, -.16f},
+            {sd * .565f, .92f,  .46f},
+        };
+        m.tube(gar, {.034f, .042f, .034f}, P(rgb(0x1b4d2c), M_NEEDLES), 6);
+        for (int b = 0; b < 5; b++) {
+            float u = (b + .5f) / 5.f;
+            V3 bp = mix(gar[0], gar[2], u); bp.y -= .10f * std::sin(PI * u);
+            m.sphere(M4::trs(bp + V3{sd * .028f, 0, 0}, {}, V3{1, 1, 1} * .018f), P(b & 1 ? rgb(0xd41a24) : gold, M_GLOSSY), 6, 4);
+        }
+        // Glowing brass Victorian carriage lantern mounted on front pillar!
+        V3 lp{sd * .54f, 1.12f, .76f};
+        m.cylinder(M4::translate(lp + V3{0, -.14f, 0}), .014f, .014f, .14f, P(gold, M_GOLD), 6);
+        m.cylinder(M4::translate(lp), .058f, .068f, .14f, P(V3{1.8f, 1.35f, .55f}, M_LAMP), 8);
+        m.cone(M4::translate(lp + V3{0, .14f, 0}), .082f, .065f, P(gold, M_GOLD), 8);
+    }
+    // Sweeping lacquered rear transom backrest & curved front dashboard (M_SLEIGH texture!)
+    m.roundBox(M4::trs({0, .92f, -.98f}, Q::rx(-.26f)), {.52f, .34f, .065f}, .045f, P(crimson, M_SLEIGH), 3);
+    m.roundBox(M4::trs({0, .82f,  .74f}, Q::rx( .46f)), {.51f, .28f, .055f}, .04f, P(crimson, M_SLEIGH), 3);
+    m.cylinder(M4::trs({-.52f, 1.04f,  .88f}, Q::rz(-PI / 2)), .028f, .028f, 1.04f, P(gold, M_GOLD), 10);
+    m.cylinder(M4::trs({-.52f, 1.24f, -1.06f}, Q::rz(-PI / 2)), .028f, .028f, 1.04f, P(gold, M_GOLD), 10);
+
+    // Plush tufted burgundy velvet seat & rolled ergonomic backrest cushion with brass buttons
+    m.roundBox(M4::translate({0, .64f, -.22f}), {.45f, .10f, .32f}, .07f, P(velvet, M_CLOTH), 2);
+    m.roundBox(M4::trs({0, .88f, -.52f}, Q::rx(-.18f)), {.44f, .16f, .08f}, .06f, P(velvet, M_CLOTH), 2);
+    for (int k = -2; k <= 2; k++)
+        m.sphere(M4::trs({k * .15f, .90f, -.44f}, {}, V3{1, 1, 1} * .016f), P(gold, M_GOLD), 6, 4);
+
+    // Wooden harness shafts
+    for (int sd = -1; sd <= 1; sd += 2)
+        m.cylinder(M4::trs({sd * .36f, .54f, .78f}, Q::rx(PI / 2 - .05f)), .024f, .020f, 2.35f, P(woodDark, M_WOOD), 6);
+
+    // Overflowing textured burlap/velvet toy sack packed with photorealistic M_GIFTWRAP presents!
+    m.sphere(M4::trs({0, 1.02f, -.74f}, {}, {.44f, .44f, .34f}), P(rgb(0x8a5430), M_CLOTH), 18, 12);
+    m.torus(M4::translate({0, 1.30f, -.74f}), .24f, .032f, P(gold, M_GOLD), 16, 6);
+    m.append(giftBox(s, {.14f, .11f, .13f}, rgb(0x1f6e3c), rgb(0xe4b842)), M4::trs({.20f, 1.22f, -.66f}, Q::ry(.42f) * Q::rz(-.15f)));
+    m.append(giftBox(s, {.12f, .13f, .11f}, rgb(0x245698), rgb(0xf4efe2)), M4::trs({-.19f, 1.26f, -.74f}, Q::ry(-.34f) * Q::rz(.18f)));
+    m.append(giftBox(s, {.11f, .10f, .11f}, rgb(0xb81a24), rgb(0xe8bc44)), M4::trs({.01f, 1.32f, -.78f}, Q::ry(.18f) * Q::rx(.14f)));
     m.computeBounds(); return m;
 }
 
