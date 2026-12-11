@@ -17,6 +17,7 @@
 #pragma warning(pop)
 #include "choreo.hpp"
 #include "binds.hpp"
+#include "gait.hpp"
 
 namespace wp {
 namespace {
@@ -224,6 +225,312 @@ void enrichPolarCubPlay(std::vector<Draw>& out, float t, uint32_t seed) {
     }
 }
 
+// Winter Postcards 2 (3D): expressive Plate 4 snowman (Cast model 14) — slow head turn & tilt (bone 3),
+// 9-piece coal mouth smiling randomly from a flat resting face (bones 4..10), and natural blinking eyelids (11..12).
+void animateSnowmanFace(Draw& d, float t, uint32_t seed) {
+    auto compose = [](const rink::Frame& a, const rink::Frame& b) -> rink::Frame {
+        rink::Frame c;
+        c.r = a.r * b.r;
+        c.offset = a.r(b.offset) + a.offset;
+        return c;
+    };
+    const float r0 = .42f, r1 = .31f, r2 = .22f;
+    const float y0 = r0 * .85f, y1 = y0 + r0 * .8f + r1 * .75f, y2 = y1 + r1 * .8f + r2 * .8f;
+    const V neckPivot{0, y1 + r1 * .78f, 0};
+    // Slow, gentle organic head turn (yaw) and curious left/right tilt (roll/pitch).
+    float ph = float(seed & 255u) * .11f;
+    float headYaw   = .34f * std::sin(t * .31f + ph) * (.65f + .35f * std::cos(t * .13f + ph * .7f));
+    float headTilt  = .16f * std::sin(t * .23f + ph * 1.4f + 1.1f);
+    float headPitch = .07f * std::sin(t * .19f + ph * .9f);
+    rink::Frame headF = attach(neckPivot, neckPivot, ry(headYaw) * rz(headTilt) * rx(headPitch));
+    d.pose.bones[3] = headF;
+
+    // Random smile from a flat face: resting mouth is flat (smile = 0); seeded stochastic windows lift outer/mid coals.
+    const float smileWin = 10.5f;
+    int sSlot = int(std::floor(std::max(0.f, t) / smileWin));
+    uint32_t sh = shuffleKey(seed ^ uint32_t(sSlot + 1) * 0x51a71234u);
+    float smile = 0.f, asym = 0.f;
+    if ((sh % 100u) < 62u) {
+        float start = sSlot * smileWin + 1.2f + hash01(sh ^ 1u) * 2.8f;
+        float hold  = 2.8f + hash01(sh ^ 2u) * 2.6f;
+        smile = ease((t - start) / .85f) * (1.f - ease((t - (start + hold)) / .95f));
+        asym = (hash01(sh ^ 3u) - .5f) * .28f * smile;
+    }
+    for (int k = 4; k <= 10; k++) {
+        float u = (k - 7) / 3.f; // -1..+1 across mouth bones
+        float lift = smile * (.048f * u * u + .005f * (1.f - u * u)) + asym * u * .012f;
+        rink::Frame mF; mF.offset = {0, lift, -std::fabs(u) * .004f * smile};
+        d.pose.bones[size_t(k)] = compose(headF, mF);
+    }
+
+    // Randomized natural blinking (single & occasional double blinks), parented to head bone 3!
+    const float blinkWin = 4.4f;
+    int bSlot = int(std::floor(std::max(0.f, t) / blinkWin));
+    uint32_t bh = shuffleKey(seed ^ uint32_t(bSlot + 1) * 0x7b1a92efu);
+    float bStart = bSlot * blinkWin + 0.6f + hash01(bh ^ 1u) * 2.8f;
+    auto blinkCurve = [](float dt) {
+        return ease(dt / .075f) * (1.f - ease((dt - .095f) / .115f));
+    };
+    float closed = blinkCurve(t - bStart);
+    if ((bh % 4u) == 0u) closed = std::max(closed, blinkCurve(t - (bStart + .28f)));
+    // When open (closed == 0), eyelids tuck flat behind the eye surface (scale y -> 0.04, z -> 0.04); when closed -> 1.0!
+    for (int k = 0; k < 2; k++) {
+        float sd = k ? 1.f : -1.f;
+        V ep{sd * r2 * .36f, y2 + r2 * .23f, r2 * .94f};
+        Rot lidR;
+        float sy = 0.04f + 0.96f * closed;
+        lidR.x = {1, 0, 0}; lidR.y = {0, sy, 0}; lidR.z = {0, 0, 0.05f + 0.95f * closed};
+        rink::Frame lidF = attach(ep, ep + V{0, (1.f - closed) * r2 * .12f, 0}, lidR);
+        d.pose.bones[size_t(11 + k)] = compose(headF, lidF);
+    }
+}
+
+// Winter Postcards 2 (3D): Lantern Village snowman building (Plate 31, Cast model 30) — snowballs remain 100% plain
+// while rolled and stacked (t < 40.8 s); after stacking, the kids step up and place the green garland, 3 coal
+// buttons, eyes, carrot nose, and 9-piece coal smile in sequence (t = 40.8..53.6 s) before the 55 s snowball fight.
+void polishVillageSnowmanBuild(const Scene& s, std::vector<Draw>& out, size_t first) {
+    if (s.story != Story::Village || s.plate != 31) return;
+    float t = float(s.time);
+    int snowIdx = -1, kidIdx[2] = {-1, -1};
+    for (size_t i = first; i < out.size(); i++) {
+        if (out[i].group != Group::Cast) continue;
+        if (out[i].model == 30) snowIdx = int(i);
+        else if (out[i].model == 0 && kidIdx[0] < 0) kidIdx[0] = int(i);
+        else if (out[i].model == 1 && kidIdx[1] < 0) kidIdx[1] = int(i);
+    }
+    if (snowIdx < 0) return;
+    auto& snow = out[size_t(snowIdx)];
+    const V origin = snow.pose.world;
+    const float sc = snow.scale;
+    const V pins[3] = {{0, .39f, 0}, {0, .89f, 0}, {0, 1.32f, 0}};
+    const float rad[3] = {.44f, .345f, .248f};
+    // Decoration pin coordinates in snowman model space (matching actors.cpp case 30):
+    // 6: garland, 7..9: 3 coal buttons, 10: carrot nose, 11: coal eyes, 12: coal smile.
+    const V decPin[7] = {
+        pins[1] + V{0, .28f, .18f},
+        pins[1] + V{0, .12f, rad[1] * .97f},
+        pins[1] + V{0, .00f, rad[1] * .97f},
+        pins[1] + V{0, -.12f, rad[1] * .97f},
+        pins[2] + V{0, .00f, rad[2] * .95f},
+        pins[2] + V{0, .06f, rad[2] * .92f},
+        pins[2] + V{0, -.07f, rad[2] * .90f},
+    };
+    struct DecStep { int bone, kid; float t0, t1; };
+    static constexpr DecStep steps[7] = {
+        { 6, 0, 41.2f, 43.8f}, // Kid 0 wraps green garland around neck
+        { 7, 1, 43.9f, 45.2f}, // Kid 1 places top button
+        { 8, 1, 45.2f, 46.5f}, // Kid 1 places middle button
+        { 9, 1, 46.5f, 47.8f}, // Kid 1 places bottom button
+        {11, 0, 47.8f, 49.6f}, // Kid 0 places coal eyes
+        {10, 1, 49.6f, 51.4f}, // Kid 1 places carrot nose
+        {12, 0, 51.4f, 53.5f}, // Kid 0 places coal mouth
+    };
+    // Hide all decorations underground until their placement turn begins!
+    for (int b = 6; b <= 12; b++) snow.pose.bones[size_t(b)].offset.y = -30.f;
+
+    // During the decorating phase (t in 40.6..54.2), animate the two kids reaching out to attach each decoration!
+    auto worldToSnow = [&](V w) -> V { return (w - origin) * (1.f / sc); };
+    V handWorld[2] = {origin + V{-.35f, .78f, .42f}, origin + V{.35f, .78f, .42f}};
+    if (t >= 40.6f && t < 54.4f && kidIdx[0] >= 0 && kidIdx[1] >= 0) {
+        float enter = ease((t - 40.6f) / 1.1f) * (1.f - ease((t - 53.6f) / .8f));
+        for (int k = 0; k < 2; k++) {
+            auto& kd = out[size_t(kidIdx[k])];
+            V basePos = kd.pose.world;
+            V targetPos = origin + V{k ? .56f : -.56f, 0.f, .64f};
+            V curPos = mix(basePos, targetPos, enter);
+            float faceYaw = std::atan2(origin.x - curPos.x, origin.z - curPos.z);
+            float curYaw = kd.pose.yaw + std::remainder(faceYaw - kd.pose.yaw, 2 * pi) * enter;
+            // Find active reach target for this child right now.
+            V reachW = origin + V{0, .95f * sc, .28f * sc};
+            float reachAmt = 0.f;
+            for (const auto& st : steps) {
+                if (st.kid != k) continue;
+                float u = (t - st.t0) / (st.t1 - st.t0);
+                if (u >= 0.f && u <= 1.15f) {
+                    reachAmt = ease(u / .35f) * (1.f - ease((u - .85f) / .30f));
+                    reachW = origin + decPin[st.bone - 6] * sc;
+                    break;
+                }
+            }
+            // Rebuild child pose cleanly with town::Rig so feet stay planted and active arm reaches to the snowman!
+            town::Rig r(unsigned(k), curPos, curYaw, kd.scale);
+            r.begin({.095f, 0, .02f}, {-.095f, 0, -.02f}, .04f + .06f * reachAmt, .06f + .10f * reachAmt,
+                    (k ? -.05f : .05f) * reachAmt, (k ? -.12f : .12f) * (1.f - .5f * reachAmt), -.10f * reachAmt, 0.f, 0.f);
+            int actHand = k ? 0 : 1; // inner hand closer to snowman
+            V restAct = r.rest(actHand), restOth = r.rest(1 - actHand);
+            V handGoal = mix(restAct, r.local(reachW), reachAmt * enter);
+            handWorld[k] = r.palm(actHand, handGoal);
+            r.palm(1 - actHand, restOth);
+            kd.pose = r.pose;
+        }
+    }
+    for (const auto& st : steps) {
+        if (t < st.t0) continue;
+        int idx = st.bone - 6;
+        if (t >= st.t1) {
+            snow.pose.bones[size_t(st.bone)] = {}; // seated cleanly on snowman!
+        } else {
+            float u = ease((t - st.t0) / (st.t1 - st.t0));
+            V fromPin = worldToSnow(handWorld[st.kid]);
+            V curPin = mix(fromPin, decPin[idx], smoothstep(.15f, .92f, u));
+            snow.pose.bones[size_t(st.bone)] = attach(decPin[idx], curPin, {});
+        }
+    }
+}
+
+// Winter Postcards 2 (3D): Town scene shoppers on Plate 11 (Mountain Avenue) — randomized sidewalk strolling,
+// spontaneous window-shopping pauses, entering glowing shopfront doorways, and emerging carrying festive
+// shopping bags (Cast 32/33) and wrapped Christmas packages (Cast 34)!
+void addTownShoppers(const Scene& s, std::vector<Draw>& out) {
+    if (s.plate != 11 || (s.story != Story::Santa && s.story != Story::Lantern && s.story != Story::Gifts)) return;
+    const V vanish = s.cam.ground(611, 405);
+    const float streetZ = vanish.z;
+    // Four distinct sidewalk shoppers (two per side of Mountain Avenue, using exact Cast binds so joints match 1:1).
+    struct ShopperSpec { unsigned model; float side; float zDoor; float walkLen; float speed; float scale; int carryKind; };
+    const ShopperSpec specs[4] = {
+        {6, -1.f, -13.5f, 11.5f, .86f, 0.98f, 32}, // Adult in burgundy plaid wool coat -> left shop -> red/green bags
+        {0,  1.f, -17.5f, 12.5f, .92f, 1.00f, 33}, // Child in holly-red fur parka -> right shop -> green bag
+        {5, -1.f, -24.0f, 10.5f, .94f, 0.98f, 32}, // Child in evergreen duffel coat -> left shop -> red bag
+        {6,  1.f, -27.5f, 13.0f, .82f, 0.98f, 34}, // Adult shopper -> right shop -> stacked wrapped packages
+    };
+    const float t = float(s.time);
+    for (int idx = 0; idx < 4; idx++) {
+        const auto& sp = specs[idx];
+        uint32_t kh = shuffleKey(s.seed ^ uint32_t(idx + 1) * 0x4a7b2c1du);
+        // Randomized itinerary cycle: stroll in -> window look -> enter door -> inside dwell -> exit with bags -> stroll out.
+        const float period = 36.f + hash01(kh ^ 1u) * 14.f;
+        const float phaseOff = hash01(kh ^ 2u) * period;
+        const float ct = std::fmod(t + phaseOff, period);
+        const float zDoor = sp.zDoor + (hash01(kh ^ 3u) - .5f) * 3.2f;
+        const float dirZ = (kh & 16u) ? 1.f : -1.f;
+        const float zStart = std::clamp(zDoor - dirZ * sp.walkLen, -42.f, -9.5f);
+        const float zEnd   = std::clamp(zDoor + dirZ * sp.walkLen, -42.f, -9.5f);
+        auto sidewalkX = [&](float z) { return sp.side * 6.55f + vanish.x * (z / streetZ); };
+        auto doorX     = [&](float z) { return sp.side * 8.45f + vanish.x * (z / streetZ); };
+
+        // Timeline segments within [0, period]:
+        const float tPause0 = 5.5f + hash01(kh ^ 4u) * 2.0f, tPause1 = tPause0 + 2.4f;
+        const float tDoorArr = 12.5f, tEnterEnd = 15.0f, tExitStart = 21.5f, tExitEnd = 24.0f;
+
+        auto routeAt = [&](float at) -> town::Path {
+            float u = std::fmod(at + phaseOff + period * 10.f, period);
+            if (u < tDoorArr) {
+                // Organic approach with a spontaneous window-shopping pause!
+                float moveT = u < tPause0 ? u : (u < tPause1 ? tPause0 : u - (tPause1 - tPause0));
+                float totalMove = tDoorArr - (tPause1 - tPause0);
+                float f = ease(moveT / totalMove);
+                float z = mix(zStart, zDoor, f);
+                float wander = .24f * std::sin(f * pi * 2.f + hash01(kh ^ 5u) * 6.f);
+                float x = sidewalkX(z) + wander;
+                float yaw = dirZ > 0 ? 0.f : pi;
+                if (u >= tPause0 - .5f && u <= tPause1 + .5f) {
+                    float lookF = ease((u - (tPause0 - .5f)) / .5f) * (1.f - ease((u - tPause1) / .5f));
+                    float shopYaw = sp.side > 0 ? (pi * .5f) : (-pi * .5f);
+                    yaw += std::remainder(shopYaw - yaw, 2 * pi) * lookF;
+                }
+                return {{x, 0, z}, yaw};
+            }
+            if (u < tEnterEnd) {
+                // Turn cleanly into the lit shop doorway and step across threshold.
+                float f = ease((u - tDoorArr) / (tEnterEnd - tDoorArr));
+                float x = mix(sidewalkX(zDoor), doorX(zDoor), f);
+                return {{x, 0, zDoor}, sp.side > 0 ? (pi * .5f) : (-pi * .5f)};
+            }
+            if (u < tExitStart) {
+                return {{doorX(zDoor), 0, zDoor}, sp.side > 0 ? (-pi * .5f) : (pi * .5f)};
+            }
+            if (u < tExitEnd) {
+                // Step back out of the doorway onto the sidewalk holding bags/packages!
+                float f = ease((u - tExitStart) / (tExitEnd - tExitStart));
+                float x = mix(doorX(zDoor), sidewalkX(zDoor), f);
+                return {{x, 0, zDoor}, sp.side > 0 ? (-pi * .5f) : (pi * .5f)};
+            }
+            // Stroll away along the snowy avenue carrying festive purchases.
+            float f = ease((u - tExitEnd) / (period - tExitEnd));
+            float z = mix(zDoor, zEnd, f);
+            float wander = .22f * std::sin(f * pi * 2.f + 1.3f);
+            float x = sidewalkX(z) + wander;
+            float yaw = dirZ > 0 ? 0.f : pi;
+            return {{x, 0, z}, yaw};
+        };
+
+        // Smooth fade inside the shop interior (hidden during dwell inside the building!).
+        float opacity = 1.f;
+        if (ct >= tEnterEnd - .55f && ct <= tExitStart + .55f) {
+            if (ct < tEnterEnd) opacity = 1.f - ease((ct - (tEnterEnd - .55f)) / .55f);
+            else if (ct > tExitStart) opacity = ease((ct - tExitStart) / .55f);
+            else opacity = 0.f;
+        }
+        if (opacity <= 0.01f) continue;
+
+        bool carrying = (ct >= tExitStart);
+        unsigned rigId = sp.model;
+        auto cur = routeAt(t);
+        town::Rig r(rigId, cur.p, cur.yaw, sp.scale);
+        auto gait = town::walkStyle(rigId, s.seed ^ uint32_t(idx * 97), carrying);
+        float spd = sat(len(routeAt(t + .05f).p - routeAt(t - .05f).p) * 10.f);
+        float beat = gait.beat(t, spd), arm = gait.arm * beat, sway = gait.sway * beat;
+        r.begin(r.local(town::walkSole(routeAt, t, 0, gait, .096f * sp.scale)),
+                r.local(town::walkSole(routeAt, t, 1, gait, .096f * sp.scale)),
+                .032f, .062f, .052f * sway, .08f * std::sin(t * .7f + idx) - .07f * sway,
+                .018f * std::sin(t * .65f + idx), .62f * sway, spd);
+        V leftHandW{}, rightHandW{};
+        if (carrying && sp.carryKind == 34) {
+            // Two-handed stacked package carry in front of chest.
+            V boxLocal{0, r.shoulder(0).y - .30f, .27f};
+            leftHandW = r.palm(0, boxLocal + V{.12f, 0, 0});
+            rightHandW = r.palm(1, boxLocal + V{-.12f, 0, 0});
+            V boxW = (leftHandW + rightHandW) * .5f - V{0, .06f, 0};
+            auto& pkg = town::prop(out, 34, boxW, sp.scale, cur.yaw);
+            pkg.opacity = opacity;
+        } else if (carrying) {
+            // Shopping bag(s) swinging gently from hand(s) as shopper walks out of store!
+            leftHandW = r.palm(0, r.walkHand(0, arm * .45f) + V{.04f, -.04f, .02f});
+            rightHandW = r.palm(1, r.walkHand(1, arm * .55f) + V{-.04f, -.03f, .02f});
+            auto& bag1 = town::prop(out, unsigned(sp.carryKind), leftHandW, sp.scale, cur.yaw);
+            bag1.opacity = opacity;
+            if ((kh & 1u) == 0u) {
+                auto& bag2 = town::prop(out, sp.carryKind == 32 ? 33u : 32u, rightHandW, sp.scale * .92f, cur.yaw);
+                bag2.opacity = opacity;
+            }
+        } else {
+            r.palm(0, r.walkHand(0, arm));
+            r.palm(1, r.walkHand(1, arm));
+        }
+        Draw d;
+        d.group = Group::Cast;
+        d.model = sp.model;
+        d.pose = r.pose;
+        d.scale = sp.scale;
+        d.opacity = opacity;
+        out.push_back(d);
+    }
+}
+
+// Winter Postcards 2 (3D): livelier, more playful upper-body & head energy for the snowball-fighting kids (Cast 0/1)
+// while keeping stance boots planted and throwing hands locked on the snowball.
+void enrichSnowballPlay(const Scene& s, std::vector<Draw>& out) {
+    bool fight = (s.story == Story::Snowballs) || (s.story == Story::Village && s.plate == 31 && s.time >= 55.0);
+    if (!fight) return;
+    float t = float(s.time);
+    for (auto& d : out) {
+        if (d.group != Group::Cast || (d.model != 0 && d.model != 1)) continue;
+        float ph = d.model ? 2.15f : 0.45f;
+        const auto& j = town::joints[d.model];
+        // Playful excited ready-bounce, cheeky head tilts, and lively celebration sway.
+        float cheer = std::pow(.5f + .5f * std::sin(t * 1.45f + ph), 5.f);
+        float wiggle = .09f * std::sin(t * 5.2f + ph) * (.35f + .65f * cheer);
+        float headBob = .12f * std::sin(t * 3.4f + ph) * (.4f + .6f * cheer);
+        V chP = d.pose.bones[CHEST](j[CHEST]);
+        Rot chR = rz(wiggle) * rx(-.04f * cheer);
+        d.pose.bones[CHEST].r = d.pose.bones[CHEST].r * chR;
+        d.pose.bones[CHEST].offset = chP - d.pose.bones[CHEST].r(j[CHEST]);
+        V hdP = d.pose.bones[HEAD](j[HEAD]);
+        d.pose.bones[HEAD].r = d.pose.bones[HEAD].r * rz(headBob) * ry(.14f * std::sin(t * 2.1f + ph));
+        d.pose.bones[HEAD].offset = hdP - d.pose.bones[HEAD].r(j[HEAD]);
+    }
+}
+
 void collection(const Scene& s, std::vector<Draw>& out) {
     wildlife(s, out); village(s, out);
     size_t cast = out.size(); town::perform(s, out);
@@ -232,6 +539,11 @@ void collection(const Scene& s, std::vector<Draw>& out) {
     // every planted foot.
     if (s.story == Story::Nativity && s.plate == 4) for (size_t i = cast; i < out.size(); i++) out[i].pose.world.z += kNativityForward;
     if (s.story == Story::Nativity) polishNativityCast(out, cast, float(s.time));
+    if (s.story == Story::Snowman) {
+        for (size_t i = cast; i < out.size(); i++) {
+            if (out[i].group == Group::Cast && out[i].model == 14) animateSnowmanFace(out[i], float(s.time), s.seed);
+        }
+    }
     // Winter Postcards 2 (3D): in Gifts on plate 11, all five roadWalkers and ParcelVisit share AvenueTurn's single
     // cross-street row (py 591), so opposite-direction walkers pass head-on through each other at the frame edge.
     // Give each roadWalker (and walker 2's carried lantern) a fixed rigid z-lane inside the 4 m cross-street gap,
@@ -276,7 +588,13 @@ void collection(const Scene& s, std::vector<Draw>& out) {
     if (s.story == Story::ShoreSkate) superior::perform(s, out, kShoreScarf);
     town::backgroundSnowballs(s, out);
     if (s.story == Story::Pond) town::pond(s, out);
-    if (s.story == Story::Village) { village31::perform(s, out); snowyard::perform(s, out); }
+    if (s.story == Story::Village) {
+        size_t vFirst = out.size();
+        village31::perform(s, out); snowyard::perform(s, out);
+        polishVillageSnowmanBuild(s, out, vFirst);
+    }
+    addTownShoppers(s, out);
+    enrichSnowballPlay(s, out);
     town::dressClaudia(s.seed, out);
 }
 
@@ -405,6 +723,21 @@ void choreograph(const ChoreoIn& in, ChoreoOut& o) {
                     d.scale *= 1.24f;
                 }
             }
+        }
+        // Winter Postcards 2 (3D): biomechanical walking gait post-solver (distinct Adult vs. Child gaits,
+        // per-person archetypes, ankle heel-strike/toe-off rocker on lifted feet only, hip-shoulder counter-rotation).
+        auto makeRot = [](float x, float y, float z) { return ry(y) * rx(x) * rz(z); };
+        for (auto& d : draws) {
+            bool isHuman = (d.group == Group::Cast && (d.model <= 8 || (d.model >= 22 && d.model <= 24)))
+                        || (d.group == Group::Village && ((d.model >= 26 && d.model <= 29) || d.model == 34 || d.model == 35))
+                        || (d.group == Group::Workshop && d.model <= 1);
+            if (!isHuman) continue;
+            // Skip skaters, seated sleigh/train riders, and Peek rooftop figure.
+            if (s.story == Story::ShoreSkate || s.story == Story::Pond || s.story == Story::Sleigh || s.story == Story::Express || s.story == Story::Peek) continue;
+            if (s.story == Story::Cutter && d.group == Group::Village && d.model == 27) continue;
+            auto bArr = bindOf(groupOf(d.group), d.model);
+            Bind bj; for (size_t k = 0; k < 19; k++) bj[k] = bArr[k];
+            applyBiomechanicalGait(d.pose.bones.data(), bj, float(s.time), s.seed, int(groupOf(d.group)), d.model, d.scale, makeRot);
         }
         unsigned members[4][256]{};
         for (auto& d : draws) d.member = members[int(d.group)][d.model & 255]++;

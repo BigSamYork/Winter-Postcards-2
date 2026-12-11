@@ -165,18 +165,66 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
         M4 back = M4::rotate(Q::ry(PI / 2));
         MeshData out; out.append(mm, back); out.computeBounds(); return out;
     }
-    case 14: {  // animated snowman (plate 4): arms 1/2, smile 4..10, eyelids 11/12
-        // The body is built without its static twig arms: the animated ones below replace them.
-        MeshData out; MeshData body = snowman(s, 14, 1.f, true, rgb(0xc8202e), false);
+    case 14: {  // animated snowman (plate 4): bone 0 body/buttons/scarf, 1/2 twig arms, 3 articulated head/hat/eyes/nose,
+                // bones 4..10 mouth coal pieces (9 small pieces, flat at rest -> random smile), 11/12 blinking eyelids
+        const bool mn = s == Style::Miniature;
+        const float r0 = .42f, r1 = .31f, r2 = .22f;
+        const float y0 = r0 * .85f, y1 = y0 + r0 * .8f + r1 * .75f, y2 = y1 + r1 * .8f + r2 * .8f;
+        const Paint snowP = P({.93f, .95f, .98f}, M_SNOW), coalP = P(rgb(0x141414), M_GLOSSY);
+        const V3 scarfCol = rgb(0xc8202e);
+        MeshData out;
+        // Bone 0: lower & middle snowballs, 3 coal buttons, red knit scarf + tail.
+        MeshData body;
+        body.sphere(M4::trs({0, y0, 0}, {}, {r0, r0 * .92f, r0}), snowP, 28, 16);
+        body.sphere(M4::trs({0, y1, 0}, {}, {r1, r1 * .95f, r1}), snowP, 24, 14);
+        for (int q = 0; q < 3; q++)
+            body.sphere(M4::trs({0, y1 + r1 * (.45f - q * .4f), r1 * .96f}, {}, V3{1, 1, 1} * (r1 * .09f)), coalP, 8, 6);
+        body.torus(M4::translate({0, y1 + r1 * .78f, 0}), r1 * .72f, r1 * .16f, P(scarfCol, M_KNIT), 20, 8);
+        body.roundBox(M4::trs({r1 * .5f, y1 + r1 * .3f, r1 * .75f}, Q::rz(.2f)), {r1 * .14f, r1 * .4f, r1 * .05f}, r1 * .04f, P(scarfCol, M_KNIT), 2);
         appendRigid(out, body, 0);
+        // Bones 1 & 2: animated twig arms.
         for (int k = 0; k < 2; k++) {
             float side = k ? 1.f : -1.f; V3 a{side * .24f, .98f, .02f}, b = a + V3{side * .4f, .26f, .05f};
             MeshData arm; arm.tube({a, mix(a, b, .5f) + V3{0, .03f, 0}, b}, {.02f, .016f, .01f}, P(rgb(0x4a3526), M_BARK), 5);
             V3 c = mix(a, b, .7f); arm.tube({c, c + V3{side * .08f, .12f, 0}}, {.01f, .006f}, P(rgb(0x4a3526), M_BARK), 4);
             appendRigid(out, arm, 1 + k);
         }
+        // Bone 3: articulated head snowball, top hat, textured carrot nose, rosy cheek dimples & glossy coal eyes!
+        MeshData head;
+        head.sphere(M4::trs({0, y2, 0}, {}, {r2, r2, r2}), snowP, 24, 16);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            // Subtle snow brow ridge + glossy faceted coal eye.
+            head.sphere(M4::trs({sd * r2 * .36f, y2 + r2 * .35f, r2 * .84f}, {}, {r2 * .14f, r2 * .05f, r2 * .07f}), snowP, 8, 6);
+            head.sphere(M4::trs({sd * r2 * .36f, y2 + r2 * .23f, r2 * .90f}, {}, V3{1, 1, 1} * (r2 * (mn ? .105f : .122f))), coalP, 10, 8);
+            head.sphere(M4::trs({sd * r2 * .36f - .005f, y2 + r2 * .26f, r2 * 1.00f}, {}, V3{1, 1, 1} * .005f), P({3, 3, 3}, M_LAMP), 6, 4);
+            // Rosy winter cheek blush.
+            head.sphere(M4::trs({sd * r2 * .56f, y2 - r2 * .05f, r2 * .79f}, {}, {r2 * .14f, r2 * .09f, r2 * .06f}), P(rgb(0xf0b8b8), M_SNOW), 8, 6);
+        }
+        head.cone(M4::trs({0, y2, r2 * .91f}, Q::rx(PI / 2)), r2 * .125f, r2 * (mn ? .75f : .92f), P(rgb(0xe8701a), M_PAINT), 12);
+        // Top hat + crimson band.
+        head.cylinder(M4::translate({0, y2 + r2 * .80f, 0}), r2 * 1.16f, r2 * 1.16f, r2 * .08f, P(rgb(0x1a1a1c), M_CLOTH), 20);
+        head.cylinder(M4::translate({0, y2 + r2 * .85f, 0}), r2 * .72f, r2 * .70f, r2 * .90f, P(rgb(0x1a1a1c), M_CLOTH), 20);
+        head.cylinder(M4::translate({0, y2 + r2 * 1.00f, 0}), r2 * .735f, r2 * .735f, r2 * .14f, P(rgb(0xb3121b), M_CLOTH), 20, false);
+        appendRigid(out, head, 3);
+        // Bones 4..10: 9 small faceted coal pieces forming a FLAT mouth at rest (choreo.cpp smoothly curves them up
+        // into a random smile while carrying them with head bone 3!).
+        for (int q = 0; q < 9; q++) {
+            float u = (q / 8.f) * 2.f - 1.f; // -1..+1 across mouth
+            float ang = u * .56f;
+            float mx = std::sin(ang) * r2 * .66f;
+            float my = y2 - r2 * .31f;       // flat horizontal resting mouth!
+            float mz = std::cos(ang) * r2 * .93f;
+            int bone = 4 + std::min(6, int(std::lround((q / 8.f) * 6.f)));
+            MeshData coal;
+            float cr = r2 * (.052f + .008f * ((q * 7) % 3));
+            coal.sphere(M4::trs({mx, my, mz}, Q::ry(q * .7f), {cr * 1.15f, cr * .92f, cr * .88f}), coalP, 7, 5);
+            appendRigid(out, coal, bone);
+        }
+        // Bones 11 & 12: sculpted blinking snow eyelids centered over each coal eye.
         for (int k = 0; k < 2; k++) {
-            MeshData lid; lid.sphere(M4::trs({k ? .082f : -.082f, 1.405f, .2f}, {}, {.024f, .024f, .012f}), P({.93f, .95f, .98f}, M_SNOW), 8, 6);
+            float sd = k ? 1.f : -1.f;
+            MeshData lid;
+            lid.sphere(M4::trs({sd * r2 * .36f, y2 + r2 * .23f, r2 * .94f}, {}, {r2 * .145f, r2 * .145f, r2 * .09f}), snowP, 10, 8);
             appendRigid(out, lid, 11 + k);
         }
         out.computeBounds(); return out;
@@ -214,36 +262,103 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
         return rigidOn(m, 0);
     }
     case 28: case 29: { Bind j = bindFor(ActorGroup::Cast, 7); return buildClaudia(s, id == 28 ? 1 : 2, &j).mesh; }
-    case 30: {  // Lantern Village snowman pieces on bones 0..5 (pins)
+    case 30: {  // Lantern Village snowman pieces: bones 0..2 are strictly PLAIN snowballs while rolled & stacked!
+                // Bone 3: top hat; 4..5: twig arms; 6: green garland/scarf; 7..9: 3 coal buttons;
+                // 10: carrot nose; 11: coal eyes; 12: 9-piece small coal smile (all placed by kids AFTER stacking!).
         const V3 pins[] = {{0, .39f, 0}, {0, .89f, 0}, {0, 1.32f, 0}, {0, 1.535f, 0}, {.25f, .98f, .02f}, {-.25f, .98f, .02f}};
         const float radii[] = {.44f, .345f, .248f};
+        const Paint coalP = P(rgb(0x141414), M_GLOSSY);
         MeshData out;
+        // Plain snowballs on bones 0, 1, 2 (zero decorations while rolled!).
         for (int k = 0; k < 3; k++) {
             MeshData b; b.sphere(M4::trs(pins[k], {}, V3{1, .96f, 1} * radii[k]), P({.94f, .95f, .98f}, M_SNOW), 28, 16);
-            if (k == 1) for (int q = 0; q < 3; q++) b.sphere(M4::trs(pins[1] + V3{0, .12f - q * .12f, radii[1] * .97f}, {}, V3{1, 1, 1} * .03f), P(rgb(0x141414), M_GLOSSY), 8, 6);
-            if (k == 2) {
-                for (int sd = -1; sd <= 1; sd += 2) b.sphere(M4::trs(pins[2] + V3{sd * .08f, .06f, radii[2] * .92f}, {}, V3{1, 1, 1} * .028f), P(rgb(0x141414), M_GLOSSY), 8, 6);
-                b.cone(M4::trs(pins[2] + V3{0, 0, radii[2] * .9f}, Q::rx(PI / 2)), .03f, .2f, P(rgb(0xe8701a), M_PAINT), 10);
-                for (int q = 0; q < 5; q++) { float a = (q - 2) * .3f; b.sphere(M4::trs(pins[2] + V3{std::sin(a) * .12f, -.08f - std::cos(a) * .02f + .02f, radii[2] * .88f}, {}, V3{1, 1, 1} * .016f), P(rgb(0x141414), M_GLOSSY), 6, 4); }
-            }
-            if (k == 1) b.torus(M4::translate(pins[1] + V3{0, .28f, 0}), .22f, .05f, P(rgb(0x2f6a3c), M_KNIT), 20, 8);
             appendRigid(out, b, k);
         }
+        // Bone 3: top hat.
         MeshData hat; hat.cylinder(M4::translate(pins[3] + V3{0, -.03f, 0}), .29f, .29f, .025f, P(rgb(0x1a1a1c), M_CLOTH), 20);
         hat.cylinder(M4::translate(pins[3] + V3{0, -.02f, 0}), .18f, .17f, .24f, P(rgb(0x1a1a1c), M_CLOTH), 20);
         hat.cylinder(M4::translate(pins[3] + V3{0, .01f, 0}), .182f, .182f, .04f, P(rgb(0xb3121b), M_CLOTH), 20, false);
         appendRigid(out, hat, 3);
+        // Bones 4 & 5: twig arms.
         for (int k = 0; k < 2; k++) {
             float sd = k ? -1.f : 1.f; V3 a = pins[4 + k], b = a + V3{sd * .5f, .3f, .05f};
             MeshData arm; arm.tube({a, mix(a, b, .5f) + V3{0, .04f, 0}, b}, {.024f, .018f, .01f}, P(rgb(0x4a3526), M_BARK), 5);
             V3 c = mix(a, b, .72f); arm.tube({c, c + V3{sd * .1f, .14f, 0}}, {.012f, .006f}, P(rgb(0x4a3526), M_BARK), 4);
             appendRigid(out, arm, 4 + k);
         }
+        // Bone 6: festive green garland / knit scarf wrap around the neck (placed after head & torso are stacked).
+        {
+            MeshData gar;
+            gar.torus(M4::translate(pins[1] + V3{0, .28f, 0}), .22f, .052f, P(rgb(0x266a38), M_NEEDLES), 24, 10);
+            gar.roundBox(M4::trs(pins[1] + V3{.14f, .12f, .23f}, Q::rz(.18f)), {.042f, .13f, .018f}, .012f, P(rgb(0x266a38), M_KNIT), 2);
+            // Tiny festive red berries dotted around the green garland.
+            for (int k = 0; k < 8; k++) {
+                float a = TAU * k / 8.f;
+                gar.sphere(M4::trs(pins[1] + V3{std::cos(a) * .255f, .28f, std::sin(a) * .255f}, {}, V3{1, 1, 1} * .018f), P(rgb(0xc81c24), M_GLOSSY), 6, 4);
+            }
+            appendRigid(out, gar, 6);
+        }
+        // Bones 7, 8, 9: three individual coal buttons placed onto the torso.
+        for (int q = 0; q < 3; q++) {
+            MeshData btn;
+            btn.sphere(M4::trs(pins[1] + V3{0, .12f - q * .12f, radii[1] * .97f}, {}, V3{1, 1, 1} * .030f), coalP, 8, 6);
+            appendRigid(out, btn, 7 + q);
+        }
+        // Bone 10: carrot nose.
+        {
+            MeshData nose;
+            nose.cone(M4::trs(pins[2] + V3{0, 0, radii[2] * .90f}, Q::rx(PI / 2)), .030f, .20f, P(rgb(0xe8701a), M_PAINT), 10);
+            appendRigid(out, nose, 10);
+        }
+        // Bone 11: coal eyes.
+        {
+            MeshData eyes;
+            for (int sd = -1; sd <= 1; sd += 2)
+                eyes.sphere(M4::trs(pins[2] + V3{sd * .082f, .062f, radii[2] * .92f}, {}, V3{1, 1, 1} * .028f), coalP, 8, 6);
+            appendRigid(out, eyes, 11);
+        }
+        // Bone 12: 9 small coal pieces forming a warm smile.
+        {
+            MeshData mouth;
+            for (int q = 0; q < 9; q++) {
+                float a = ((q / 8.f) * 2.f - 1.f) * .54f;
+                mouth.sphere(M4::trs(pins[2] + V3{std::sin(a) * .14f, -.072f - std::cos(a) * .026f + .026f, std::cos(a) * radii[2] * .90f}, {}, V3{1, 1, 1} * .014f), coalP, 6, 4);
+            }
+            appendRigid(out, mouth, 12);
+        }
         out.computeBounds(); return out;
     }
     case 31: {  // Realistic Nativity Donkey (Beast::Donkey, faces +z)
         Bind j = beastBind(Beast::Donkey);
         BeastLook look; return buildBeast(Beast::Donkey, look, s, &j).mesh;
+    }
+    case 32: case 33: {  // Holiday shopping bags carried by town shoppers (handle grip at origin, hangs down -y)
+        bool green = (id == 33);
+        V3 bagCol = green ? rgb(0x1f5e36) : rgb(0xb41c24);
+        V3 tissue = green ? rgb(0xf0d268) : rgb(0xf6f3ec);
+        V3 trim = green ? rgb(0xe4b842) : rgb(0x20683c);
+        MeshData m;
+        m.roundBox(M4::translate({0, -.24f, 0}), {.14f, .16f, .065f}, .012f, P(bagCol, M_PAINT), 2);
+        m.box(M4::translate({0, -.24f, 0}), {.142f, .022f, .067f}, P(trim, M_PAINT));
+        // Crinkled tissue paper tufts peeking out the top of the bag.
+        for (int k = -1; k <= 1; k++)
+            m.sphere(M4::trs({k * .055f, -.068f, k * .01f}, Q::rz(k * .3f), {.058f, .048f, .036f}), P(tissue, M_CLOTH), 8, 6);
+        // Arched cord handles meeting the shopper's hand at y = 0.
+        for (int sd = -1; sd <= 1; sd += 2) {
+            std::vector<V3> h;
+            for (int k = 0; k <= 8; k++) {
+                float u = k / 8.f, a = PI * u;
+                h.push_back({mix(-.065f, .065f, u), -.085f + .092f * std::sin(a), sd * .045f * (1.f - .6f * std::sin(a))});
+            }
+            m.tube(h, std::vector<float>(h.size(), .0065f), P(rgb(0xe0c068), M_CLOTH), 5);
+        }
+        return rigidOn(m, 0);
+    }
+    case 34: {  // Stacked wrapped Christmas packages carried by exiting town shoppers
+        MeshData m;
+        m.append(giftBox(s, {.17f, .10f, .14f}, rgb(0x1e643a), rgb(0xe4b842)), M4::translate({0, 0, 0}));
+        m.append(giftBox(s, {.13f, .085f, .11f}, rgb(0xb81c24), rgb(0xf4efe2)), M4::trs({.01f, .185f, -.005f}, Q::ry(.28f)));
+        return rigidOn(m, 0);
     }
     case 200: case 201: {  // Superior collar knits (rigid to the chest)
         bool child = id == 201; Bind j = bindFor(ActorGroup::Cast, bodyModel);
