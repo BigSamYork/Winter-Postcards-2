@@ -533,6 +533,13 @@ void enrichSnowballPlay(const Scene& s, std::vector<Draw>& out) {
 
 void collection(const Scene& s, std::vector<Draw>& out) {
     wildlife(s, out); village(s, out);
+    // Winter Postcards 2 (3D): Candle & Clove market scene (Plate 25) — remove the Solstice Mill windmill
+    // (QuernHouse 20, Sails 21, Millstone 22); sets.cpp places a large photorealistic blinking Christmas tree there.
+    if (s.story == Story::Market && s.plate == 25) {
+        out.erase(std::remove_if(out.begin(), out.end(), [](const Draw& d) {
+            return d.group == Group::Village && (d.model == 20 || d.model == 21 || d.model == 22);
+        }), out.end());
+    }
     size_t cast = out.size(); town::perform(s, out);
     // Winter Postcards 2 (3D): at home on plate 4 the Nativity stands 0.8 m nearer the lens, so the sheep and the
     // Magi pass in front of the round firs (the original's flat tree cards stood among them). A rigid move keeps
@@ -700,6 +707,30 @@ void choreograph(const ChoreoIn& in, ChoreoOut& o) {
         o.ladderFoot = {foot.x, foot.y, foot.z}; o.ladderTop = {top.x, top.y, top.z}; o.ladderVisible = true;
     } else {
         collection(s, draws); extras(s, v, draws, o.elfTrees);
+        // Winter Postcards 2 (3D): Plate 20 Superior Shore (open water, Story::Quiet) — add the elves decorating
+        // the glowing Christmas tree on the snowy shoreline point in the background (matching Image 1!).
+        if (s.plate == 20 && s.story == Story::Quiet) {
+            const float ex = 2.6f, ez = -24.5f;
+            const float shoreAt = -1.4f + .31f * (-ez) + .0001f * ez * ez + 1.2f * std::sin((-ez) * .35f);
+            const float e2 = shoreAt - ex;
+            const float ey = mix(-1.2f, .5f + .25f * fbm2(ex * .2f, ez * .2f, 3, 205) + .012f * std::max(0.f, e2), smoothstep(-.5f, 2.5f, e2));
+            const float elfScale = 1.28f;
+            float workTime = std::min(workshop::showTime(161.f), float(s.time) + float(s.seed % 19));
+            std::array<workshop::Elf, 2> crew;
+            auto poses = workshop::poses(elfBinds(), workTime, crew, s.seed ^ 2020u);
+            poses[2].bones[16].offset.y = -30;
+            V dest{ex, ey, ez}, origin = workshop::tree;
+            ElfTree tree;
+            tree.pos = {ex, ey, ez}; tree.scale = elfScale; tree.clock = workTime; tree.lampClock = float(s.time) + float(s.seed % 19);
+            elfHands(poses, workTime, tree);
+            o.elfTrees.push_back(std::move(tree));
+            size_t firstE = draws.size();
+            for (unsigned i = 0; i < 3; i++) {
+                Draw d; d.group = Group::Workshop; d.model = i; d.pose = poses[i];
+                draws.push_back(d);
+            }
+            moveStage(draws, firstE, origin, dest, elfScale);
+        }
         auto localCall = [&](Story type, double from) {
             if (from < 0 || s.time - from >= trailSeconds || s.time < from || s.story == type) return;
             Scene guest = s; guest.story = type; guest.time = s.time - from; guest.crossing = true; wildlife(guest, draws);

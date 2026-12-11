@@ -453,7 +453,7 @@ MeshData lantern(Style s, std::vector<LightOut>* lights, const M4* place) {
     m.computeBounds(); return m;
 }
 
-MeshData stringLights(Style s, const std::vector<V3>& path, int bulbs, uint32_t seed, std::vector<LightOut>* lights, float sag, bool warmWhite) {
+MeshData stringLights(Style s, const std::vector<V3>& path, int bulbs, uint32_t seed, std::vector<LightOut>* lights, float sag, bool warmWhite, bool blink) {
     MeshData m; Rng r(seed);
     const V3 cols[] = {{1.6f, .2f, .12f}, {.2f, 1.2f, .3f}, {1.5f, 1.0f, .3f}, {.3f, .5f, 1.6f}, {1.5f, .6f, .15f}};
     std::vector<V3> wire;
@@ -470,8 +470,8 @@ MeshData stringLights(Style s, const std::vector<V3>& path, int bulbs, uint32_t 
     m.tube(wire, std::vector<float>(wire.size(), .006f), P(rgb(0x1a2a1a), M_PAINT), 4);
     for (int k = 0; k <= bulbs; k++) {
         V3 c = warmWhite ? V3{1.75f, 1.15f, .5f} : cols[(k + seed) % 5];
-        m.sphere(M4::trs(wire[size_t(k)] + V3{0, -.03f, 0}, {}, {.022f, .032f, .022f}), P(c * .55f, M_LAMP), 6, 4);
-        if (lights && k % 6 == 3) lights->push_back({wire[size_t(k)], c * .25f, 3.f, .2f});
+        m.sphere(M4::trs(wire[size_t(k)] + V3{0, -.03f, 0}, {}, {.022f, .032f, .022f}), P(c * .55f, blink ? M_BLINKLAMP : M_LAMP), 6, 4);
+        if (lights && k % 6 == 3) lights->push_back({wire[size_t(k)], c * .25f, 3.f, blink ? .45f : .2f});
     }
     m.computeBounds(); return m;
 }
@@ -681,6 +681,43 @@ static MeshData grandTreeImpl(Style s, uint32_t seed, float H, std::vector<Light
 MeshData grandTree(Style s, uint32_t seed, float H, std::vector<LightOut>* lights, const M4* place) { return grandTreeImpl(s, seed, H, lights, place, 0); }
 MeshData grandTreeColour(Style s, uint32_t seed, float H, std::vector<LightOut>* lights, const M4* place) { return grandTreeImpl(s, seed, H, lights, place, 1); }
 MeshData townTree(Style s, uint32_t seed, float H, std::vector<LightOut>* lights, const M4* place) { return grandTreeImpl(s, seed, H, lights, place, 2); }
+
+MeshData heroChristmasTree(Style s, uint32_t seed, float H, std::vector<LightOut>* lights, const M4* place, float snowDust) {
+    // Rich photorealistic holiday tree: lush multicolor + warm-white blinking/flashing lights (M_BLINKLAMP),
+    // heavy glass baubles, twisted gold/red/silver tinsel swags, fresh snow dusting on upper boughs & golden star.
+    MeshData m = grandTreeImpl(s, seed, H, lights, place, 1);
+    // Switch all fairy bulbs (except the steady star core at the very tip) to dynamic blinking/sparkling M_BLINKLAMP!
+    const float starY = H * 0.94f;
+    for (auto& v : m.v) {
+        if (v.c[3] == M_LAMP && v.p[1] < starY) v.c[3] = M_BLINKLAMP;
+    }
+    // Add an extra layer of warm-white twinkling sparkle bulbs & festive ruby/gold ribbon ornaments.
+    Rng q(seed + 777u);
+    int extraBulbs = int(H * (mini(s) ? 38 : 85));
+    for (int k = 0; k < extraBulbs; k++) {
+        float f = q.range(0.12f, 0.90f);
+        float rad = (H * 0.27f) * (1.0f - f * 0.88f) * q.range(0.86f, 1.08f);
+        float a = q.range(0, TAU);
+        V3 p{std::cos(a) * rad, H * f, std::sin(a) * rad};
+        V3 c = (k % 3 == 0) ? V3{1.85f, 1.45f, 0.72f} : (k % 3 == 1) ? V3{1.85f, 0.25f, 0.20f} : V3{0.30f, 1.60f, 0.45f};
+        m.sphere(M4::trs(p, {}, V3{1, 1, 1} * (H * (mini(s) ? 0.0075f : 0.0052f))), P(c * 0.60f, M_BLINKLAMP), 5, 3);
+    }
+    // Dust upward-facing outer bough tips with realistic fresh snow while preserving rich dark evergreen needles
+    // (low snowDust ~0.2 gives crisp green tree with light frosted tips; high snowDust ~0.8 gives heavy lakeside snow).
+    if (snowDust > 0.01f) {
+        for (auto& v : m.v) {
+            if (v.c[3] != M_NEEDLES) continue;
+            float nrmY = v.n[1];
+            float n = .5f + .5f * noise2(v.p[0] * 3.8f + seed, v.p[2] * 3.8f - v.p[1] * 1.4f, seed + 19u);
+            float thresh = mix(0.96f, 0.50f, snowDust);
+            if (nrmY > thresh && n > mix(0.68f, 0.22f, snowDust)) {
+                v.c[0] = toSrgb8(SNOW.x); v.c[1] = toSrgb8(SNOW.y); v.c[2] = toSrgb8(SNOW.z); v.c[3] = M_SNOW;
+            }
+        }
+    }
+    m.computeBounds();
+    return m;
+}
 
 MeshData joshuaTree(Style s, uint32_t seed, float h) {
     MeshData m; Rng r(seed); const bool mn = mini(s);

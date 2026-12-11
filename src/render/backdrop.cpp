@@ -28,6 +28,7 @@ const char* const kBackdrops[] = {
     "robson_ridge",  // 11 plates 2, 29, 24, 17: Mount Robson snowy alpine massif, Unsplash CC0
     "superior_shore",// 12 plates 14, 20: Pictured Rocks Lake Superior headland, Public domain
     "alpine_crest",  // 13 plates 4, 26, 10, 28, 31, 13, 30: snowy alpine crest above winter pines, Unsplash CC0
+    "lighthouse_wp1",// 14 plate 14: Split Rock Lighthouse & cliff cutout from Winter Postcards 1 (BigSamYork, MIT)
 };
 
 struct Image { UINT w = 0, h = 0; std::vector<uint8_t> rgba; };

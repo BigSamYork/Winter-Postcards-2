@@ -76,7 +76,7 @@ bool World::prepare(const PostcardIn& in, double from, double to, const std::ato
     if (in.plate == 26 && (in.story == int(Story::Cutter) || in.story == int(Story::Sled))) {
         // Prewarmed lazily on compose (fast tiny ribbon mesh).
     }
-    if (in.plate == 22 || in.plate == 4 || in.plate == 26 || in.plate == 29) prewarmElfTree(lib, in.style);
+    if (in.plate == 20 || in.plate == 22 || in.plate == 4 || in.plate == 26 || in.plate == 29) prewarmElfTree(lib, in.style);
     struct Key { int g; unsigned m, v, b; bool operator<(const Key& o) const { return std::tie(g, m, v, b) < std::tie(o.g, o.m, o.v, o.b); } };
     std::set<Key> keys;
     ChoreoOut co; ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.seed = in.seed;
