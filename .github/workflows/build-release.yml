@@ -103,8 +103,60 @@ jobs:
             /tmp/smoke_p14.png
           if-no-files-found: warn
 
+  build-linux:
+    needs: [build-shaders]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download SPIR-V shaders
+        uses: actions/download-artifact@v4
+        with:
+          name: spirv-shaders
+          path: out/spirv
+
+      - name: Install Linux build dependencies and spirv-cross
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ pkg-config cmake ninja-build git \
+            libsdl2-dev libgl1-mesa-dev libpng-dev libjpeg-dev \
+            xvfb libgl1-mesa-dri mesa-utils
+          if sudo apt-get install -y --no-install-recommends spirv-cross 2>/dev/null; then
+            spirv-cross --version
+          else
+            git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Cross.git /tmp/SPIRV-Cross
+            cmake -S /tmp/SPIRV-Cross -B /tmp/SPIRV-Cross/build -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release -DSPIRV_CROSS_CLI=ON -DSPIRV_CROSS_ENABLE_TESTS=OFF
+            cmake --build /tmp/SPIRV-Cross/build --target spirv-cross
+            sudo cp /tmp/SPIRV-Cross/build/spirv-cross /usr/local/bin/spirv-cross
+            spirv-cross --version
+          fi
+
+      - name: Build Linux x86_64 WinterPostcards package
+        env:
+          WP_SPIRV_DIR: ${{ github.workspace }}/out/spirv
+        run: |
+          chmod +x tools/linux/build_linux.sh
+          ./tools/linux/build_linux.sh
+
+      - name: Headless OpenGL 4.5 (Mesa llvmpipe) render smoke test
+        run: |
+          xvfb-run -a -s "-screen 0 1280x600x24" \
+            env LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 \
+            ./out/linux/WinterPostcards-Linux-x86_64/WinterPostcards --shot /tmp/smoke_linux_p14.png 0 14 10 1 0
+          ls -lh /tmp/smoke_linux_p14.png
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: |
+            out/linux/WinterPostcards-Linux-x86_64.tar.gz
+            /tmp/smoke_linux_p14.png
+
   publish-release:
-    needs: [build-windows, build-macos]
+    needs: [build-windows, build-macos, build-linux]
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     runs-on: ubuntu-latest
     steps:
@@ -118,9 +170,10 @@ jobs:
           TAG: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Winter Postcards 2 ($TAG)" --notes "Cross-platform release builds for Windows (x64) and macOS (Universal arm64 + x86_64)."
+            gh release create "$TAG" --title "Winter Postcards 2 ($TAG)" --notes "Cross-platform release builds for Windows (x64), macOS (Universal arm64 + x86_64), and Linux (x86_64)."
           fi
           gh release upload "$TAG" \
             artifacts/windows-x64/WinterPostcards.exe \
             artifacts/macos-universal/WinterPostcards-macOS-Universal.zip \
+            artifacts/linux-x86_64/WinterPostcards-Linux-x86_64.tar.gz \
             --clobber
