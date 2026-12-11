@@ -33,8 +33,6 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-const char* styleName(Style s) { return s == Style::Miniature ? "Stop-Motion Miniature" : "Storybook 3D"; }
-
 std::wstring utf8ToWstring(const std::string& s) {
     std::wstring out;
     out.reserve(s.size());
@@ -208,7 +206,8 @@ int main(int argc, char** argv) {
         gpu.create(false);
         Renderer renderer;
         renderer.init(gpu, 1280, 600, 4);
-        World world(gpu);
+        Library lib(gpu);
+        World world(gpu, lib);
 
         if (opts.shotMode) {
             PostcardIn in;

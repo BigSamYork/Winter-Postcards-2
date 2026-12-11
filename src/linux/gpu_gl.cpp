@@ -116,7 +116,7 @@ bool decodePng(const std::string& path, int& w, int& h, std::vector<uint8_t>& rg
         png_set_gray_to_rgb(png);
     png_read_update_info(png, info);
     rgba.resize(size_t(w) * size_t(h) * 4);
-    std::vector<png_bytep> rows(size_t(h));
+    std::vector<png_bytep> rows(static_cast<size_t>(h));
     for (int y = 0; y < h; y++) rows[size_t(y)] = &rgba[size_t(y) * size_t(w) * 4];
     png_read_image(png, rows.data());
     png_destroy_read_struct(&png, &info, nullptr);
@@ -459,7 +459,7 @@ void writeImage(const std::wstring& path, int w, int h, const std::vector<uint8_
         png_set_IHDR(png, info, png_uint_32(w), png_uint_32(h), 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE,
                      PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
         png_write_info(png, info);
-        std::vector<png_bytep> rows(size_t(h));
+        std::vector<png_bytep> rows(static_cast<size_t>(h));
         for (int y = 0; y < h; y++) rows[size_t(y)] = const_cast<png_bytep>(&rgba[size_t(y) * size_t(w) * 4]);
         png_write_image(png, rows.data());
         png_write_end(png, nullptr);

@@ -35,8 +35,6 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-const char* styleName(Style s) { return s == Style::Miniature ? "Stop-Motion Miniature" : "Storybook 3D"; }
-
 std::wstring utf8ToWstring(const std::string& s) {
     std::wstring out;
     out.reserve(s.size());
@@ -162,7 +160,8 @@ int runHeadlessShot(const LaunchOpts& o) {
     gpu.create(false);
     Renderer renderer;
     renderer.init(gpu, 1280, 600, 4);
-    World world(gpu);
+    Library lib(gpu);
+    World world(gpu, lib);
     PostcardIn in;
     in.story = int(o.story);
     in.plate = o.plate;
@@ -185,6 +184,7 @@ int runHeadlessShot(const LaunchOpts& o) {
 struct ShowEngine {
     LaunchOpts opts;
     Gpu gpu;
+    std::unique_ptr<Library> lib;
     std::unique_ptr<World> world;
     std::unique_ptr<Renderer> renderer;
     std::unique_ptr<JourneyClock> clock;
@@ -205,7 +205,8 @@ struct ShowEngine {
         gpu.create(false);
         renderer = std::make_unique<Renderer>();
         renderer->init(gpu, 1280, 600, 4);
-        world = std::make_unique<World>(gpu);
+        lib = std::make_unique<Library>(gpu);
+        world = std::make_unique<World>(gpu, *lib);
         uint32_t seed = o.hasSeed ? o.seed : std::random_device{}();
         clock = std::make_unique<JourneyClock>(seed);
         clock->settingSeconds = loadHold();
