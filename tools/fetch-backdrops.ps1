@@ -14,10 +14,21 @@ $files = @(
     @{ Name = "yellowstone_lookout.jpg"; Title = "View of Lower Falls in the snow from Lookout Point (1) (52559753864).jpg"; Width = 3840 },
     @{ Name = "zion_spring.jpg"; Title = "Spring Snow (6871772136).jpg"; Width = 3840 },
     @{ Name = "trempealeau_refuge.jpg"; Title = "Snowy observations (15155356393).jpg"; Width = 2048 },
+    @{ Name = "zion_towers.jpg"; Title = "The Towers in Snow (8433360378).jpg"; Width = 3688 },
+    @{ Name = "grand_canyon_solstice.jpg"; Title = "Grand Canyon National Park, Sunset Before the 2013 Winter Solstice - Flickr - Grand Canyon NPS.jpg"; Width = 2500 },
+    @{ Name = "joshua_tree_sunset.jpg"; Title = "Sunset in Joshua Tree (Unsplash).jpg"; Width = 3840 },
+    @{ Name = "death_valley_dusk.jpg"; Title = "Dusk over the sand and scattered shrubs, Mesquite Flat Sand Dunes, Death Valley National Park.jpg"; Width = 3840 },
+    @{ Name = "rainier_winter.jpg"; Title = "Mount Rainier in Winter (522c96a0-9a05-47b1-8d9a-c11597f8793f).JPG"; Width = 3840 },
+    @{ Name = "robson_snow.jpg"; Title = "Snow covered mountains in Mount Robson (Unsplash).jpg"; Width = 2992 },
+    @{ Name = "pictured_rocks.jpg"; Title = "Gfp-michigan-pictured-rocks-national-lakeshore-lake-landscape.jpg"; Width = 3311 },
+    @{ Name = "alpine_crest.jpg"; Title = "Snow mountain background photo (Unsplash).jpg"; Width = 3840 },
     # Trees (tools/make_trees.py)
     @{ Name = "tree_gallman.jpg"; Title = "Snow covered spruce trees (Unsplash).jpg"; Width = 2448 },
     @{ Name = "tree_fir_cold.jpg"; Title = "Fir trees in the cold snow (Unsplash).jpg"; Width = 3840 },
-    @{ Name = "tree_yosemite.jpg"; Title = "Yosemite National Park trees (Unsplash).jpg"; Width = 3840 }
+    @{ Name = "tree_yosemite.jpg"; Title = "Yosemite National Park trees (Unsplash).jpg"; Width = 3840 },
+    @{ Name = "tree_two_spruce.jpg"; Title = "Two spruce trees on a winter's day (Unsplash).jpg"; Width = 3840 },
+    @{ Name = "tree_norris_canyon.jpg"; Title = "Snow laden trees along the Norris to Canyon Road (31218031662).jpg"; Width = 3840 },
+    @{ Name = "tree_norris_mammoth.jpg"; Title = "Snow laden trees on Norris to Mammoth Road (a83faacf-7b81-4790-81ad-cf97013fccfd).jpg"; Width = 3840 }
 )
 foreach ($f in $files) {
     $out = Join-Path $dest $f.Name

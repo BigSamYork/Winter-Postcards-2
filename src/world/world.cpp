@@ -67,6 +67,15 @@ bool World::prepare(const PostcardIn& in, double from, double to, const std::ato
     backdropTexture(gpu, sd.env.backdrop.id);
     firePit(lib, in.plate, in.style);
     if (in.plate == 23) lib.mesh("whale", in.style, buildWhale);
+    if (in.plate == 21) {
+        uint32_t tile = shuffleKey(in.seed ^ 0xc39d5a17u) % 12u;
+        lib.mesh("townSign" + std::to_string(tile), in.style, [tile](Style) {
+            MeshData m; m.signFace(M4{}, 1.33f, .32f, uint8_t(tile), false); m.computeBounds(); return m;
+        });
+    }
+    if (in.plate == 26 && (in.story == int(Story::Cutter) || in.story == int(Story::Sled))) {
+        // Prewarmed lazily on compose (fast tiny ribbon mesh).
+    }
     if (in.plate == 22 || in.plate == 4 || in.plate == 26 || in.plate == 29) prewarmElfTree(lib, in.style);
     struct Key { int g; unsigned m, v, b; bool operator<(const Key& o) const { return std::tie(g, m, v, b) < std::tie(o.g, o.m, o.v, o.b); } };
     std::set<Key> keys;
@@ -254,6 +263,106 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     for (auto& et : co.elfTrees) addElfTree(f, lib, in.style, et);
     // The Arctic Shore whale surfaces in the open lead behind the bears.
     if (in.plate == 23) addWhale(f, lib.mesh("whale", in.style, buildWhale), t, in.seed, E.waterLevel, mini);
+    // Plate 26 snow tracks (docs/spec/scenes.md §4.10): cutter runners & horse hooves along the cutter road
+    // (ground(640,494)), or sled slat beds, skeg grooves, raised snow lips and flanking boot prints along both
+    // toboggan lanes (upstream SledHill/hill.hpp). Low-relief non-shadowing snow ribbons sit flush on y = 0.
+    if (in.plate == 26 && (in.story == int(Story::Cutter) || in.story == int(Story::Sled))) {
+        const bool isCutter = in.story == int(Story::Cutter);
+        const Lens L26 = f.lens;
+        const GpuMesh* tm = lib.mesh(isCutter ? "tracks26_cutter" : "tracks26_sled", in.style, [isCutter, L26](Style) {
+            MeshData m;
+            const V3 snow{0.93f, 0.95f, 0.98f};
+            const V3 packed = snow * V3{.62f, .67f, .76f};
+            const V3 deep = snow * V3{.46f, .52f, .64f};
+            const V3 lip = snow * V3{1.05f, 1.05f, 1.04f};
+            auto addRibbon = [&](V3 a, V3 b, float halfW, float y, V3 col, int segs) {
+                V3 dir = normalize(b - a);
+                V3 side{-dir.z, 0, dir.x};
+                uint32_t base = uint32_t(m.v.size());
+                for (int k = 0; k <= segs; k++) {
+                    float u = k / float(segs);
+                    V3 p = mix(a, b, u);
+                    m.add(p - side * halfW + V3{0, y, 0}, {0, 1, 0}, {col, M_SNOW});
+                    m.add(p + side * halfW + V3{0, y, 0}, {0, 1, 0}, {col, M_SNOW});
+                }
+                for (int k = 0; k < segs; k++) {
+                    uint32_t i = base + uint32_t(k * 2);
+                    m.quad(i, i + 1, i + 3, i + 2);
+                }
+            };
+            auto addStamp = [&](V3 c, float yaw, float rx, float rz, float y, V3 col) {
+                V3 dx{std::cos(yaw), 0, -std::sin(yaw)}, dz{std::sin(yaw), 0, std::cos(yaw)};
+                uint32_t ctr = m.add(c + V3{0, y, 0}, {0, 1, 0}, {col, M_SNOW});
+                const int N = 10;
+                uint32_t ring = uint32_t(m.v.size());
+                for (int k = 0; k < N; k++) {
+                    float a = TAU * k / N;
+                    V3 p = c + dx * (std::cos(a) * rx) + dz * (std::sin(a) * rz) + V3{0, y, 0};
+                    m.add(p, {0, 1, 0}, {col, M_SNOW});
+                }
+                for (int k = 0; k < N; k++) m.tri(ctr, ring + uint32_t(k), ring + uint32_t((k + 1) % N));
+            };
+            if (isCutter) {
+                V3 mid = L26.ground(640, 494);
+                float edge = std::fabs(L26.ground(1280, 494).x - mid.x) + 3.f;
+                // Twin steel cutter runners at z +/- 0.45 m: recessed groove + raised snow lips on both sides.
+                for (float sd : {-1.f, 1.f}) {
+                    float z = mid.z + sd * .45f;
+                    addRibbon({-edge, 0, z}, {edge, 0, z}, .055f, .005f, deep, 40);
+                    addRibbon({-edge, 0, z - .075f}, {edge, 0, z - .075f}, .038f, .016f, lip, 40);
+                    addRibbon({-edge, 0, z + .075f}, {edge, 0, z + .075f}, .038f, .016f, lip, 40);
+                }
+                // Rhythmic horse hoof prints between the runners (horseStride = 1.50 m, alternating left/right).
+                for (float x = -edge; x <= edge; x += .375f) {
+                    int step = int(std::floor((x + edge) / .375f));
+                    float hz = mid.z + ((step & 1) ? .15f : -.15f) + .025f * std::sin(x * 1.9f);
+                    addStamp({x, 0, hz}, 0, .095f, .075f, .009f, lip);
+                    addStamp({x, 0, hz}, 0, .068f, .054f, .012f, deep);
+                }
+            } else {
+                // Two parallel sled hill lanes from upstream SledHill/hill.hpp: foreground (lane 0, scale .86)
+                // and rear (lane 1, scale .70). Each has slat bed (.25), skeg grooves (.185) and snow lips (.285).
+                struct Lane { V3 a, b; float sc; bool boots; };
+                const Lane lanes[2] = {
+                    {L26.ground(-165, 541), L26.ground(905, 564), .86f, true},
+                    {L26.ground(-225, 392.35f), L26.ground(1500, 451), .70f, false},
+                };
+                for (auto& ln : lanes) {
+                    V3 dir = normalize(ln.b - ln.a);
+                    V3 side{-dir.z, 0, dir.x};
+                    float yaw = std::atan2(dir.x, dir.z);
+                    addRibbon(ln.a, ln.b, .25f * ln.sc, .004f, packed, 36);
+                    for (float sd : {-1.f, 1.f}) {
+                        V3 sk = side * (sd * .185f * ln.sc);
+                        addRibbon(ln.a + sk, ln.b + sk, .028f * ln.sc, .008f, deep, 36);
+                        V3 lp = side * (sd * .285f * ln.sc);
+                        addRibbon(ln.a + lp, ln.b + lp, .042f * ln.sc, .017f, lip, 36);
+                    }
+                    if (ln.boots) {
+                        // Flanking uphill-tow & running-start boot tracks along flank (-0.58 * scale).
+                        float len = length(ln.b - ln.a);
+                        int steps = int(len / .42f);
+                        for (int k = 0; k <= steps; k++) {
+                            V3 bp = ln.a + dir * (k * .42f) + side * ((-.58f + ((k & 1) ? .11f : -.11f)) * ln.sc);
+                            addStamp(bp, yaw, .065f, .095f, .008f, lip);
+                            addStamp(bp, yaw, .045f, .072f, .011f, deep);
+                        }
+                    }
+                }
+            }
+            m.computeBounds(); return m;
+        });
+        Instance ti; f.add(tm, ti, false);
+    }
+    if (in.plate == 21) {
+        uint32_t tile = shuffleKey(in.seed ^ 0xc39d5a17u) % 12u;
+        const GpuMesh* sm = lib.mesh("townSign" + std::to_string(tile), in.style, [tile](Style) {
+            MeshData m; m.signFace(M4{}, 1.33f, .32f, uint8_t(tile), false); m.computeBounds(); return m;
+        });
+        const V3 C{-.08f, 0, -8}, u{.6f, 0, -.8f}, nrm{.8f, 0, .6f};
+        V3 sp = C + u * -2.05f + nrm * .304f; sp.y = .14f;
+        Instance si2; si2.world = M4::trs(sp, Q::ry(std::atan2(nrm.x, nrm.z))); f.add(sm, si2, false);
+    }
     float spread = 0; for (auto& a : co.actors) if (a.world.z < -1 && a.world.z > -60) spread = std::max(spread, dist2D(a.world, focus));
     f.shadowFocus = {focus.x, count ? 0.f : focus.y, focus.z}; f.shadowRadius = count ? clamp(spread + 5, 7, 26) : S.quietShadowRadius;
     f.shadowFarFocus = S.shadowFarFocus; f.shadowFarRadius = S.shadowFarRadius;
