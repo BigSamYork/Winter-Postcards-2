@@ -53,6 +53,8 @@ a material's detail and local colour shifts. The set keeps its overall colour.
 | 23 | `cotton` | Hand-made | Miniature snow and cotton-wool trims | Long soft fibres in six directions (motion blur), gathered into tufts by solid noise |
 | 24 | `water` | Hand-made | Running water (rivers); lakes and the sea, drifting with the wind | Normals from three octaves of solid noise (swells, chop, ripples). Foam: bubble clusters (Hurl, blurred round), lacy rims (their high-pass), gathered into rafts |
 | 25 | `falls` | Hand-made | Falling water (the Lower Falls) | Long vertical strands and finer threads (solid noise stretched along y), clumped where the curtain breaks up |
+| 26 | `horse_coat` | Hand-made (Python/NumPy procedural) | Horse coat (`M_HORSECOAT`) | Seamless FFT-filtered directional short hair shafts, subtle organic flow warp, delicate dappling, satin coat normal & roughness |
+| 27 | `reindeer_fur` | Hand-made (Python/NumPy procedural) | Reindeer & Donkey winter pelage (`M_REINDEERFUR`) | Seamless FFT-filtered coarse Arctic hollow-hair winter tufts, guard hairs with frosted peaks, clumped fur normal & matte-velvet roughness |
 
 ## Rebuilding
 

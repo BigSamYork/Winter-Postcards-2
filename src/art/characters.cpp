@@ -567,6 +567,227 @@ MeshData realHands(const Outfit& o, const Bind& j, float hs) {
     }
     return out;
 }
+
+// Sculpted warm winter knit mittens for Claudia (Outfit::realHead && mittensOn): cozy rounded mitten pouch,
+// distinct opposable thumb gusset, and ribbed knit cuff with a festive red/green stripe matching her streak.
+MeshData realMittens(const Outfit& o, const Bind& j, float hs) {
+    SdfModel mt;
+    mt.cell = .26f;
+    mt.weightSharpness = 1.f;
+    const Paint bodyP = P(o.mittens, M_KNIT);
+    const Paint cuffP = P(o.coat, M_KNIT);
+    const Paint trimP = P(o.hairStreak ? o.streak : rgb(0xc4161c), M_KNIT);
+    auto E = [&](V3 c, V3 r, float bl, Paint p, Q rot = {}) -> SdfPrim& {
+        return mt.ellipsoid(c, r, 0, p, bl, rot);
+    };
+    auto C = [&](V3 a, V3 b, float r0, float r1, float bl, Paint p) -> SdfPrim& {
+        return mt.capsule(a, b, r0, r1, 0, p, bl);
+    };
+    // Ribbed knit cuff overlapping cleanly into the sweater wrist (y = -3.0..2.2 cm).
+    C({0.f, -2.8f, 0.f}, {0.f, 1.9f, 0.f}, 3.15f, 3.35f, .55f, cuffP);
+    mt.torus({0.f, 0.45f, 0.f}, 3.25f, .62f, 0, trimP, .25f).priority = .01f;
+    // Main plush mitten pouch (gentle ergonomic curve toward palm +z).
+    E({0.f, 5.8f, 0.25f}, {4.35f, 4.95f, 2.25f}, .95f, bodyP);
+    E({0.f, 10.2f, 1.15f}, {3.85f, 3.35f, 2.05f}, .95f, bodyP, Q::rx(0.28f));
+    // Opposable thumb gusset on radial (+x) side.
+    C({2.55f, 3.6f, 0.85f}, {5.15f, 7.65f, 2.15f}, 1.78f, 1.45f, .65f, bodyP);
+    // Subtle fair-isle knit stripe & snowflakes across the back of the mitten.
+    V3 mCol = o.mittens, stripe = o.hairStreak ? o.streak : rgb(0xc4161c), cream = rgb(0xf4efe2);
+    mt.painter = [mCol, stripe, cream](V3 p, V3 n, const Paint& base) -> Paint {
+        if (base.mat != M_KNIT || length(base.color - mCol) > .025f) return base;
+        Paint out = base;
+        if (p.y > 2.4f && p.y < 3.65f) {
+            float zig = std::fabs(fract(std::atan2(p.x, p.z) * 3.8f) - .5f) * 2.f;
+            out.color = (p.y - 2.4f) / 1.25f < zig ? cream : stripe;
+            return out;
+        }
+        if (n.z < -.15f && snowflake(p.x * .08f, (p.y - 7.3f) * .08f, .24f)) out.color = cream;
+        return out;
+    };
+    MeshData canon = polygonize(mt);
+    MeshData out;
+    const float k = .0084f * hs;
+    for (int side = 0; side < 2; side++) {
+        const int el = side ? RELBOW : LELBOW, wr = side ? RWRIST : LWRIST;
+        const V3 along = normalize(j[wr] - j[el]);
+        Q qInv = fromTo(along, V3{0, -1, 0}).conj();
+        const V3 thumb = normalize(qInv.rotate(V3{0, 0, 1}));
+        const V3 palm  = normalize(qInv.rotate(V3{side ? 1.f : -1.f, 0, 0}));
+        const V3 O = j[wr] + along * (.005f * hs);
+        const bool mirror = (side == 0);
+        MeshData hm;
+        hm.v.resize(canon.v.size());
+        for (size_t i = 0; i < canon.v.size(); i++) {
+            const Vertex& s = canon.v[i];
+            Vertex d = s;
+            V3 p = O + thumb * (s.p[0] * k) + along * (s.p[1] * k) + palm * (s.p[2] * k);
+            V3 n = normalize(thumb * s.n[0] + along * s.n[1] + palm * s.n[2]);
+            d.p[0] = p.x; d.p[1] = p.y; d.p[2] = p.z;
+            d.n[0] = n.x; d.n[1] = n.y; d.n[2] = n.z;
+            hm.v[i] = d;
+        }
+        hm.i = canon.i;
+        if (mirror) {
+            for (size_t i = 0; i + 2 < hm.i.size(); i += 3) std::swap(hm.i[i + 1], hm.i[i + 2]);
+        }
+        appendRigid(out, hm, wr);
+    }
+    return out;
+}
+
+// General procedural ugly Christmas sweater & textured festive coat painter (bind space).
+std::function<Paint(V3, V3, const Paint&)> wardrobePainter(const Bind& j, float hs, const Outfit& o, uint8_t clothM) {
+    const V3 mainC = o.coat, c1 = o.patternCol1, c2 = o.patternCol2, c3 = o.patternCol3;
+    const SweaterPattern sp = o.sweaterPattern;
+    const CoatStyle cs = o.coatStyle;
+    const float pelvY = j[PELVIS].y, shoY = j[LSHOULDER].y, shoX = std::fabs(j[LSHOULDER].x), cz = j[CHEST].z;
+    return [=](V3 p, V3, const Paint& base) -> Paint {
+        if (base.mat != clothM || length(base.color - mainC) > .03f) return base;
+        Paint out = base;
+        float h = (p.y - (pelvY - .06f * hs)) / std::max(shoY - pelvY + .10f * hs, .15f);
+        float phi = std::atan2(p.x, p.z - cz);
+        float arc = phi * (.16f * hs);
+        bool sleeve = std::fabs(p.x) > shoX * .92f && p.y < shoY + .02f * hs;
+
+        // ---- Ugly Christmas Sweaters
+        if (sp != SweaterPattern::None && sp != SweaterPattern::AI) {
+            // Ribbed hem & collar fair-isle border on every ugly sweater.
+            if (!sleeve && (h < .14f || h > .88f)) {
+                float u = h < .14f ? h / .14f : (1.f - h) / .12f;
+                float zig = std::fabs(fract(arc / (.038f * hs)) - .5f) * 2.f;
+                out.color = u < .25f ? c1 : (u < .72f ? (u < .25f + .47f * zig ? c2 : c1) : c3);
+                return out;
+            }
+            if (sleeve) {
+                int sd = p.x > 0 ? 0 : 1;
+                V3 E = j[sd ? RELBOW : LELBOW], W = j[sd ? RWRIST : LWRIST];
+                float L = length(W - E), t = dot(p - E, W - E) / std::max(L * L, 1e-4f);
+                if (t > .72f) { out.color = (int(t * 28) & 1) ? c1 : c2; return out; }
+                if (std::fabs(fract(p.y / (.085f * hs)) - .5f) < .14f) out.color = c1;
+                return out;
+            }
+            if (sp == SweaterPattern::FairIsleReindeer) {
+                // Classic Nordic zigzag + snowflake band + chest diamonds.
+                if (h > .62f && h < .78f) {
+                    float bandY = (h - .62f) / .16f;
+                    float z1 = std::fabs(fract(arc / (.045f * hs)) - .5f) * 2.f;
+                    out.color = (bandY < .16f || bandY > .84f) ? c3 : (bandY < .5f ? (bandY * 2 < z1 ? c1 : c2) : c1);
+                    return out;
+                }
+                if (h > .34f && h < .58f) {
+                    float u = (fract(arc / (.11f * hs)) - .5f) * .11f * hs;
+                    float v = (h - .46f) * .46f * hs;
+                    if (snowflake(u, v, .045f * hs)) { out.color = c1; return out; }
+                    if (std::fabs(u) + std::fabs(v) < .02f * hs) { out.color = c3; return out; }
+                }
+                if (h > .18f && h < .30f) {
+                    float dm = std::fabs(fract(arc / (.055f * hs)) - .5f) + std::fabs((h - .24f) / .06f);
+                    out.color = dm < .45f ? c2 : dm < .62f ? c1 : mainC;
+                }
+                return out;
+            }
+            if (sp == SweaterPattern::SnowflakesTrees) {
+                float cellW = .12f * hs;
+                float u = (fract(arc / cellW + .5f) - .5f) * cellW;
+                float v = (h - .46f) * .46f * hs;
+                // Repeating Christmas trees around chest & back.
+                float top = .085f * hs, bot = -.075f * hs;
+                if (v > bot && v < top) {
+                    float hh = (top - v) / (top - bot), tier = fract(hh * 3.f);
+                    float half = (.014f + .038f * hh) * (.55f + .45f * tier) * hs;
+                    if (std::fabs(u) < half) {
+                        uint32_t k = shuffleKey(uint32_t(int(std::floor(u / (.016f * hs))) * 53 + int(std::floor(v / (.016f * hs))) * 97));
+                        float cu = fract(u / (.016f * hs)) - .5f, cv = fract(v / (.016f * hs)) - .5f;
+                        if ((k & 3) == 0 && cu * cu + cv * cv < .12f) { out.color = (k & 4) ? c3 : rgb(0xc8202e); return out; }
+                        out.color = tier < .14f ? c1 : c2; return out;
+                    }
+                }
+                if (starburst(u, v - top - .012f * hs, .022f * hs, 5) > 0) { out.color = c3; return out; }
+                // Snowfall dots across background.
+                float gu = arc / (.045f * hs), gv = h * 11.f + .5f * std::floor(gu);
+                if (sq(fract(gu) - .5f) + sq(fract(gv) - .5f) < .024f) out.color = c1;
+                return out;
+            }
+            if (sp == SweaterPattern::CandyCaneNordic) {
+                // Bold diagonal candy-cane stripes + gold divider diamond row.
+                if (std::fabs(h - .50f) < .07f) {
+                    float dm = std::fabs(fract(arc / (.048f * hs)) - .5f) * 2.f;
+                    out.color = std::fabs(h - .50f) / .07f < dm ? c3 : c1;
+                    return out;
+                }
+                float diag = fract(arc / (.085f * hs) + h * 3.2f);
+                if (diag < .26f) out.color = c1;
+                else if (diag > .50f && diag < .68f) out.color = c2;
+                return out;
+            }
+            if (sp == SweaterPattern::HollyBells) {
+                float cellW = .115f * hs;
+                float u = (fract(arc / cellW) - .5f) * cellW;
+                float v = (fract(h * 3.2f) - .5f) * .13f * hs;
+                // Holly berry triad + emerald leaves.
+                if (sq(u) + sq(v) < sq(.011f * hs) || sq(u - .013f * hs) + sq(v + .008f * hs) < sq(.009f * hs) || sq(u + .013f * hs) + sq(v + .008f * hs) < sq(.009f * hs)) {
+                    out.color = rgb(0xc81c24); return out;
+                }
+                if (sq((std::fabs(u) - .028f * hs) / (.024f * hs)) + sq((v - .005f * hs) / (.014f * hs)) < 1.f) {
+                    out.color = c2; return out;
+                }
+                if (starburst(u - .05f * hs, v - .045f * hs, .016f * hs, 4) > 0) out.color = c3;
+                return out;
+            }
+            if (sp == SweaterPattern::GingerbreadArgyle) {
+                float gu = fract(arc / (.095f * hs)) - .5f, gv = fract(h * 4.5f) - .5f;
+                float d = std::fabs(gu) + std::fabs(gv);
+                if (std::fabs(d - .5f) < .035f) { out.color = c3; return out; }
+                if (d < .46f) {
+                    int par = (int(std::floor(arc / (.095f * hs))) + int(std::floor(h * 4.5f))) & 1;
+                    out.color = par ? c2 : c1;
+                }
+                return out;
+            }
+        }
+
+        // ---- Textured & Structured Winter Coats
+        if (cs == CoatStyle::Snowmobile) {
+            // Racing-red snowmobile shell: matte-black reinforced shoulder & elbow yokes, silver-white reflective
+            // chevron piping across chest & sleeves, and dark waterproof center zipper placket.
+            V3 blk = rgb(0x16171a), silver = rgb(0xe4e8ee);
+            if (!sleeve && std::fabs(p.x) < .014f * hs && p.z > cz + .04f * hs) { out.color = blk; return out; }
+            if (p.y > shoY - .055f * hs) { out.color = blk; return out; }
+            if (!sleeve) {
+                float chev = .62f - .16f * clamp(std::fabs(p.x) / (.16f * hs), 0.f, 1.f);
+                if (std::fabs(h - chev) < .024f) { out.color = silver; return out; }
+                if (std::fabs(h - (chev - .045f)) < .034f) { out.color = blk; return out; }
+                if (h < .08f) { out.color = blk; return out; }
+            } else {
+                int sd = p.x > 0 ? 0 : 1;
+                V3 S = j[sd ? RSHOULDER : LSHOULDER], E = j[sd ? RELBOW : LELBOW], W = j[sd ? RWRIST : LWRIST];
+                float Lu = length(E - S), tu = dot(p - S, E - S) / std::max(Lu * Lu, 1e-4f);
+                float Lf = length(W - E), tf = dot(p - E, W - E) / std::max(Lf * Lf, 1e-4f);
+                if (std::fabs(tu - .78f) < .16f || tf > .78f) { out.color = blk; return out; }
+                if (std::fabs(tu - .55f) < .05f || std::fabs(tf - .68f) < .05f) { out.color = silver; return out; }
+            }
+            return out;
+        }
+        if (cs == CoatStyle::PlaidWool) {
+            // Authentic winter holiday tartan/plaid wool weave (natural, subdued saturation).
+            float ux = fract((sleeve ? p.z : arc) / (.085f * hs));
+            float uy = fract(p.y / (.085f * hs));
+            bool bx = ux < .24f, by = uy < .24f;
+            bool gx = std::fabs(ux - .62f) < .04f, gy = std::fabs(uy - .62f) < .04f;
+            if (gx || gy) out.color = mix(mainC, c3, .72f);
+            else if (bx && by) out.color = mix(c2, rgb(0x14181e), .45f);
+            else if (bx || by) out.color = mix(mainC, c2, .55f);
+            return out;
+        }
+        if (cs == CoatStyle::QuiltedPuffer) {
+            // Subtle horizontal insulated baffle shading (natural matte quilted parka).
+            float baf = std::sin(p.y / (.075f * hs) * TAU);
+            out.color = mainC * (.92f + .10f * baf);
+            return out;
+        }
+        return out;
+    };
+}
 } // namespace
 
 ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn) {
@@ -786,10 +1007,15 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
     // ---------------------------------------------------------------- legs and boots
     for (int s = 0; s < 2; s++) {
         int hp = s ? RHIP : LHIP, kn = s ? RKNEE : LKNEE, an = s ? RANKLE : LANKLE, so = s ? RSOLE : LSOLE;
-        float thick = (o.lower == Lower::SnowPants ? 1.15f : o.lower == Lower::Leggings ? .9f : 1.f) * g;
+        float thick = (o.baggySnowPants ? 1.40f : o.lower == Lower::SnowPants ? 1.15f : o.lower == Lower::Leggings ? .9f : 1.f) * g;
         Paint legP = trousers;
-        m.capsule(j[hp] + V3{0, .02f * hs, 0}, j[kn], .084f * hs * thick, .062f * hs * thick, hp, legP, .04f * hs * bl, kn).noiseAmp = K.clay;
-        m.capsule(j[kn], j[an] + V3{0, .03f * hs, 0}, .06f * hs * thick, .046f * hs * thick, kn, legP, .03f * hs * bl, an).noiseAmp = K.clay;
+        m.capsule(j[hp] + V3{0, .02f * hs, 0}, j[kn], .084f * hs * thick, .066f * hs * thick, hp, legP, .04f * hs * bl, kn).noiseAmp = K.clay;
+        m.capsule(j[kn], j[an] + V3{0, .03f * hs, 0}, .064f * hs * thick, (o.baggySnowPants ? .058f : .046f) * hs * thick, kn, legP, .03f * hs * bl, an).noiseAmp = K.clay;
+        if (o.baggySnowPants) {
+            // Relaxed knee fabric folds and wide insulated boot-gaiter cuff flaring over winter boots.
+            m.torus(j[kn] + V3{0, .015f * hs, .01f * hs}, .072f * hs * g, .024f * hs * g, kn, legP, .018f * hs);
+            m.torus(j[an] + V3{0, .085f * hs, .005f * hs}, .074f * hs * g, .026f * hs * g, an, legP, .016f * hs);
+        }
         float fk = K.foot * hs;
         V3 sole = j[so];
         float lift = o.skates ? .036f * hs : 0;  // skate blade height under the boot
@@ -804,6 +1030,24 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
             auto& cuff = m.torus(j[an] + V3{0, .1f * hs, -.005f * hs}, .056f * fk, .014f * hs, kn, P(o.coatTrim.x > 0 && o.hatKind == Hat::Santa ? o.coatTrim : tone(o.boots, 1.3f), o.hatKind == Hat::Santa ? M_COTTON : M_LEATHER), .006f * hs);
             cuff.priority = .004f;
         }
+    }
+    // ---------------------------------------------------------------- structured coat trim (ParkaFurTrim / Snowmobile / DuffelToggle)
+    if (!o.sweater && (o.coatStyle == CoatStyle::ParkaFurTrim || o.coatStyle == CoatStyle::QuiltedPuffer)) {
+        // Warm shearling/fur parka collar and wrist cuffs.
+        V3 nc{0, j[LSHOULDER].y + .018f * hs, j[CHEST].z - .004f * hs};
+        auto& furCol = m.torus(nc, .086f * hs * g, .034f * hs, CHEST, P(o.coatTrim, M_COTTON), .012f * hs, Q::rx(-.16f));
+        furCol.priority = .005f; furCol.noiseAmp = .003f * hs;
+        for (int sd = 0; sd < 2; sd++) {
+            int el = sd ? RELBOW : LELBOW, wr = sd ? RWRIST : LWRIST;
+            V3 dir = normalize(j[wr] - j[el]);
+            m.torus(j[wr] - dir * (.018f * hs), .046f * hs * g, .016f * hs, el, P(o.coatTrim, M_COTTON), .006f * hs, fromTo({0, 1, 0}, dir)).priority = .004f;
+        }
+    }
+    if (!o.sweater && o.coatStyle == CoatStyle::Snowmobile) {
+        // High insulated storm collar (the dark snow-skirt hem is painted flush on the lower jacket).
+        V3 nc{0, j[LSHOULDER].y + .026f * hs, j[CHEST].z + .004f * hs};
+        auto& col = m.torus(nc, .078f * hs * g, .034f * hs, CHEST, P(rgb(0x16171a), K.cloth), .012f * hs, Q::rx(-.12f));
+        col.priority = .006f;
     }
     // ---------------------------------------------------------------- scarf
     if (o.scarfOn) {
@@ -821,7 +1065,8 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
         a.priority = .006f; a.exclusive = true;
     }
 
-    if (o.aiSweater) m.painter = aiSweaterPainter(j, hs);
+    if (o.aiSweater || o.sweaterPattern == SweaterPattern::AI) m.painter = aiSweaterPainter(j, hs);
+    else if (o.sweaterPattern != SweaterPattern::None || o.coatStyle != CoatStyle::Plain) m.painter = wardrobePainter(j, hs, o, clothM);
     MeshData mesh = polygonize(m);
     if (!o.realHead) {   // the stylised face's eyes, brows and mouth
         float eyeR = (K.story ? .0165f : .0135f) * hs * headK;
@@ -847,7 +1092,57 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
             for (auto i : part.i) mesh.i.push_back(base + i);
         };
         append(realHead(o));           // the same size and frame in both styles (kFaceO)
-        append(realHands(o, j, hs));   // realistic 5-fingered hands matching M_SKINFINE in both styles
+        append(o.mittensOn ? realMittens(o, j, hs) : realHands(o, j, hs));
+    }
+    // Ski goggles (Wreath hanger & Downhill skiers): curved matte frame, panoramic glossy tinted lens & elastic strap.
+    if (o.skiGoggles && !o.realHead) {
+        MeshData gg;
+        const int segs = 16;
+        const float gy = hc.y + hr.y * .03f;
+        const float gH = hr.y * .32f;
+        const float radX = hr.x * 1.09f, radZ = hr.z * 1.11f;
+        // Curved panoramic visor lens + upper/lower frame rim wrapping across front face (-62..+62 deg).
+        uint32_t lBase = uint32_t(gg.v.size());
+        for (int row = 0; row <= 2; row++) {
+            float fv = (row / 2.f) * 2.f - 1.f;
+            float y = gy + fv * gH * .82f;
+            for (int k = 0; k <= segs; k++) {
+                float a = mix(-1.05f, 1.05f, k / float(segs));
+                // Slight nose-bridge arch along bottom center.
+                float bridge = (row == 0) ? gH * .30f * std::exp(-a * a * 8.f) : 0.f;
+                V3 pos{hc.x + std::sin(a) * radX, y + bridge, hc.z + std::cos(a) * radZ + .006f * hs};
+                V3 nrm = normalize(V3{std::sin(a), fv * .18f, std::cos(a)});
+                gg.add(pos, nrm, P(o.goggleLens, M_GLASSORN));
+            }
+        }
+        for (int row = 0; row < 2; row++) for (int k = 0; k < segs; k++) {
+            uint32_t a = lBase + uint32_t(row * (segs + 1) + k), b = a + uint32_t(segs + 1);
+            gg.quad(a, a + 1, b + 1, b);
+        }
+        // Matte black outer frame rim (top, bottom, and side temple flanges).
+        std::vector<V3> topRim, botRim;
+        for (int k = 0; k <= segs; k++) {
+            float a = mix(-1.10f, 1.10f, k / float(segs));
+            float bridge = gH * .32f * std::exp(-a * a * 8.f);
+            topRim.push_back({hc.x + std::sin(a) * (radX + .003f * hs), gy + gH * .92f, hc.z + std::cos(a) * (radZ + .005f * hs)});
+            botRim.push_back({hc.x + std::sin(a) * (radX + .003f * hs), gy - gH * .90f + bridge, hc.z + std::cos(a) * (radZ + .005f * hs)});
+        }
+        gg.tube(topRim, std::vector<float>(topRim.size(), .0095f * hs * headK), P(o.goggleFrame, M_LEATHER), 6);
+        gg.tube(botRim, std::vector<float>(botRim.size(), .0095f * hs * headK), P(o.goggleFrame, M_LEATHER), 6);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            float a = sd * 1.08f;
+            V3 p0{hc.x + std::sin(a) * (radX + .003f * hs), gy - gH * .88f, hc.z + std::cos(a) * (radZ + .005f * hs)};
+            V3 p1{hc.x + std::sin(a) * (radX + .003f * hs), gy + gH * .88f, hc.z + std::cos(a) * (radZ + .005f * hs)};
+            gg.tube({p0, p1}, {.010f * hs * headK, .010f * hs * headK}, P(o.goggleFrame, M_LEATHER), 6);
+        }
+        // Elastic goggle strap wrapping around the back of the head/beanie.
+        std::vector<V3> strap;
+        for (int k = 0; k <= 16; k++) {
+            float a = mix(1.08f, TAU - 1.08f, k / 16.f);
+            strap.push_back({hc.x + std::sin(a) * (hr.x * 1.13f), gy + hr.y * .04f, hc.z + std::cos(a) * (hr.z * 1.13f)});
+        }
+        gg.tube(strap, std::vector<float>(strap.size(), .014f * hs * headK), P(o.goggleFrame, M_CLOTH), 6);
+        appendRigid(mesh, gg, HEAD);
     }
     // Hat bobble (cone hats) and star clip.
     if (o.hatKind == Hat::Santa || o.hatKind == Hat::Elf) {
@@ -870,8 +1165,17 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
         for (int k = 0; k < 16; k++) star.tri(ctr, base + k, base + (k + 1) % 16);
         appendRigid(mesh, star, HEAD);
     }
-    // Coat buttons.
-    if (o.coatButtons && !o.sweater) {
+    // Coat buttons / wooden duffel toggles.
+    if (o.coatStyle == CoatStyle::DuffelToggle && !o.sweater) {
+        MeshData tog;
+        for (int k = 0; k < 3; k++) {
+            float y = mix(j[PELVIS].y + .12f * hs, j[LSHOULDER].y - .12f * hs, k / 2.f);
+            float z = (y > chestC.y - chestR.y * .5f ? chestC.z + chestR.z : j[PELVIS].z + bellyR) + .008f * hs;
+            tog.cylinder(M4::trs({-.028f * hs, y, z}, Q::rz(-PI / 2)), .008f * hs, .008f * hs, .056f * hs, P(rgb(0x6e4726), M_WOOD), 8);
+            tog.torus(M4::translate({-.032f * hs, y, z - .002f * hs}), .014f * hs, .0035f * hs, P(rgb(0x2b1d14), M_LEATHER), 8, 5);
+        }
+        appendRigid(mesh, tog, CHEST);
+    } else if (o.coatButtons && !o.sweater) {
         MeshData btn;
         for (int k = 0; k < 3; k++) {
             float y = mix(j[PELVIS].y + .1f * hs, j[LSHOULDER].y - .1f * hs, k / 2.f);
@@ -917,7 +1221,7 @@ Outfit claudiaOutfit(unsigned streak) {
     o.skin = rgb(0xf0c8b5); o.hair = rgb(0x121116); o.eyes = rgb(0x7891af);
     o.hairStyle = HairStyle::Bob; o.hairStreak = true; o.streak = streak ? rgb(0x17853a) : rgb(0xc01a22); o.starClip = true;
     o.realHead = true; o.headsetMic = true;
-    o.hatKind = Hat::None; o.scarfOn = false; o.mittensOn = false; o.coatButtons = false;
+    o.hatKind = Hat::None; o.scarfOn = false; o.mittensOn = true; o.mittens = rgb(0x28182e); o.coatButtons = false;
     o.sweater = true; o.aiSweater = true; o.coat = kPlum;
     o.lower = Lower::Leggings; o.trousers = rgb(0x141416); o.boots = rgb(0x1b1919);
     o.freckles = true; o.angular = true; o.cellScale = .62f; o.handSize = .78f; o.seed = 7;
@@ -931,13 +1235,98 @@ ModelMesh buildClaudia(Style style, int garment, const Bind* bindIn, unsigned st
     StyleK K = styleK(style);
     Bind j = bindIn ? *bindIn : humanBind(Body::Woman);
     const float hs = (j[HEAD].y - j[LSOLE].y) / 1.54f;
-    SdfModel m; m.cell = .0075f; m.weightSharpness = 1.f / (.016f * hs);
-    Paint black = P(rgb(0x131315), K.cloth);
+    Paint black = P(rgb(0x141418), K.cloth);
+    Paint lining = P(rgb(0x09090b), K.cloth);
     float hipW = std::fabs(j[LHIP].x) + .062f * hs;
-    if (garment == 1) {  // black skirt over the leggings
-        auto& sk = m.capsule({0, j[PELVIS].y + .03f * hs, j[PELVIS].z + .02f * hs}, {0, mix(j[LKNEE].y, j[LHIP].y, .5f), j[PELVIS].z + .03f * hs}, hipW * 1.06f, .175f * hs, PELVIS, black, .03f * hs);
-        sk.exclusive = true; sk.noiseAmp = K.clay;
-    } else {  // black snow pants
+    if (garment == 1) {  // realistic open-bottom pleated A-line winter skirt with smooth multi-bone thigh/pelvis skinning
+        MeshData mesh;
+        const int nU = 60, nV = 14;
+        const float yTop = j[PELVIS].y + .052f * hs;
+        const float yBot = mix(j[LKNEE].y, j[LHIP].y, .38f);
+        const float zc = j[PELVIS].z + .018f * hs;
+        const float rx0 = hipW * .94f, rz0 = .120f * hs;
+        const float rx1 = hipW * 1.48f, rz1 = .210f * hs;
+        const float thick = .0055f * hs;
+
+        auto skinVert = [&](Vertex& vx, float v, float ca) {
+            // Smooth multi-bone weights: fitted to PELVIS at waist, draping smoothly with LHIP/RHIP (and slight knee
+            // follow at the lowest hem) so the skirt flares and swings naturally during skating lunges and strides.
+            float hipShare = smoothstep(.10f, .86f, v) * .80f;
+            float leftFrac = smoothstep(-.36f, .36f, ca);
+            float kneeShare = smoothstep(.62f, 1.f, v) * .12f;
+            float wP = 1.f - hipShare;
+            float wL = hipShare * leftFrac * (1.f - (ca >= 0 ? kneeShare : 0.f));
+            float wR = hipShare * (1.f - leftFrac) * (1.f - (ca < 0 ? kneeShare : 0.f));
+            float wK = hipShare * (ca >= 0 ? leftFrac : (1.f - leftFrac)) * kneeShare;
+            float sum = wP + wL + wR + wK;
+            uint8_t ip = uint8_t(std::lround(wP / sum * 255.f));
+            uint8_t il = uint8_t(std::lround(wL / sum * 255.f));
+            uint8_t ir = uint8_t(std::lround(wR / sum * 255.f));
+            int rem = 255 - int(ip) - int(il) - int(ir);
+            if (rem < 0) { ip = uint8_t(std::max(0, int(ip) + rem)); rem = 0; }
+            vx.b[0] = PELVIS; vx.b[1] = LHIP; vx.b[2] = RHIP; vx.b[3] = uint8_t(ca >= 0 ? LKNEE : RKNEE);
+            vx.w[0] = ip; vx.w[1] = il; vx.w[2] = ir; vx.w[3] = uint8_t(rem);
+        };
+
+        auto evalRing = [&](float v, float a, float dr, V3& pos, V3& nrm) {
+            float ca = std::cos(a), sa = std::sin(a);
+            float f = std::pow(v, 1.15f);
+            float pAmp = .0135f * hs * v * v;
+            float pPhase = 14.f * a + .35f * std::sin(3.f * a);
+            float pleat = pAmp * std::sin(pPhase);
+            float dPleat = pAmp * std::cos(pPhase) * (14.f + 1.05f * std::cos(3.f * a));
+            float rx = mix(rx0, rx1, f) + pleat + dr;
+            float rz = mix(rz0, rz1, f) + pleat + dr;
+            float y = mix(yTop, yBot, v);
+            pos = {ca * rx, y, zc + sa * rz};
+            // Tangent along angle a and down profile v for crisp pleated fabric shading.
+            V3 dA{-sa * rx + ca * dPleat, 0.f, ca * rz + sa * dPleat};
+            float df = 1.15f * std::pow(std::max(v, 1e-4f), 0.15f);
+            float drdv = (rx1 - rx0) * df + 2.f * .0135f * hs * v * std::sin(pPhase);
+            float dzdv = (rz1 - rz0) * df + 2.f * .0135f * hs * v * std::sin(pPhase);
+            V3 dV{ca * drdv, yBot - yTop, sa * dzdv};
+            nrm = normalize(cross(dA, dV));
+            if (dot(nrm, V3{ca, 0, sa}) < 0) nrm = nrm * -1.f;
+        };
+
+        // Outer skirt surface (0..nV), then inner lining surface (0..nV) with flipped normals, joined cleanly at hem.
+        uint32_t outBase = uint32_t(mesh.v.size());
+        for (int iv = 0; iv <= nV; iv++) {
+            float v = iv / float(nV);
+            for (int iu = 0; iu <= nU; iu++) {
+                float a = TAU * iu / float(nU);
+                V3 pos, nrm; evalRing(v, a, 0.f, pos, nrm);
+                uint32_t id = mesh.add(pos, nrm, black, PELVIS);
+                skinVert(mesh.v[id], v, std::cos(a));
+            }
+        }
+        for (int iv = 0; iv < nV; iv++) for (int iu = 0; iu < nU; iu++) {
+            uint32_t a = outBase + uint32_t(iv * (nU + 1) + iu), b = a + uint32_t(nU + 1);
+            mesh.quad(a, b, b + 1, a + 1);
+        }
+        uint32_t inBase = uint32_t(mesh.v.size());
+        for (int iv = 0; iv <= nV; iv++) {
+            float v = iv / float(nV);
+            for (int iu = 0; iu <= nU; iu++) {
+                float a = TAU * iu / float(nU);
+                V3 pos, nrm; evalRing(v, a, -thick, pos, nrm);
+                uint32_t id = mesh.add(pos, nrm * -1.f, lining, PELVIS);
+                skinVert(mesh.v[id], v, std::cos(a));
+            }
+        }
+        for (int iv = 0; iv < nV; iv++) for (int iu = 0; iu < nU; iu++) {
+            uint32_t a = inBase + uint32_t(iv * (nU + 1) + iu), b = a + uint32_t(nU + 1);
+            mesh.quad(a, a + 1, b + 1, b);
+        }
+        // Closed hem rim joining outer bottom ring to inner bottom ring.
+        uint32_t oHem = outBase + uint32_t(nV * (nU + 1));
+        uint32_t iHem = inBase + uint32_t(nV * (nU + 1));
+        for (int iu = 0; iu < nU; iu++) mesh.quad(oHem + uint32_t(iu), iHem + uint32_t(iu), iHem + uint32_t(iu + 1), oHem + uint32_t(iu + 1));
+        mesh.computeBounds();
+        return {std::move(mesh), j, hs};
+    }
+    SdfModel m; m.cell = .0075f; m.weightSharpness = 1.f / (.016f * hs);
+    {  // black snow pants
         m.ellipsoid(j[PELVIS] + V3{0, -.005f * hs, .025f * hs}, V3{hipW * 1.1f, .115f * hs, .13f * hs}, PELVIS, black, .05f * hs);
         for (int s = 0; s < 2; s++) {
             int hp = s ? RHIP : LHIP, kn = s ? RKNEE : LKNEE, an = s ? RANKLE : LANKLE;
@@ -1098,66 +1487,232 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
         break;
     }
     case Beast::Hind: case Beast::Calf: {
+        // Anatomically faithful Arctic reindeer / caribou (Rangifer tarandus) — see studies/r1/s11/reindeer-study.md:
+        // stocky deep-chested barrel, thick lower neck with shaggy creamy-white winter ruff, broad blunt fully-furred
+        // velvety pale muzzle, shorter rounded furry ears, broad cloven snowshoe hooves + dewclaws, sweeping C-curve
+        // palmated antlers with forward brow shovel, and coarse winter pelage texture (M_REINDEERFUR).
         bool calf = kind == Beast::Calf; float s = calf ? .83f : 1.f;
-        m.cell = .011f * s;
+        m.cell = .0105f * s;
         V3 hip = (j[9] + j[12]) * .5f, sho = (j[3] + j[6]) * .5f;
-        V3 brown = L.coat;
-        m.capsule({0, hip.y + .03f * s, hip.z - .05f * s}, {0, sho.y - .02f * s, sho.z + .02f * s}, .2f * s, .21f * s, 0, fur(brown), .06f * bl, 1).noiseAmp = K.clay;
-        m.ellipsoid({0, hip.y, hip.z - .02f * s}, V3{.17f, .21f, .22f} * s, 0, fur(brown), .06f * bl);
-        m.ellipsoid({0, sho.y, sho.z + .03f * s}, V3{.16f, .23f, .2f} * s, 1, fur(brown), .06f * bl);
-        auto& rump = m.ellipsoid({0, hip.y + .02f * s, hip.z - .2f * s}, V3{.16f, .17f, .08f} * s, 0, fur(rgb(0xf0e8da)), 0);
-        rump.paintOnly = true; rump.priority = .01f;
-        auto& bellyP = m.ellipsoid({0, (hip.y + sho.y) * .5f - .2f * s, (hip.z + sho.z) * .5f}, V3{.18f, .08f, .45f} * s, 0, fur(tone(brown, 1.5f)), 0);
-        bellyP.paintOnly = true;
-        // Neck with a pale mane.
-        m.capsule(j[1] + V3{0, .05f, .02f} * s, j[2] + V3{0, -.06f, -.02f} * s, .13f * s, .085f * s, 1, fur(brown), .05f * bl, 2);
-        auto& mane = m.capsule(j[1] + V3{0, -.05f, .12f} * s, mix(j[1], j[2], .7f) + V3{0, -.07f, .06f} * s, .1f * s, .07f * s, 1, fur(rgb(0xe9dfcc)), .03f, 2);
-        mane.priority = .004f; mane.noiseAmp = .006f * s;
-        // Head: skull + long muzzle down to the nose site.
-        V3 hc = j[2] + V3{0, .0f, .02f} * s, nose = length(j[17]) > .01f ? j[17] : j[2] + V3{0, -.138f, .417f} * (calf ? .91f : 1.f);
-        float hk = K.story ? 1.15f : 1.f;
-        m.ellipsoid(hc, V3{.075f, .085f, .1f} * s * hk, 2, fur(brown), .03f * bl);
-        m.capsule(hc + V3{0, -.01f, .04f} * s, nose, .065f * s * hk, .042f * s * hk, 2, fur(tone(brown, 1.15f)), .03f * bl);
-        m.ellipsoid(nose + V3{0, .0f, .005f} * s, V3{.03f, .025f, .022f} * s * hk, 2, P(L.redNose ? rgb(0xd0101a) : rgb(0x24201e), L.redNose ? M_GLOSSY : M_SKIN), .008f).priority = .01f;
-        for (int sd = -1; sd <= 1; sd += 2) {  // ears
-            V3 e0 = hc + V3{sd * .06f, .06f, -.03f} * s, e1 = e0 + V3{sd * .1f, .04f, -.03f} * s;
-            m.capsule(e0, e1, .025f * s, .012f * s, 2, fur(brown), .01f);
+        auto rfur = [](V3 c) { return P(c, M_REINDEERFUR); };
+        V3 brown = rgb(0x7e6a58);
+        V3 darkSaddle = rgb(0x645244), silverNeck = rgb(0xcac1b2), creamRuff = rgb(0xe4dccd), paleMuzzle = rgb(0xc2b7a8), legCol = rgb(0x887664);
+        // Stocky deep-chested Arctic body: deeper brisket/chest, solid hindquarters.
+        m.capsule({0, hip.y + .02f * s, hip.z - .04f * s}, {0, sho.y - .01f * s, sho.z + .04f * s}, .215f * s, .235f * s, 0, rfur(brown), .06f * bl, 1).noiseAmp = K.clay;
+        m.ellipsoid({0, hip.y + .01f * s, hip.z - .02f * s}, V3{.185f, .22f, .24f} * s, 0, rfur(brown), .06f * bl);
+        m.ellipsoid({0, sho.y + .02f * s, sho.z + .04f * s}, V3{.185f, .255f, .23f} * s, 1, rfur(brown), .06f * bl);
+        // Thick muscular lower-carried neck + prominent shaggy creamy-white winter neck ruff/mane.
+        m.capsule(j[1] + V3{0, .06f, .02f} * s, j[2] + V3{0, -.05f, -.03f} * s, .155f * s, .100f * s, 1, rfur(silverNeck), .055f * bl, 2);
+        auto& ruff = m.capsule(j[1] + V3{0, -.09f, .14f} * s, mix(j[1], j[2], .78f) + V3{0, -.08f, .06f} * s, .125f * s, .082f * s, 1, rfur(creamRuff), .035f, 2);
+        ruff.priority = .005f; ruff.noiseAmp = .012f * s;
+        // Extra hanging shaggy brisket/throat fringe locks.
+        for (int k = 0; k < 4; k++) {
+            float tk = .15f + k * .22f;
+            V3 a = mix(j[1] + V3{0, -.08f, .16f} * s, j[2] + V3{0, -.12f, .05f} * s, tk);
+            m.capsule(a, a + V3{0, -.11f + .02f * k, .03f} * s, .052f * s, .024f * s, 1, rfur(creamRuff), .025f, 2).noiseAmp = .008f * s;
         }
+        // Anatomical reindeer head: sturdy cranium, subtle Roman nasal bridge, broad velvety furred muzzle!
+        V3 hc = j[2] + V3{0, .005f, .01f} * s;
+        V3 noseRaw = length(j[17]) > .01f ? j[17] : j[2] + V3{0, -.138f, .417f} * (calf ? .91f : 1.f);
+        V3 nose = mix(hc, noseRaw, .86f);
+        float hk = K.story ? 1.10f : 1.f;
+        V3 headDir = normalize(nose - hc);
+        V3 headUp = normalize(cross(V3{1, 0, 0}, headDir));
+        if (headUp.y < 0) headUp = headUp * -1.f;
+        m.ellipsoid(hc, V3{.090f, .096f, .118f} * s * hk, 2, rfur(brown), .032f * bl);
+        // Cheek/jaw plane + convex Roman bridge tapering smoothly to broad velvety muzzle.
+        m.ellipsoid(hc - headUp * (.050f * s * hk) + headDir * (.045f * s * hk), V3{.082f, .072f, .090f} * s * hk, 2, rfur(brown), .028f * bl);
+        V3 midBridge = mix(hc, nose, .48f) + headUp * (.016f * s * hk);
+        m.capsule(hc + headDir * (.03f * s), midBridge, .076f * s * hk, .062f * s * hk, 2, rfur(brown), .032f * bl);
+        m.capsule(midBridge, nose - headDir * (.018f * s), .062f * s * hk, .056f * s * hk, 2, rfur(brown), .028f * bl);
+        // Broad, blunt, fully furred reindeer rhinarium/muzzle (smoothly shaded into pale velvet by painter below).
+        m.ellipsoid(nose - headDir * (.01f * s), V3{.054f, .048f, .044f} * s * hk, 2,
+                    L.redNose ? P(rgb(0xd0101a), M_GLOSSY) : rfur(brown), .016f).priority = .012f;
+        // Chin / lower lip + subtle dark nostril slits.
+        m.ellipsoid(nose - headDir * (.042f * s) - headUp * (.030f * s), V3{.038f, .026f, .034f} * s * hk, 2, rfur(brown), .014f);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            auto& nos = m.ellipsoid(nose + V3{sd * .032f * s * hk, 0, 0} + headUp * (.008f * s) - headDir * (.010f * s),
+                                    V3{.010f, .008f, .012f} * s * hk, 2, P(rgb(0x282220), M_SKIN), .004f);
+            nos.priority = .015f;
+        }
+        // Shorter, broader, rounded furry Arctic ears (minimizing heat loss).
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 e0 = hc + V3{sd * .068f, .062f, -.032f} * s * hk;
+            V3 e1 = e0 + V3{sd * .095f, .046f, -.022f} * s * hk;
+            m.ellipsoid(mix(e0, e1, .55f), V3{.058f, .034f, .026f} * s * hk, 2, rfur(brown), .012f, Q::rz(sd * .42f) * Q::ry(-sd * .25f));
+            auto& inner = m.ellipsoid(mix(e0, e1, .55f) + V3{0, 0, .012f * s}, V3{.042f, .020f, .012f} * s * hk, 2, rfur(creamRuff), .006f, Q::rz(sd * .42f) * Q::ry(-sd * .25f));
+            inner.paintOnly = true; inner.priority = .01f;
+        }
+        // Sturdy legs with broad cleft snowshoe hooves and rear dewclaws!
         for (int k = 0; k < 4; k++) {
             int a = 3 + k * 3; bool hind = k >= 2;
-            m.capsule(j[a] + V3{0, .04f, 0} * s, j[a + 1], (hind ? .095f : .075f) * s, .042f * s, a, fur(brown), .05f * bl, a + 1);
-            m.capsule(j[a + 1], j[a + 2] + V3{0, .03f, 0} * s, .038f * s, .028f * s, a + 1, fur(tone(brown, .85f)), .02f, a + 2);
-            auto& hoof = m.capsule(j[a + 2] + V3{0, .03f, 0} * s, j[a + 2] + V3{0, -.07f, .02f} * s, .032f * s, .038f * s, a + 2, P(rgb(0x2a2420), M_GLOSSY), .01f);
-            hoof.priority = .004f;
+            m.capsule(j[a] + V3{0, .04f, 0} * s, j[a + 1], (hind ? .102f : .082f) * s, .046f * s, a, rfur(legCol), .05f * bl, a + 1);
+            m.capsule(j[a + 1], j[a + 2] + V3{0, .03f, 0} * s, .042f * s, .032f * s, a + 1, rfur(legCol), .02f, a + 2);
+            // Pale winter sock ring just above the hoof.
+            auto& sock = m.torus(j[a + 2] + V3{0, .018f, 0} * s, .034f * s, .014f * s, a + 2, rfur(creamRuff), .008f);
+            sock.priority = .005f;
+            // Broad cloven crescent snowshoe hoof (twin splayed toes) + rear dewclaws.
+            for (int toe = -1; toe <= 1; toe += 2) {
+                auto& hf = m.ellipsoid(j[a + 2] + V3{toe * .021f, -.058f, .026f} * s, V3{.022f, .036f, .046f} * s, a + 2, P(rgb(0x221d1a), M_GLOSSY), .008f);
+                hf.priority = .006f;
+            }
+            for (int dc = -1; dc <= 1; dc += 2) {
+                auto& dew = m.ellipsoid(j[a + 2] + V3{dc * .018f, -.018f, -.032f} * s, V3{.010f, .014f, .015f} * s, a + 2, P(rgb(0x28221e), M_GLOSSY), .005f);
+                dew.priority = .006f;
+            }
         }
-        m.capsule(j[16], j[16] + V3{0, .05f, -.08f} * s, .04f * s, .02f * s, 16, fur(rgb(0xf3ece0)), .02f);
+        // Short creamy-white tail.
+        m.capsule(j[16], j[16] + V3{0, .04f, -.09f} * s, .045f * s, .022f * s, 16, rfur(creamRuff), .02f);
+        // Smooth seasonal Arctic winter coat color zoning via SDF painter (soft face-to-velvet-muzzle transition,
+        // warm caribou saddle, silvery neck/shoulders, soft flank stripe, cream belly & rump).
+        m.painter = [=, hip = hip, sho = sho, hc = hc, nose = nose, headDir = headDir](V3 p, V3, const Paint& base) -> Paint {
+            if (base.mat != M_REINDEERFUR) return base;
+            if (length(base.color - creamRuff) < .03f) return base;
+            Paint out = base;
+            // Head & muzzle: smooth organic blend from warm brown forehead/cheeks into pale velvety caribou muzzle.
+            float alongHead = dot(p - hc, headDir) / std::max(length(nose - hc), .05f);
+            if (p.z > hc.z - .10f * s && p.y > hc.y - .26f * s) {
+                float muz = smoothstep(.42f, .92f, alongHead);
+                float browDark = smoothstep(.35f, -.05f, alongHead) * smoothstep(hc.y - .04f * s, hc.y + .06f * s, p.y);
+                out.color = mix(mix(brown, darkSaddle, browDark * .55f), paleMuzzle, muz * .88f);
+                return out;
+            }
+            float midY = (hip.y + sho.y) * .5f;
+            if (p.z < sho.z + .14f * s && p.z > hip.z - .28f * s && p.y > midY - .26f * s) {
+                float rump = smoothstep(hip.z - .08f * s, hip.z - .22f * s, p.z);
+                float topSaddle = smoothstep(midY + .02f * s, midY + .18f * s, p.y);
+                float belly = smoothstep(midY - .06f * s, midY - .20f * s, p.y);
+                float flankStripe = std::exp(-sq((p.y - (midY - .05f * s)) / (.055f * s))) * smoothstep(.08f * s, .16f * s, std::fabs(p.x));
+                float shoulderBlaze = smoothstep(sho.z - .18f * s, sho.z + .10f * s, p.z) * (1.f - topSaddle * .7f);
+                V3 col = mix(silverNeck, darkSaddle, clamp(topSaddle * .78f + flankStripe * .42f, 0.f, 1.f));
+                col = mix(col, creamRuff, clamp(belly * .75f + shoulderBlaze * .48f + rump * .92f, 0.f, 1.f));
+                out.color = col;
+            }
+            return out;
+        };
         if (L.harness) {
-            auto& col = m.torus(mix(j[1], j[2], .25f), .14f * s, .025f, 1, P(rgb(0xb3121b), M_LEATHER), .01f, Q::rx(1.1f));
+            auto& col = m.torus(mix(j[1], j[2], .24f), .165f * s, .026f, 1, P(rgb(0xa8141c), M_LEATHER), .01f, Q::rx(1.1f));
             col.priority = .02f;
-            auto& band = m.torus({0, sho.y + .02f, sho.z - .12f * s}, .21f * s, .022f, 1, P(rgb(0xb3121b), M_LEATHER), .01f, Q::rx(PI * .5f));
+            auto& band = m.torus({0, sho.y + .02f, sho.z - .10f * s}, .23f * s, .024f, 1, P(rgb(0xa8141c), M_LEATHER), .01f, Q::rx(PI * .5f));
             band.priority = .02f;
             for (int k = -2; k <= 2; k++) {
-                float a = k * .35f; V3 c = mix(j[1], j[2], .25f) + V3{std::sin(a) * .15f * s, -std::cos(a) * .12f * s + .0f, .05f * s};
-                rigidParts[1].sphere(M4::trs(c, {}, V3{.022f, .022f, .022f} * s), P(rgb(0xe8c04a), M_GOLD), 8, 6);
+                float a = k * .35f; V3 c = mix(j[1], j[2], .24f) + V3{std::sin(a) * .17f * s, -std::cos(a) * .13f * s, .05f * s};
+                rigidParts[1].sphere(M4::trs(c, {}, V3{.024f, .024f, .024f} * s), P(rgb(0xe8c04a), M_GOLD), 8, 6);
             }
         }
         if (L.antlers && !calf) {
-            // Branching antlers (rigid on the head bone).
+            // Authentic sweeping C-curve caribou antlers with forward-projecting palmated brow shovel, bez tine & palmated crown!
+            const Paint antBase = P(rgb(0xbda688), M_ANTLER), antTip = P(rgb(0xd8c8b0), M_ANTLER);
             for (int sd = -1; sd <= 1; sd += 2) {
-                V3 b0 = hc + V3{sd * .04f, .07f, -.02f} * s;
-                V3 b1 = b0 + V3{sd * .1f, .14f, -.05f} * s, b2 = b1 + V3{sd * .06f, .16f, .02f} * s, b3 = b2 + V3{sd * -.01f, .13f, .07f} * s;
-                rigidParts[2].tube({b0, b1, b2, b3}, {.016f * s, .013f * s, .010f * s, .006f * s}, P(rgb(0xcbb79a), M_ANTLER), 6);
-                for (int t = 0; t < 3; t++) {
-                    V3 a0 = mix(b1, b3, t / 2.5f); V3 tip = a0 + V3{sd * .03f, .08f, .06f + .02f * t} * s;
-                    rigidParts[2].tube({a0, mix(a0, tip, .5f) + V3{0, .01f, 0}, tip}, {.009f * s, .007f * s, .004f * s}, P(rgb(0xd3c1a5), M_ANTLER), 5);
+                V3 b0 = hc + V3{sd * .038f, .078f, -.025f} * s * hk;
+                // Sweeping backward-outward-then-forward-upward C-curve main beam:
+                V3 b1 = b0 + V3{sd * .095f, .135f, -.135f} * s;
+                V3 b2 = b1 + V3{sd * .135f, .195f, -.095f} * s;
+                V3 b3 = b2 + V3{sd * .065f, .210f,  .065f} * s;
+                V3 b4 = b3 + V3{sd * -.015f, .155f, .145f} * s;
+                rigidParts[2].tube({b0, b1, b2, b3, b4}, {.019f * s, .016f * s, .014f * s, .012f * s, .007f * s}, antBase, 7);
+                // Signature forward-projecting palmated brow tine ("shovel") overhanging the forehead/nose!
+                V3 sh0 = mix(b0, b1, .35f);
+                V3 sh1 = sh0 + V3{sd * .018f, .015f, .145f} * s;
+                V3 sh2 = sh1 + V3{sd * -.008f, -.018f, .105f} * s;
+                rigidParts[2].tube({sh0, sh1, sh2}, {.012f * s, .015f * s, .010f * s}, antBase, 6);
+                // Palmated shovel prongs on the brow tine (classic caribou asymmetry: slightly broader on one side).
+                for (int p = -1; p <= 1; p++) {
+                    V3 tip = sh2 + V3{sd * .005f, p * .038f + .012f, .055f - std::fabs(float(p)) * .012f} * s;
+                    rigidParts[2].tube({sh1, mix(sh1, tip, .55f), tip}, {.011f * s, .008f * s, .004f * s}, antTip, 5);
+                }
+                // Bez tine sweeping forward-upward from mid-beam.
+                V3 bz0 = mix(b1, b2, .55f);
+                V3 bz1 = bz0 + V3{sd * .045f, .085f, .155f} * s;
+                V3 bz2 = bz1 + V3{sd * .015f, .065f, .095f} * s;
+                rigidParts[2].tube({bz0, bz1, bz2}, {.012f * s, .009f * s, .005f * s}, antBase, 6);
+                rigidParts[2].tube({bz1, bz1 + V3{sd * .02f, .095f, .035f} * s}, {.008f * s, .004f * s}, antTip, 5);
+                // Multi-point palmated crown tines along upper beam (b3..b4).
+                for (int t = 0; t < 4; t++) {
+                    float ft = t / 3.f;
+                    V3 c0 = mix(b3, b4, ft);
+                    V3 c1 = c0 + V3{sd * (.035f - .025f * ft), .105f + .03f * (t & 1), .055f + .045f * ft} * s;
+                    rigidParts[2].tube({c0, mix(c0, c1, .5f) + V3{0, .012f * s, 0}, c1}, {.010f * s, .0075f * s, .0038f * s}, antTip, 5);
                 }
             }
         }
         MeshData eyes;
         for (int sd = -1; sd <= 1; sd += 2) {
-            V3 c = hc + V3{sd * .062f, .015f, .045f} * s; float r = (K.story ? .018f : .014f) * s;
-            eyes.sphere(M4::trs(c, {}, {r * .7f, r, r}), P(rgb(0x120d0b), M_EYE), 10, 8);
-            eyes.sphere(M4::trs(c + V3{sd * r * .6f, r * .4f, r * .5f}, {}, V3{1, 1, 1} * (r * .22f)), P({3, 3, 3}, M_LAMP), 6, 4);
+            V3 c = hc + V3{sd * .072f, .014f, .048f} * s * hk; float r = (K.story ? .0175f : .014f) * s;
+            eyes.sphere(M4::trs(c, {}, {r * .72f, r, r}), P(rgb(0x140e0b), M_EYE), 10, 8);
+            eyes.sphere(M4::trs(c + V3{sd * r * .58f, r * .36f, r * .50f}, {}, V3{1, 1, 1} * (r * .22f)), P({3, 3, 3}, M_LAMP), 6, 4);
+        }
+        rigidParts[2].append(eyes, M4{});
+        break;
+    }
+    case Beast::Donkey: {
+        // Realistic Nativity Donkey: sturdy warm grey-dun winter coat (M_REINDEERFUR) with dark dorsal stripe &
+        // shoulder cross, pale cream muzzle/eye-rings/belly, long expressive upright ears, short brush mane & tufted tail.
+        m.cell = .0105f;
+        V3 hip = (j[9] + j[12]) * .5f, sho = (j[3] + j[6]) * .5f;
+        auto dfur = [](V3 c) { return P(c, M_REINDEERFUR); };
+        const V3 dun = rgb(0x7c746c), dark = rgb(0x2c2622), pale = rgb(0xdad2c4);
+        // Compact sturdy donkey barrel, slightly rounded belly & croup.
+        m.capsule({0, hip.y + .01f, hip.z - .02f}, {0, sho.y + .01f, sho.z + .02f}, .215f, .21f, 0, dfur(dun), .065f * bl, 1).noiseAmp = K.clay;
+        m.ellipsoid({0, hip.y + .02f, hip.z - .01f}, {.19f, .215f, .22f}, 0, dfur(dun), .06f * bl);
+        m.ellipsoid({0, sho.y + .02f, sho.z + .03f}, {.185f, .225f, .20f}, 1, dfur(dun), .06f * bl);
+        // Sturdy straight neck + short upright dark brush mane along crest.
+        m.capsule(j[1] + V3{0, .03f, 0}, j[2] + V3{0, -.04f, -.03f}, .135f, .095f, 1, dfur(dun), .05f * bl, 2);
+        auto& mane = m.capsule(j[1] + V3{0, .14f, -.03f}, j[2] + V3{0, .09f, -.05f}, .038f, .032f, 1, P(dark, M_HAIR), .015f, 2);
+        mane.priority = .008f; mane.noiseAmp = .007f;
+        // Donkey head: sturdy forehead, prominent cheek/jowl, straight nose bridge, broad pale mealy muzzle.
+        V3 hc = j[2], nose = j[17];
+        V3 dir = normalize(nose - hc), up = normalize(cross(V3{1, 0, 0}, dir));
+        if (up.y < 0) up = up * -1.f;
+        m.ellipsoid(hc, {.085f, .092f, .105f}, 2, dfur(dun), .03f * bl);
+        m.ellipsoid(hc - up * .058f + dir * .035f, {.080f, .072f, .082f}, 2, dfur(dun), .025f * bl);
+        m.capsule(hc + dir * .03f, nose - dir * .02f, .068f, .054f, 2, dfur(dun), .025f * bl);
+        m.ellipsoid(nose, {.054f, .048f, .046f}, 2, dfur(pale), .015f).priority = .012f;
+        for (int sd = -1; sd <= 1; sd += 2) {
+            m.ellipsoid(nose + V3{sd * .030f, .006f, -.010f}, {.010f, .009f, .012f}, 2, P(dark, M_SKIN), .004f).priority = .015f;
+        }
+        // Signature long, expressive upright donkey ears (~28 cm) with pale inner fur and dark tips/rims!
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 e0 = hc + V3{sd * .052f, .075f, -.035f};
+            V3 e1 = e0 + V3{sd * .078f, .245f, -.015f};
+            m.capsule(e0, mix(e0, e1, .65f), .038f, .032f, 2, dfur(dun), .012f);
+            m.capsule(mix(e0, e1, .65f), e1, .032f, .012f, 2, dfur(dark), .010f);
+            auto& ein = m.capsule(e0 + V3{0, .02f, .016f}, mix(e0, e1, .82f) + V3{0, 0, .014f}, .022f, .014f, 2, dfur(pale), .008f);
+            ein.paintOnly = true; ein.priority = .012f;
+        }
+        // Sturdy legs & compact dark hooves.
+        for (int k = 0; k < 4; k++) {
+            int a = 3 + k * 3; bool hind = k >= 2;
+            m.capsule(j[a] + V3{0, .04f, 0}, j[a + 1], hind ? .092f : .078f, .046f, a, dfur(dun), .045f * bl, a + 1);
+            m.capsule(j[a + 1], j[a + 2] + V3{0, .025f, 0}, .042f, .034f, a + 1, dfur(dun), .02f, a + 2);
+            m.capsule(j[a + 2] + V3{0, .02f, 0}, j[a + 2] + V3{0, -.075f, .015f}, .036f, .042f, a + 2, P(rgb(0x24201c), M_GLOSSY), .008f).priority = .006f;
+        }
+        // Donkey tail with dark tufted switch at bottom.
+        m.capsule(j[16], j[16] + V3{0, -.36f, -.06f}, .024f, .018f, 16, dfur(dun), .015f);
+        m.ellipsoid(j[16] + V3{0, -.42f, -.07f}, {.034f, .085f, .034f}, 16, P(dark, M_HAIR), .015f).noiseAmp = .006f;
+        // Classic donkey markings via SDF painter: dark dorsal stripe, shoulder cross, pale belly & eye rings.
+        m.painter = [=, hip = hip, sho = sho, hc = hc](V3 p, V3 n, const Paint& base) -> Paint {
+            if (base.mat != M_REINDEERFUR || length(base.color - pale) < .03f || length(base.color - dark) < .03f) return base;
+            Paint out = base;
+            float midY = (hip.y + sho.y) * .5f;
+            // Dorsal stripe along spine + transverse shoulder cross.
+            if (p.z < sho.z + .16f && p.z > hip.z - .16f) {
+                if (n.y > .45f && std::fabs(p.x) < .032f) { out.color = dark; return out; }
+                if (std::fabs(p.z - sho.z) < .034f && p.y > midY - .02f) { out.color = mix(dun, dark, .78f); return out; }
+                if (p.y < midY - .12f) { out.color = mix(dun, pale, smoothstep(midY - .12f, midY - .22f, p.y) * .85f); return out; }
+            }
+            // Pale mealy eye rings.
+            for (int sd = -1; sd <= 1; sd += 2) {
+                V3 ec = hc + V3{sd * .072f, .015f, .042f};
+                if (length(p - ec) < .042f) { out.color = mix(dun, pale, .65f); return out; }
+            }
+            return out;
+        };
+        MeshData eyes;
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 c = hc + V3{sd * .074f, .014f, .042f}; float r = .0155f;
+            eyes.sphere(M4::trs(c, {}, {r * .75f, r, r}), P(rgb(0x16100c), M_EYE), 10, 8);
+            eyes.sphere(M4::trs(c + V3{sd * r * .55f, r * .35f, r * .50f}, {}, V3{1, 1, 1} * (r * .22f)), P({3, 3, 3}, M_LAMP), 6, 4);
         }
         rigidParts[2].append(eyes, M4{});
         break;

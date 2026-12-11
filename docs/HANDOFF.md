@@ -1,8 +1,42 @@
-# HANDOFF: Winter Postcards 2 (session 10, combined A + B)
+# HANDOFF: Winter Postcards 2 (session 11)
 
-Read this first, then `PLAN.md`. Everything listed as done below was compiled, run and inspected.
-`README.md` (build, keys, tools) and `docs/ARCHITECTURE.md` (how a frame is made) are now the stable overview.
-This file holds the working state.
+Read this first, then `PLAN.md` and `docs/SESSION-11-PLAN.md`. Everything listed as done below was compiled (0 warnings
+under MSVC and `fxc /WX`), rendered and visually inspected, measured by `wp-tool study`, and scanned clean by Windows
+Defender.
+
+## Session 11 (`session-11`, forked from `main` at `cb17f1e`)
+All **19 user-requested items** from `docs/SESSION-11-PLAN.md` are implemented and verified across 6 milestone commits
+(not pushed yet; ready for user review, PR/merge, and optional RTX 2080 desktop bench):
+- **M1 (`3c3702e`) — Water, Sky & Lighting:** Plate 23 horizon ocean Gerstner waves + conformal ice shelf & pancake ice;
+  Plate 1 smooth 3-phase Hann-windowed Yellowstone waterfall/river on unstepped `fluidTime` + wispy plunge-pool mist;
+  randomized lens-framed shooting stars across all night scenes; `M_BLINKLAMP` (mat 48) blinking/flashing light shader.
+- **M2 (`984f135`) — Claudia & Wardrobe:** Claudia's hollow pleated A-line winter skirt (`Cast` 28) with 4-bone smooth
+  thigh/pelvis skinning + sculpted warm winter knit mittens (`realMittens`) on all instances; Wreath Hanger (`Village` 35)
+  racing-red snowmobile coat, baggy snow pants, and amber ski goggles; procedural ugly Christmas sweaters & textured
+  winter coats across the cast (including natural red & green Christmas parkas on the snowball fighters).
+- **M3 (`1473c7b`) — Realistic Animals & Wildlife:** anatomical horse head, bridle, layered real-hair mane & cascading
+  tail (`M_ANIMALHAIR`), and seamless dappled bay coat texture (`horse_coat`, layer 26); reindeer study
+  (`studies/r1/s11/reindeer-study.md`), anatomical rebuild (velvet furred muzzle, shaggy winter ruff, snowshoe hooves,
+  brow-shovel palmated antlers), and coarse fur texture (`reindeer_fur`, layer 27); Nativity lamb relocated clear of trees
+  + new realistic background Donkey (`Beast::Donkey`, `Cast` 31); playful polar bear cub pounces/bows; larger, closer
+  Plate 14 snowy owl.
+- **M4 (`7887e6d`) — Gaits, Snowman & Shoppers:** biomechanical walking study (`studies/r1/s11/gait-study.md`) +
+  `src/motion/gait.hpp` adult-vs-child gaits; plain rolling snowballs (`Cast` 30) with kids attaching garland, buttons,
+  and face after stacking; articulated Plate 4 snowman (`Cast` 14) with 9-piece coal mouth smiling randomly from a flat
+  face, blinking eyelids, and slow head turn/tilt; randomized Plate 11 town shoppers entering stores and emerging with
+  holiday bags/packages (`Cast` 32–34); livelier snowball-fighter motions.
+- **M5 (`e6348c3`) — Scene Overhauls:** Plate 20 Superior Shore foreground decorated Christmas trees, blinking shore
+  lights, and background tree-decorating elves; Plate 25 Candle & Clove windmill removed and replaced with a 5.5 m
+  photorealistic blinking Christmas tree (`heroChristmasTree`); photorealistic saddle-notched log cabin on Plates 28/10
+  with recessed chinking, snow eaves, icicles, and porch sconce; Plate 14 WP1 Split Rock Lighthouse & cliff cutout
+  (`lighthouse_wp1`, backdrop 14) with conformal 3D reflective ocean.
+- **M6 — New Scenes & Verification:** Plate 32 (`Story::SkiHill`, "Downhill skiing") on shared sloped alpine terrain
+  (`src/motion/ski_hill.hpp`) with 4 carving skiers, skis/poles/goggles, slalom gates, and warming hut; Plate 33
+  (`Story::Workshop`, "Santa's Workshop") cozy North Pole interior with toy-making elves (train, rocking horse,
+  nutcracker, mallet, gift sack) and occasional Santa cameo. Deck expanded from 41 → 43 cards.
+- **Checks passed:** 0 compiler/shader warnings; `wp-tool study` 0.0 cm ground contact, 0 tree hits > 5 cm, `+0.35 m`
+  Nativity clearance, `+4.31 m` / `+0.14 m` Plate 11 clearance; `wp-tool route 42 120` & `12345 400` 0 rule violations;
+  both executables scanned clean by Windows Defender (`MpCmdRun`). Evidence in `studies/r1/s11/m1..m6/`.
 
 ## Session 10, combined (`session-10`, merged `session-10-sets` + `session-10-polish`)
 Both agents' branches (`session-10-sets` and `session-10-polish`, forked from merged `session-9` at `261a3c6`) are

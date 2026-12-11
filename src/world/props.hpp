@@ -39,7 +39,7 @@ MeshData fence(Style s, float length, float h, uint32_t seed, V3 color = rgb(0x6
 MeshData bench(Style s);
 MeshData signpost(Style s, V3 board, float w = .9f, float h = .4f);
 MeshData lantern(Style s, std::vector<LightOut>* lights = nullptr, const M4* placement = nullptr);
-MeshData stringLights(Style s, const std::vector<V3>& path, int bulbs, uint32_t seed, std::vector<LightOut>* lights = nullptr, float sag = .15f, bool warmWhite = false);
+MeshData stringLights(Style s, const std::vector<V3>& path, int bulbs, uint32_t seed, std::vector<LightOut>* lights = nullptr, float sag = .15f, bool warmWhite = false, bool blink = false);
 // Festive
 MeshData snowman(Style s, uint32_t seed, float scale = 1, bool hat = true, V3 scarf = rgb(0xc8202e), bool arms = true);
 MeshData wreath(Style s, float r = .32f);
@@ -59,6 +59,9 @@ MeshData lighthouse(Style s, std::vector<LightOut>* lights = nullptr, const M4* 
 MeshData grandTreeColour(Style s, uint32_t seed, float H, std::vector<LightOut>* lights = nullptr, const M4* placement = nullptr);
 // Town tree: dense multicolour bulbs only (no tinsel or baubles) under a white star.
 MeshData townTree(Style s, uint32_t seed, float H, std::vector<LightOut>* lights = nullptr, const M4* placement = nullptr);
+// Hero photorealistic Christmas tree: snow-dusted dense conifer boughs, lush baubles, tinsel swags, ribbon bows,
+// golden topper star, and hundreds of sparkling, blinking/flashing M_BLINKLAMP lights.
+MeshData heroChristmasTree(Style s, uint32_t seed, float H, std::vector<LightOut>* lights = nullptr, const M4* placement = nullptr, float snowDust = .28f);
 // Vehicles / big props
 MeshData toboggan(Style s, V3 color = rgb(0xa8322a));
 MeshData cutter(Style s, V3 body = rgb(0x5a1515), V3 trim = rgb(0xd9b13b));

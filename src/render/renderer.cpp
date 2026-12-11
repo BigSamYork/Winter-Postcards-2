@@ -11,6 +11,7 @@ struct alignas(16) SceneCB {
     float lightPos[kMaxLights][4], lightCol[kMaxLights][4];
     float counts[4];
     float skyZenith[4], skyHorizon[4], skyHaze[4], skySunDir[4], skySunCol[4], skyMoonDir[4], skyAurora[4], skyMisc[4];
+    float skyMeteorA[4], skyMeteorB[4];
     float backdropA[4], backdropB[4], backdropC[4];   // photo backdrop: x0, y0, scale, on; rgb gain, sun; card focal, horizon
 };
 struct alignas(16) PostCB { float texel[4], grade0[4], grade1[4], lift[4], gain[4], dof[4], frame[4], transitionExtra[4]; };
@@ -308,7 +309,10 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
         const auto& s = f.sky;
         put4(cb.skyZenith, s.zenith, s.sunSize); put4(cb.skyHorizon, s.horizon, s.sunGlow); put4(cb.skyHaze, s.groundHaze, s.moon);
         put4(cb.skySunDir, normalize(s.sunDir), s.stars); put4(cb.skySunCol, s.sunColor, s.aurora); put4(cb.skyMoonDir, normalize(s.moonDir), s.clouds);
-        put4(cb.skyAurora, s.auroraColor, s.cloudShade); cb.skyMisc[0] = s.meteor; cb.skyMisc[1] = s.milkyWay;
+        put4(cb.skyAurora, s.auroraColor, s.cloudShade);
+        cb.skyMisc[0] = s.meteor; cb.skyMisc[1] = s.milkyWay; cb.skyMisc[2] = wrapShaderTime(f.fluidTime > 0 ? double(f.fluidTime) : f.time);
+        put4(cb.skyMeteorA, s.meteorStart, s.meteorBright);
+        put4(cb.skyMeteorB, s.meteorEnd, s.meteorTint);
         const auto& bd = f.backdrop;
         cb.backdropA[0] = bd.x0; cb.backdropA[1] = bd.y0; cb.backdropA[2] = bd.scale; cb.backdropA[3] = backdropSRV ? 1.f : 0.f;
         put4(cb.backdropB, bd.tint * (bd.exposure / std::max(f.post.exposure, 1e-3f)), bd.sun);

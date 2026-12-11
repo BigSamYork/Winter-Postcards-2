@@ -47,7 +47,7 @@ struct SolidField {
 extern bool gSetStudy;
 // The spray cloud at the foot of a falls: where the curtain lands (centre of the plunge), the curtain's width
 // there, the falls' height, and the way the gorge carries the spray (horizontal, downstream).
-struct SetSpray { V3 foot; float width = 10, height = 20; V3 drift{0, 0, 1}; };
+struct SetSpray { V3 foot; float width = 10, height = 20; V3 drift{0, 0, 1}; float opacity = 1.f; };
 struct SetData {
     const GpuMesh* stat = nullptr;          // merged static geometry
     const GpuMesh* water = nullptr;         // animated water/ice surface (optional)

@@ -28,6 +28,11 @@ void setFallsCurtain(Vertex& v, float across, float drop, float aeration, float 
     v.w[0] = unorm8(across * .5f + .5f); v.w[1] = unorm8(drop); v.w[2] = unorm8(aeration); v.w[3] = 0;
 }
 
+void setOceanWave(Vertex& v, float shoreDist, float floeFoam) {
+    v.b[1] = 3;
+    v.w[0] = unorm8(shoreDist / 25.f); v.w[1] = unorm8(floeFoam); v.w[2] = 0; v.w[3] = 0;
+}
+
 void setRockWet(Vertex& v, float wet) { v.w[1] = unorm8(wet); }
 
 void setStrand(Vertex& v, V3 d) { v.b[1] = unorm8(d.x * .5f + .5f); v.b[2] = unorm8(d.y * .5f + .5f); v.b[3] = unorm8(d.z * .5f + .5f); }

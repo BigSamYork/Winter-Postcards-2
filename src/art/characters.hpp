@@ -10,6 +10,8 @@ namespace wp {
 enum class Hat : uint8_t { None, Beanie, Santa, Elf, Earmuffs, Hood, Crown, Headscarf, Cap, Bobble, Turban };
 enum class Lower : uint8_t { Trousers, Skirt, Robe, Leggings, SnowPants, Dress };
 enum class HairStyle : uint8_t { Short, Long, Ponytail, Bun, Bald, Curly, Bob };
+enum class SweaterPattern : uint8_t { None, AI, FairIsleReindeer, SnowflakesTrees, CandyCaneNordic, HollyBells, GingerbreadArgyle };
+enum class CoatStyle : uint8_t { Plain, ParkaFurTrim, QuiltedPuffer, PlaidWool, DuffelToggle, Snowmobile };
 
 struct Outfit {
     V3 skin = rgb(0xe8b896), hair = rgb(0x4a2e1e), eyes = rgb(0x3b5a7a);
@@ -17,9 +19,15 @@ struct Outfit {
     V3 hat = rgb(0xc8202e), hatTrim = rgb(0xf4f1ea), pompom = rgb(0xf4f1ea);
     V3 scarf = rgb(0xd8b23a), scarf2 = rgb(0xc8202e), mittens = rgb(0xc8202e);
     Hat hatKind = Hat::Beanie; Lower lower = Lower::Trousers; HairStyle hairStyle = HairStyle::Short;
+    SweaterPattern sweaterPattern = SweaterPattern::None;
+    CoatStyle coatStyle = CoatStyle::Plain;
+    V3 patternCol1 = rgb(0xf4efe2), patternCol2 = rgb(0x2f7a3c), patternCol3 = rgb(0xe6b83a);
     bool scarfOn = true, scarfTail = true, scarfStripes = true, mittensOn = true;
     bool coatLong = false, coatButtons = true, belt = false, beard = false, skates = false, whiteSkates = false;
     bool sweater = false;       // knit torso (no coat)
+    bool baggySnowPants = false; // wide-cut insulated snow pants with knee folds & boot cuffs
+    bool skiGoggles = false;    // curved winter ski goggles with reflective panoramic lens & strap
+    V3 goggleFrame = rgb(0x16171a), goggleLens = rgb(0xe89222);
     bool hairStreak = false; V3 streak = rgb(0xc4161c);  // Claudia's streak
     bool starClip = false; V3 clip = rgb(0xD97757);      // Claudia's star clip (clay)
     bool apron = false; V3 apronColor = rgb(0xf2efe8);

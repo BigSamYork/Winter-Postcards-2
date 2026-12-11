@@ -186,8 +186,8 @@ std::vector<FocalAnchor> cardAnchors(Story story, int plate) {
     case 24: // Evergreen Station: spruce forest
         add(AnchorCategory::Tree, 980, 320, 3.3f);
         break;
-    case 25: // Lantern Market: lit market trees & stall gifts
-        add(AnchorCategory::Tree, 517, 420, 3.4f);
+    case 25: // Lantern Market (Candle & Clove): large hero blinking Christmas tree at (488, 360) + stall gifts
+        add(AnchorCategory::Tree, 488, 360, 3.5f);
         add(AnchorCategory::Present, 693, 470, 3.5f);
         break;
     case 26: // Cutter Lane: Cathedral spruces
@@ -205,6 +205,13 @@ std::vector<FocalAnchor> cardAnchors(Story story, int plate) {
         break;
     case 31: // Lantern Village: two lit spruces
         add(AnchorCategory::Tree, 320, 380, 3.4f);
+        break;
+    case 32: // Downhill Skiing: alpine evergreens framing the ski run
+        add(AnchorCategory::Tree, 260, 320, 3.4f);
+        break;
+    case 33: // Santa's Workshop: indoor decorated tree & toys/presents
+        add(AnchorCategory::Tree, 980, 320, 3.4f);
+        add(AnchorCategory::Present, 640, 460, 3.5f);
         break;
     default:
         add(AnchorCategory::Tree, 640, 360, 3.3f);

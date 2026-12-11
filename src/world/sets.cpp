@@ -2,6 +2,7 @@
 // anchored with the original lens (lens.ground(px,py)), so choreography that was
 // staged against a photograph lands on the right spot of the new set.
 #include "world.hpp"
+#include "../motion/ski_hill.hpp"
 #include "../art/actors.hpp"
 #include "../core/random.hpp"
 #include "../render/backdrop.hpp"
@@ -359,31 +360,123 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         e.sky.sunDir = normalize({.345f, .16f, -1}); e.sky.sunColor = {2.6f, 1.7f, 1.2f}; e.sky.sunSize = .9f; e.sky.sunGlow = .55f; e.sky.clouds = .15f; e.sky.cloudShade = .5f;
         e.fog = {{.74f, .76f, .84f}, .0018f, .015f, 30}; e.exposure = .82f; e.bloom = .6f;
         e.reflections = true; e.waterLevel = -.24f;
-        // Near snow bank (sastrugi) where the bears walk, ending in a wet rim above the open lead.
-        auto bankEdge = [](float x) { return -11.2f - 1.2f * std::sin(x * .21f) - .6f * std::sin(x * .53f + 1.f); };
-        k.stat.grid(-40, -16, 40, 3, 120, 76, k.flat([&](float x, float z) {
-            float edge = bankEdge(x);
-            float sastrugi = .07f * std::sin(x * 1.1f + z * .35f + 2 * noise2(x * .3f, z * .3f, 3)) * smoothstep(-3, -6, z);
-            float base = .06f * fbm2(x * .2f, z * .2f, 3, 5) + sastrugi;
-            float drop = smoothstep(edge + .9f, edge - .4f, z);
-            return mix(base, -.5f, drop);
-        }), [&](float x, float y, float z, V3 n) {
-            float edge = bankEdge(x);
-            if (z < edge + .25f && z > edge - .7f) return Paint{rgb(0x8fb4c4), M_ICE};  // wet rim
-            return n.y < .6f ? Paint{rgb(0xb8d4e4), M_ICE} : Paint{SNOW, M_SNOW};
-        });
-        // Open lead (dark water) and floes beyond.
-        water.grid(-400, -60, 400, -8, 40, 26, [](float, float) { return -.24f; }, [](float, float, float, V3) { return Paint{rgb(0x1a2236), M_WATER}; });
-        Rng r(23);
-        for (int n = 0; n < 55; n++) {
-            float z = -mix(24.f, 60.f, r.uni()), x = r.range(-90, 90), R = r.range(2.5f, 9.f);
-            // Keep the open lead clear in view: the whale surfaces between z -23 and -18.
-            if (z + R > -24.f && std::fabs(x) - R < 18.f) continue;
-            k.add(iceFloe(s, 230u + uint32_t(n), R, .35f), M4::trs({x, -.3f, z}, Q::ry(r.range(0, 6))));
+        // Near snow bank (sastrugi) conformal to bankEdge(x) so the ice shelf has an organic curve with zero
+        // grid stair-stepping, ending in a bevelled icy overhang and wet blue-grey shelf face into the ocean.
+        auto bankEdge = [](float x) {
+            return -11.2f - 1.2f * std::sin(x * .21f) - .6f * std::sin(x * .53f + 1.f)
+                   - .32f * std::sin(x * 1.15f + .4f) - .16f * std::cos(x * 2.4f);
+        };
+        {
+            const int nx = 180, nz = 84;
+            const float x0 = -46.f, x1 = 46.f;
+            auto hFlat = k.flat([&](float x, float z) {
+                float sastrugi = .065f * std::sin(x * 1.1f + z * .35f + 2 * noise2(x * .3f, z * .3f, 3)) * smoothstep(-3, -6, z);
+                return .055f * fbm2(x * .2f, z * .2f, 3, 5) + sastrugi;
+            });
+            auto sampleBank = [&](int ix, int iz, V3& pos, Paint& pt) {
+                float fx = ix / float(nx), fz = iz / float(nz);
+                float x = mix(x0, x1, fx);
+                float edge = bankEdge(x);
+                // fz in [0, 0.84]: snowy terrace from z = +3 to z = edge; [0.84, 1.0]: bevelled icy shelf lip down to y = -0.80.
+                float z, y;
+                if (fz <= 0.84f) {
+                    float u = fz / 0.84f;
+                    z = mix(3.f, edge, u);
+                    float lip = .035f * std::exp(-std::pow((u - 0.94f) / 0.06f, 2.f));
+                    y = hFlat(x, z) + lip;
+                    float edgeSnow = smoothstep(0.92f, 1.0f, u);
+                    pt = edgeSnow > 0.45f ? Paint{mix(SNOW, rgb(0xb8d4e4), (edgeSnow - .45f) * 1.4f), M_SNOW} : Paint{SNOW, M_SNOW};
+                } else {
+                    float u = (fz - 0.84f) / 0.16f;
+                    float shelfOut = 0.72f * u;
+                    z = edge - shelfOut;
+                    float topY = hFlat(x, edge) + .02f;
+                    // Rounded snow-ice lip curving down into translucent wet blue-grey ice below water level.
+                    float drop = u * u * (3.f - 2.f * u);
+                    y = mix(topY, -.78f, drop) + .025f * noise2(x * 1.9f, u * 4.f, 23);
+                    if (u < 0.24f) pt = Paint{mix(SNOW * .96f, rgb(0xa8cce0), u / .24f), M_SNOW};
+                    else {
+                        float wet = smoothstep(0.24f, 0.72f, u);
+                        pt = Paint{mix(rgb(0x88b8cc), rgb(0x365e74), wet), M_ICE};
+                    }
+                }
+                pos = {x, y, z};
+            };
+            std::vector<V3> pts(size_t((nx + 1) * (nz + 1)));
+            std::vector<Paint> pnts(pts.size());
+            for (int iz = 0; iz <= nz; iz++) for (int ix = 0; ix <= nx; ix++) {
+                size_t idx = size_t(iz * (nx + 1) + ix);
+                sampleBank(ix, iz, pts[idx], pnts[idx]);
+            }
+            uint32_t base = uint32_t(k.stat.v.size());
+            for (int iz = 0; iz <= nz; iz++) for (int ix = 0; ix <= nx; ix++) {
+                int iL = std::max(0, ix - 1), iR = std::min(nx, ix + 1);
+                int jD = std::max(0, iz - 1), jU = std::min(nz, iz + 1);
+                V3 dx = pts[size_t(iz * (nx + 1) + iR)] - pts[size_t(iz * (nx + 1) + iL)];
+                V3 dz = pts[size_t(jU * (nx + 1) + ix)] - pts[size_t(jD * (nx + 1) + ix)];
+                V3 n = normalize(cross(dz, dx));
+                if (n.y < 0 && iz <= int(nz * 0.84f)) n = n * -1.f;
+                size_t idx = size_t(iz * (nx + 1) + ix);
+                k.stat.add(pts[idx], n, pnts[idx]);
+            }
+            for (int iz = 0; iz < nz; iz++) for (int ix = 0; ix < nx; ix++) {
+                uint32_t a = base + uint32_t(iz * (nx + 1) + ix), b = a + uint32_t(nx + 1);
+                k.stat.quad(a, a + 1, b + 1, b);
+            }
         }
-        // The sky and the pack ice to the horizon: the US Fish and Wildlife Service's photograph of clouds and ice on
-        // the Chukchi Sea (public domain), its horizon on the lens horizon, warmed toward the low sun, which is drawn
-        // over it. The 3D water, floes and bank meet its far ice field about 60 m out.
+        // Low pancake/slush ice rafts floating naturally along the shelf edge + distant pack-ice floes flanking the
+        // open ocean lead (keeping whale corridor z -24..-18 and center vista clear so waves run to the horizon).
+        struct FloeRec { float x, z, r; };
+        std::vector<FloeRec> floes;
+        Rng r(23);
+        for (int n = 0; n < 38; n++) {
+            float x = r.range(-36, 36);
+            float z = bankEdge(x) - r.range(0.55f, 3.2f);
+            float R = r.range(0.55f, 1.55f);
+            float thick = r.range(0.06f, 0.11f);
+            k.add(iceFloe(s, 2300u + uint32_t(n), R, thick, 0.85f), M4::trs({x, -.24f - thick * .45f, z}, Q::ry(r.range(0, 6))));
+            floes.push_back({x, z, R});
+        }
+        for (int n = 0; n < 34; n++) {
+            float z = -mix(28.f, 120.f, r.uni()), x = r.range(-120, 120), R = r.range(2.2f, 7.5f);
+            // Keep central open ocean vistas & whale surfacing corridor clear so ocean waves run cleanly to horizon.
+            if (std::fabs(x) - R < 24.f && z > -55.f) continue;
+            if (std::fabs(x) - R < 14.f) continue;
+            k.add(iceFloe(s, 230u + uint32_t(n), R, .38f), M4::trs({x, -.28f, z}, Q::ry(r.range(0, 6))));
+            floes.push_back({x, z, R});
+        }
+        // Live 3D Arctic Ocean extending all the way to the horizon (z = -8 to -3000) with non-linear Z spacing so
+        // near/mid-field Gerstner waves have fine vertex resolution while far swells reach the horizon smoothly.
+        {
+            const int nx = 144, nz = 96;
+            uint32_t base = uint32_t(water.v.size());
+            for (int iz = 0; iz <= nz; iz++) {
+                float fz = iz / float(nz);
+                float z = -8.f - 2992.f * std::pow(fz, 2.85f);
+                float halfSpan = 38.f + (-z) * 0.96f;
+                for (int ix = 0; ix <= nx; ix++) {
+                    float fx = ix / float(nx) * 2.f - 1.f;
+                    float x = fx * halfSpan;
+                    float shoreD = std::max(0.f, bankEdge(x) - z);
+                    float floeFoam = 0.f;
+                    if (-z < 140.f) {
+                        for (const auto& fl : floes) {
+                            float dd = std::hypot(x - fl.x, z - fl.z) - fl.r;
+                            if (dd < 2.5f) floeFoam = std::max(floeFoam, sat(1.f - std::max(dd, 0.f) / 1.8f));
+                        }
+                    }
+                    uint32_t vid = water.add({x, -.24f, z}, {0, 1, 0}, {rgb(0x16283e), M_WATER});
+                    setOceanWave(water.v[vid], shoreD, floeFoam);
+                }
+            }
+            for (int iz = 0; iz < nz; iz++) for (int ix = 0; ix < nx; ix++) {
+                uint32_t a = base + uint32_t(iz * (nx + 1) + ix), b = a + uint32_t(nx + 1);
+                water.quad(a, a + 1, b + 1, b);
+            }
+        }
+        // The sky above the horizon: the US Fish and Wildlife Service's Chukchi Sea sky/clouds photograph (public
+        // domain), aligned to the lens horizon (row 243) so the live 3D ocean waves below cover to the horizon and
+        // mirror the sunlit Arctic sky above.
         e.backdrop = {2, 0, 243 - 1240 * 2560.f / 3840 * .5f, .5f, 1.f, {1.08f, .98f, .95f}, 1.f};
         out->actionCenter = lens.ground(640, 494);
         break;
@@ -556,21 +649,36 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 float z = -r.range(5, 60), x = shoreX(z) + r.range(-1.5f, .8f);
                 k.add(rock(s, 2000u + uint32_t(n), V3{r.range(.4f, 1.3f), r.range(.3f, .8f), r.range(.4f, 1.1f)}, .8f, M_ROCK, rgb(0x4a4640)), M4::trs({x, H(x, z) - .2f, z}, Q::ry(r.range(0, 6))));
             }
-            // Snow-laden spruces on the point; those near the water wear coloured lights, mirrored in the lake.
+            // Snow-laden spruces on the point; foreground trees on the left shore wear rich Christmas decorations
+            // with blinking/flashing lights (M_BLINKLAMP), mirrored in Lake Superior!
             k.forestSnow = 1.25f; k.forestTint = {.7f, .8f, 1.f};
+            // Foreground decorated Christmas trees along the snowy left shoreline (Image 1 foreground trees).
+            struct FgTree { float x, z, h; uint32_t seed; };
+            const FgTree fgTrees[4] = {
+                {-4.5f, -13.5f, 5.2f, 2091u},
+                {-2.1f, -16.2f, 4.4f, 2092u},
+                {-6.6f, -17.8f, 6.0f, 2093u},
+                {-0.6f, -20.8f, 4.9f, 2094u},
+            };
+            for (const auto& ft : fgTrees) {
+                M4 tm = M4::trs({ft.x, H(ft.x, ft.z) - .06f, ft.z}, Q::ry(hash01(ft.seed) * TAU));
+                k.add(heroChristmasTree(s, ft.seed, ft.h, &k.lights, &tm, .82f), tm);
+            }
             for (int n = 0, tries = 0; n < 70 && tries < 600; tries++) {
                 float z = -r.range(18, 60), x = shoreX(z) - r.range(1.5f, 9.f);
+                // Keep a clean snowy pocket on the background point (2.6, -24.5) for the elves decorating the tree!
+                if (std::hypot(x - 2.6f, z + 24.5f) < 3.6f) continue;
                 if (!k.clearView({x, 0, z}, 45, 600, 1e9f)) continue;
                 bool lit = shoreX(z) - x < 5.5f && -z < 55;
                 k.tree({x, H(x, z), z}, r.range(3.5f, 7), 2020u + uint32_t(n), 1.1f, lit ? 2 : 0, k.forestTint, 1.1f);
                 n++;
             }
             k.forest(-160, 60, -250, -30, 260, 9, 20, 201, [&](V3 p) { return shoreX(p.z) - p.x > 8 && k.clearView(p, 60, 250, 2000); }, H);
-            // Coloured string lights over the shrubs along the water's edge.
+            // Blinking/flashing coloured string lights over the shrubs along the water's edge.
             for (int n = 0; n < 8; n++) {
                 float z0 = -9.f - n * 5.5f, z1 = z0 - 5;
                 V3 a{shoreX(z0) - 1.2f, 0, z0}, b{shoreX(z1) - 1.4f, 0, z1}; a.y = H(a.x, a.z) + .7f; b.y = H(b.x, b.z) + .9f;
-                k.add(stringLights(s, {a, b}, 26, 2050u + uint32_t(n), &k.lights, .25f), M4{});
+                k.add(stringLights(s, {a, b}, 26, 2050u + uint32_t(n), &k.lights, .25f, false, true), M4{});
             }
             out->actionCenter = {0, 0, -15};
         }
@@ -722,11 +830,22 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         // The mountain closing the avenue vista: Mount Rainier in winter (NPS, public domain), graded to moonlit winter dusk.
         e.backdrop = {10, 0, plate == 11 ? -175.f : -165.f, .625f, .36f, {.58f, .68f, 1.0f}, 0, .45f};
         if (plate == 25) {
-            // Packed-snow market: warm lights strung across the street.
+            // Packed-snow market (Candle & Clove): warm lights strung across the street.
             for (int n = 0; n < 5; n++) {
                 float z = -10.f - n * 7, cx = vanish.x * (z / streetZ);
-                k.add(stringLights(s, {{cx - 8, 4.4f, z}, {cx + 8, 4.4f, z - 1}}, 46, 250u + uint32_t(n), &k.lights, .7f, true), M4{});
+                k.add(stringLights(s, {{cx - 8, 4.4f, z}, {cx + 8, 4.4f, z - 1}}, 46, 250u + uint32_t(n), &k.lights, .7f, true, true), M4{});
             }
+            // Replace the removed Solstice Mill windmill at ground(488, 456) with a large photorealistic decorated
+            // Christmas tree with abundant ornaments, tinsel swags, presents, and sparkling blinking lights!
+            V3 tp = k.G(488, 456);
+            M4 tm = M4::trs(tp, Q::ry(.35f));
+            MeshData base;
+            base.roundBox(M4::translate({0, .24f, 0}), {.62f, .24f, .62f}, .04f, P(rgb(0x4a2c1c), M_WOOD), 2);
+            base.roundBox(M4::translate({0, .48f, 0}), {.66f, .04f, .66f}, .02f, P(rgb(0x8e1c20), M_PAINT), 1);
+            k.add(base, tm);
+            M4 treeM = M4::trs(tp + V3{0, .38f, 0}, Q::ry(.35f));
+            k.add(heroChristmasTree(s, 2525u, 5.5f, &k.lights, &treeM, .24f), treeM);
+            k.add(presentPile(s, 2526u, 1.35f, 14), M4::translate(tp));
             out->chimneys.push_back(k.G(693, 478) + V3{-1.14f, 2.98f, -1.15f});
         } else {
             for (int n = 0; n < 3; n++) {
@@ -870,37 +989,138 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             return h + .55f * bank * smoothstep(wallZ + 3.5f, wallZ + .4f, z) * (.8f + .2f * fbm2(x * 2, z * 2, 2, 281));
         });
         k.terrain(H);
+        // Photorealistic saddle-notched timber log cabin: cobblestone foundation plinth, varied hand-hewn logs with
+        // recessed cream mortar chinking strips, projecting notched log ends with cut end-grain, overhanging snow-laden
+        // porch eaves with exposed rafter tails & translucent hanging icicles, wrought-iron porch lantern, evergreen
+        // door-lintel garland with blinking fairy bulbs, and architectural paneled red entry door with frosted glazing.
         MeshData wall;
         float L = 9 + wallLeft, x0 = sill.x - wallLeft;
+        // Mortared cobblestone foundation plinth beneath the lowest log course.
+        wall.roundBox(M4::translate({x0 + L * .5f - .06f, .09f, wallZ}), {L * .5f + .16f, .10f, .20f}, .03f, P(rgb(0x5c5852), M_STONE), 2);
+        wall.roundBox(M4::translate({x0 + .02f, .09f, wallZ - 2.9f}), {.20f, .10f, 3.1f}, .03f, P(rgb(0x56524c), M_STONE), 2);
         for (int row = 0; row < 14; row++) {
-            float y = .14f + row * .27f; V3 c = rgb(0x6a4a32) * hashRange(uint32_t(row), .85f, 1.1f);
-            wall.cylinder(M4::trs({x0 - .18f, y, wallZ}, Q::rz(-PI / 2)), .145f, .145f, L + .18f, P(c, M_WOOD), 12);
-            // Corner: the side wall's logs run back from the left end.
-            wall.cylinder(M4::trs({x0 + .02f, y + .135f, wallZ + .18f}, Q::rx(-PI / 2)), .145f, .145f, 6, P(c * .9f, M_WOOD), 10);
+            float y = .22f + row * .265f;
+            float rLog = .138f + .012f * hashRange(uint32_t(row * 13 + 7), -1.f, 1.f);
+            V3 c = mix(rgb(0x5e3e26), rgb(0x7a5436), hash01(uint32_t(row * 29 + 3)));
+            V3 endGrain = rgb(0xa88258) * hashRange(uint32_t(row + 50), .88f, 1.08f);
+            // Front wall log + cut timber end-grain cap projecting past the saddle-notched corner.
+            wall.cylinder(M4::trs({x0 - .34f, y, wallZ}, Q::rz(-PI / 2)), rLog, rLog * .98f, L + .34f, P(c, M_WOOD), 16);
+            wall.cylinder(M4::trs({x0 - .345f, y, wallZ}, Q::rz(-PI / 2)), rLog * .88f, rLog * .88f, .012f, P(endGrain, M_WOOD), 14);
+            // Recessed mortar chinking strip nestled between log courses — split cleanly left & right of the doorway!
+            if (row > 0) {
+                float doorL = sill.x - 1.06f, doorR = sill.x + 1.06f;
+                float xLeft0 = x0 - .02f, xRight1 = x0 + L;
+                if (doorL > xLeft0 + .05f) {
+                    float wL = (doorL - xLeft0) * .5f;
+                    wall.box(M4::translate({xLeft0 + wL, y - .132f, wallZ + .02f}), {wL, .024f, .105f}, P(rgb(0xc4bbb0), M_PLASTER));
+                }
+                if (xRight1 > doorR + .05f) {
+                    float wR = (xRight1 - doorR) * .5f;
+                    wall.box(M4::translate({doorR + wR, y - .132f, wallZ + .02f}), {wR, .024f, .105f}, P(rgb(0xc4bbb0), M_PLASTER));
+                }
+                if (y > 2.38f) {
+                    // Above the door lintel, chinking runs continuously across the upper cabin wall.
+                    wall.box(M4::translate({sill.x, y - .132f, wallZ + .02f}), {1.06f, .024f, .105f}, P(rgb(0xc4bbb0), M_PLASTER));
+                }
+                wall.box(M4::translate({x0 + .02f, y, wallZ - 2.95f}), {.105f, .024f, 2.95f}, P(rgb(0xc0b7ac), M_PLASTER));
+            }
+            // Interlocking side-wall saddle-notched log projecting slightly forward at the corner.
+            wall.cylinder(M4::trs({x0 + .02f, y + .132f, wallZ + .34f}, Q::rx(-PI / 2)), rLog, rLog * .98f, 6.2f, P(c * .92f, M_WOOD), 14);
+            wall.cylinder(M4::trs({x0 + .02f, y + .132f, wallZ + .345f}, Q::rx(-PI / 2)), rLog * .88f, rLog * .88f, .012f, P(endGrain * .92f, M_WOOD), 12);
+        }
+        // Overhanging snow-blanketed porch roof eaves, fascia board, exposed wood rafter tails & hanging icicles!
+        const float eaveY = 2.86f;
+        wall.roundBox(M4::trs({x0 + L * .5f - .25f, eaveY + .28f, wallZ + .38f}, Q::rx(.24f)), {L * .5f + .55f, .08f, .95f}, .03f, P(rgb(0x4a3222), M_WOOD), 2);
+        wall.roundBox(M4::trs({x0 + L * .5f - .25f, eaveY + .42f, wallZ + .40f}, Q::rx(.24f)), {L * .5f + .58f, .11f, .98f}, .08f, P(SNOW, M_SNOW), 2);
+        for (int rf = 0; rf < 11; rf++) {
+            float rx = x0 - .45f + rf * .95f;
+            wall.roundBox(M4::trs({rx, eaveY + .16f, wallZ + .55f}, Q::rx(.24f)), {.048f, .07f, .78f}, .012f, P(rgb(0x523622), M_WOOD), 1);
+        }
+        // Translucent ice icicles hanging naturally along the snowy porch eaves!
+        Rng icR(2828);
+        for (int ic = 0; ic < 32; ic++) {
+            float ix = x0 - .55f + ic * .30f + icR.range(-.06f, .06f);
+            float ilen = icR.range(.14f, .38f);
+            wall.cone(M4::trs({ix, eaveY + .08f, wallZ + 1.24f}, Q::rx(PI)), .016f + ilen * .02f, ilen, P(rgb(0xd4e8f8), M_ICE), 7);
         }
         k.add(wall);
-        // Red double-glazed door with sidelights, header and trim.
-        MeshData door; V3 dc{sill.x, 0, wallZ + .1f};
-        const V3 red = rgb(0x9a1a18), frame = rgb(0x7a1412);
-        door.box(M4::translate(dc + V3{0, 1.05f, 0}), {.46f, 1.05f, .06f}, P(red, M_PAINT));
-        for (int a = 0; a < 3; a++) for (int b = 0; b < 4; b++)
-            door.box(M4::translate(dc + V3{-.27f + a * .27f, 1.0f + b * .29f, .05f}), {.11f, .12f, .015f}, P(rgb(0xffc77a), M_WINDOW));
+        // Architectural paneled red entry door with deep timber jamb, sidelights, bevelled muntins, brass hardware & threshold.
+        MeshData door; V3 dc{sill.x, 0, wallZ + .12f};
+        const V3 red = rgb(0x8e1918), darkRed = rgb(0x6c1212), jambCol = rgb(0x4a301e), brass = rgb(0xdcb444);
+        // Heavy outer timber jamb & lintel beam.
+        for (int sd = -1; sd <= 1; sd += 2)
+            door.roundBox(M4::translate(dc + V3{sd * 1.03f, 1.15f, .02f}), {.075f, 1.16f, .12f}, .015f, P(jambCol, M_WOOD), 2);
+        door.roundBox(M4::translate(dc + V3{0, 2.32f, .04f}), {1.16f, .10f, .14f}, .018f, P(jambCol, M_WOOD), 2);
+        // Main door slab + raised lower wooden panels + warm frosted recessed glazing + bevelled muntin grid.
+        door.roundBox(M4::translate(dc + V3{0, 1.10f, -.02f}), {.48f, 1.08f, .055f}, .012f, P(red, M_PAINT), 2);
+        // Raised lower door panels (two recessed/framed wood panels below the glass).
         for (int sd = -1; sd <= 1; sd += 2) {
-            V3 sc = dc + V3{sd * .74f, 0, 0};
-            door.box(M4::translate(sc + V3{0, 1.08f, 0}), {.2f, 1.08f, .05f}, P(frame, M_PAINT));
-            for (int b = 0; b < 3; b++) door.box(M4::translate(sc + V3{0, .7f + b * .5f, .05f}), {.13f, .2f, .015f}, P(rgb(0xffc77a), M_WINDOW));
-            door.box(M4::translate(sc + V3{sd * .23f, 1.12f, .03f}), {.05f, 1.14f, .08f}, P(frame, M_WOOD));
+            door.roundBox(M4::translate(dc + V3{sd * .20f, .46f, .04f}), {.15f, .28f, .016f}, .01f, P(darkRed, M_PAINT), 1);
+            door.roundBox(M4::translate(dc + V3{sd * .20f, .46f, .05f}), {.11f, .23f, .014f}, .008f, P(red * 1.08f, M_PAINT), 1);
         }
-        door.box(M4::translate(dc + V3{0, 2.22f, .03f}), {1.02f, .08f, .09f}, P(frame, M_WOOD));
-        door.box(M4::translate(dc + V3{0, .03f, .14f}), {1.05f, .03f, .2f}, P(rgb(0x5a4a3a), M_WOOD));
-        door.sphere(M4::trs(dc + V3{.36f, 1.0f, .08f}, {}, V3{1, 1, 1} * .035f), P(rgb(0xd9b13b), M_GOLD), 8, 6);
+        // Brass kickplate at door foot.
+        door.box(M4::translate(dc + V3{0, .095f, .04f}), {.44f, .075f, .008f}, P(brass * .85f, M_GOLD));
+        // Warm glowing glazed window opening + crisp bevelled muntin bars.
+        door.box(M4::translate(dc + V3{0, 1.46f, .035f}), {.37f, .56f, .012f}, P(rgb(0xffc97e), M_WINDOW));
+        for (int a = 0; a < 4; a++)
+            door.box(M4::translate(dc + V3{-.37f + a * .246f, 1.46f, .048f}), {.014f, .57f, .014f}, P(darkRed, M_PAINT));
+        for (int b = 0; b < 5; b++)
+            door.box(M4::translate(dc + V3{0, .90f + b * .28f, .048f}), {.38f, .014f, .014f}, P(darkRed, M_PAINT));
+        // Sidelights with timber frames and frosted panes.
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 sc = dc + V3{sd * .73f, 0, -.01f};
+            door.roundBox(M4::translate(sc + V3{0, 1.10f, 0}), {.22f, 1.10f, .05f}, .01f, P(darkRed, M_PAINT), 1);
+            for (int b = 0; b < 3; b++) {
+                door.box(M4::translate(sc + V3{0, .72f + b * .48f, .042f}), {.135f, .195f, .012f}, P(rgb(0xffc576), M_WINDOW));
+                door.box(M4::translate(sc + V3{0, .72f + b * .48f, .052f}), {.145f, .012f, .010f}, P(darkRed, M_PAINT));
+            }
+            door.box(M4::translate(sc + V3{sd * .23f, 1.12f, .03f}), {.045f, 1.14f, .08f}, P(jambCol, M_WOOD));
+        }
+        // Rustic stone-and-timber doorstep threshold + snow corners.
+        door.roundBox(M4::translate(dc + V3{0, .035f, .18f}), {1.14f, .045f, .26f}, .015f, P(rgb(0x645e56), M_STONE), 2);
+        door.sphere(M4::trs(dc + V3{-.96f, .07f, .24f}, {}, {.24f, .07f, .16f}), P(SNOW, M_SNOW), 10, 6);
+        door.sphere(M4::trs(dc + V3{ .96f, .07f, .24f}, {}, {.26f, .08f, .17f}), P(SNOW, M_SNOW), 10, 6);
+        // Brass escutcheon plate & thumb-latch handle.
+        door.roundBox(M4::translate(dc + V3{.38f, .96f, .05f}), {.024f, .095f, .008f}, .006f, P(brass, M_GOLD), 1);
+        door.sphere(M4::trs(dc + V3{.38f, 1.00f, .085f}, {}, V3{1, 1, 1} * .030f), P(brass, M_GOLD), 10, 6);
+        // Wrought-iron porch wall sconce lantern mounted to the left of the door!
+        V3 sconceP = dc + V3{-1.22f, 1.72f, .14f};
+        door.box(M4::translate(sconceP + V3{0, 0, -.08f}), {.055f, .11f, .02f}, P(rgb(0x1b1c1e), M_METAL));
+        door.tube({sconceP + V3{0, .02f, -.07f}, sconceP + V3{0, .04f, .06f}, sconceP + V3{0, -.02f, .08f}}, {.014f, .012f, .012f}, P(rgb(0x1b1c1e), M_METAL), 6);
+        door.append(lantern(s), M4::trs(sconceP + V3{0, -.30f, .08f}, {}, V3{1, 1, 1} * .82f));
         k.add(door);
-        // Light from the glazing spills onto the snow.
-        k.lights.push_back({dc + V3{0, .9f, 1.6f}, V3{1.6f, .9f, .45f} * 2.2f, 9, .05f});
-        k.lights.push_back({dc + V3{-1.6f, .6f, 1.2f}, V3{1.4f, .8f, .4f} * 1.2f, 7, .05f});
+        // Lush snow-dusted evergreen lintel garland with tiny red berries & blinking warm fairy lights over the doorway!
+        {
+            MeshData gar;
+            std::vector<V3> gp;
+            for (int q = 0; q <= 20; q++) {
+                float u = q / 20.f;
+                float gx = mix(-1.14f, 1.14f, u);
+                float sag = .08f * std::sin(PI * std::fmod(u * 2.f, 1.f));
+                gp.push_back(dc + V3{gx, 2.38f - sag, .16f});
+            }
+            gar.tube(gp, std::vector<float>(gp.size(), .078f), P(rgb(0x1b4628), M_NEEDLES), 8);
+            for (size_t q = 1; q + 1 < gp.size(); q++) {
+                gar.sphere(M4::trs(gp[q] + V3{0, .05f, .03f}, {}, {.06f, .035f, .045f}), P(SNOW, M_SNOW), 6, 4);
+                V3 lc = (q & 1) ? V3{1.8f, 1.25f, .55f} : V3{1.7f, .25f, .18f};
+                gar.sphere(M4::trs(gp[q] + V3{0, -.02f, .078f}, {}, V3{1, 1, 1} * .018f), P(lc * .62f, M_BLINKLAMP), 6, 4);
+            }
+            k.add(gar);
+        }
+        // Warm light from the glazing & practical porch lantern spills realistically onto the logs and snow.
+        k.lights.push_back({sconceP + V3{0, -.12f, .18f}, V3{1.8f, 1.05f, .45f} * 2.0f, 8.f, .14f});
+        k.lights.push_back({dc + V3{0, .9f, 1.6f}, V3{1.6f, .9f, .45f} * 2.0f, 9, .05f});
+        k.lights.push_back({dc + V3{-1.6f, .6f, 1.2f}, V3{1.4f, .8f, .4f} * 1.1f, 7, .05f});
         V3 planter = k.G(plate == 10 ? 150.f : 120.f, plate == 10 ? 470.f : 560.f);
-        MeshData pl; pl.roundBox(M4::translate(planter + V3{0, .2f, 0}), {.3f, .2f, .22f}, .04f, P(rgb(0xa8201c), M_PAINT), 2);
-        pl.append(shrub(s, 281, .25f), M4::translate(planter + V3{0, .35f, 0}));
+        MeshData pl;
+        // Slatted rustic cedar planter box with snow rim, frosted evergreens & red winterberries.
+        pl.roundBox(M4::translate(planter + V3{0, .20f, 0}), {.32f, .20f, .24f}, .025f, P(rgb(0x6e4428), M_WOOD), 2);
+        pl.roundBox(M4::translate(planter + V3{0, .39f, 0}), {.35f, .035f, .27f}, .018f, P(rgb(0x52321c), M_WOOD), 2);
+        pl.append(shrub(s, 281, .30f, .75f), M4::translate(planter + V3{0, .40f, 0}));
+        for (int b = 0; b < 10; b++) {
+            float a = TAU * b / 10.f;
+            pl.sphere(M4::trs(planter + V3{std::cos(a) * .20f, .52f + .06f * (b & 1), std::sin(a) * .16f}, {}, V3{1, 1, 1} * .018f), P(rgb(0xc81c24), M_GLOSSY), 6, 4);
+        }
         k.add(pl);
         if (plate == 10) {  // the wreath already hangs on the cabin door
             MeshData wr = wreath(s, .26f); k.add(wr, M4::trs(dc + V3{0, 1.78f, .12f}, Q::rx(PI / 2)));
@@ -1351,7 +1571,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             e.sunColor = V3{1.f, 1.f, 1.05f} * 1.1f; e.skyAmb = {.5f, .54f, .62f}; e.groundAmb = {.42f, .42f, .46f};
             e.sky.horizon = {.8f, .82f, .86f}; e.sky.zenith = {.62f, .66f, .74f}; e.sky.groundHaze = {.78f, .8f, .84f};
             e.exposure = 1.f; e.climate = .5f; e.saturation = .85f;
-            // (The photograph has its own spray cloud; a 3D one in front of it read as a ball of cotton wool.)
+            // Photo-aligned swirling plunge-pool mist at the foot of the Lower Falls (card px ~650, 474) to softly
+            // mask the motion transition from vertical plunging water to downstream river flow without reading opaque.
+            out->spray.push_back({lens.at(650, 474, 220), 14.5f, 18.f, normalize(V3{-.34f, .24f, .91f}), .11f});
         } else {
             k.stat.grid(-220, -320, 220, -14, 352, 204, Hc, paint);
             k.stat.grid(-620, -900, 620, -318, 496, 291, Hc, paint);
@@ -1757,89 +1979,66 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
     // starlit sky at row ~472 (the photograph looks up). The lake lies 42 m below the eye and ends 152 m out, so
     // the sky (whose colour continues below the horizon) closes it at that row. Owl and Quiet cards only.
     case 14: {
-        envBlueNight(e); e.sky.moon = 0; e.sky.stars = .6f; e.climate = .4f; e.exposure = 1.5f;
-        e.sky.zenith = {.005f, .008f, .032f}; e.sky.horizon = {.012f, .018f, .05f}; e.sky.groundHaze = {.012f, .018f, .05f};
-        e.skyAmb = {.04f, .05f, .1f}; e.groundAmb = {.04f, .04f, .06f}; e.sunColor = V3{.55f, .62f, .85f} * .3f;
-        e.fog = {{.012f, .018f, .05f}, .0012f, 0, 90};
-        const float sea = -40.f, ls = 1.3f;
-        V3 beacon = lens.at(308, 106, 60);
-        V3 base{beacon.x, beacon.y - 10.3f * ls, beacon.z};
-        const float top = base.y - .2f;
-        // The cliff's edge in plan: the front face, then the right face receding away from the lens.
-        static const std::vector<V2> edge = {{-110, -47}, {-45, -44}, {-12, -49}, {-15, -75}, {-26, -110}, {-40, -170}};
-        {   // Extrude it from below the lake to the top: vertical joints (columns), broad bulges, a talus foot.
-            std::vector<V2> Pt, N; std::vector<float> S; float acc = 0;
-            for (size_t q = 0; q + 1 < edge.size(); q++) {
-                V2 a = edge[q], b = edge[q + 1]; float dx = b.x - a.x, dz = b.y - a.y, L = std::sqrt(dx * dx + dz * dz);
-                int n = std::max(1, int(L / .6f));
-                for (int i = 0; i < n; i++) { float f = i / float(n); Pt.push_back({a.x + dx * f, a.y + dz * f}); N.push_back({-dz / L, dx / L}); S.push_back(acc + L * f); }
-                acc += L;
-            }
-            Pt.push_back(edge.back()); N.push_back(N.back()); S.push_back(acc);
-            std::vector<V2> Ns(N.size());   // smoothed outward normals round the corners
-            for (size_t i = 0; i < N.size(); i++) {
-                V2 sum{}; for (int w = -4; w <= 4; w++) { size_t j = size_t(std::clamp(int(i) + w, 0, int(N.size()) - 1)); sum.x += N[j].x; sum.y += N[j].y; }
-                float l = std::sqrt(sum.x * sum.x + sum.y * sum.y); Ns[i] = {sum.x / l, sum.y / l};
-            }
-            MeshData cliff; const int rows = 60; const uint32_t cols = uint32_t(Pt.size());
-            for (int j = 0; j <= rows; j++) {
-                float y = mix(sea - 2, top + .3f, j / float(rows));
-                for (uint32_t i = 0; i < cols; i++) {
-                    float s2 = S[i];
-                    float joint = 1 - std::fabs(noise1(s2 * .45f, 141)), d = 1.1f * joint * joint * joint;
-                    d += .7f * noise2(s2 * .12f, y * .05f, 142) + .3f * noise2(s2 * 1.1f, y * .4f, 143);
-                    d += 2.5f * smoothstep(sea + 9, sea, y) - .5f * smoothstep(top - 1.2f, top + .3f, y);
-                    V3 p{Pt[i].x + Ns[i].x * d, y, Pt[i].y + Ns[i].y * d};
-                    V3 col = mix(rgb(0x372a22), rgb(0x5a4838), .5f + .5f * noise2(s2 * .2f, y * .1f, 144));
-                    cliff.add(p, {Ns[i].x, 0, Ns[i].y}, P(col, M_CLIFF));
+        // Plate 14 (Lighthouse & Snowy Owl): uses the iconic Split Rock Lighthouse & cliff cutout from Winter
+        // Postcards 1 (Backdrop 14, lighthouse_wp1) composited cleanly over our live procedural night sky, stars,
+        // aurora, and shooting stars, paired with our live 3D reflective Lake Superior ocean to the right of the cliff
+        // and a live pulsing Fresnel beacon flare!
+        envBlueNight(e); e.sky.moon = 0; e.sky.stars = .65f; e.climate = .4f; e.exposure = 1.45f; e.aurora = true;
+        e.sky.zenith = {.005f, .010f, .036f}; e.sky.horizon = {.016f, .026f, .068f}; e.sky.groundHaze = {.016f, .026f, .068f};
+        e.skyAmb = {.05f, .06f, .12f}; e.groundAmb = {.04f, .04f, .07f}; e.sunColor = V3{.55f, .62f, .85f} * .32f;
+        e.fog = {{.016f, .026f, .068f}, .0009f, 0, 120};
+        const float sea = -40.f;
+        // Live 3D Lake Superior night ocean built CONFORMAL to Split Rock's exact basalt cliff silhouette
+        // (zero sawtooth triangles!) so the cliff cutout stands seamlessly in front while the open lake mirrors
+        // the glowing lighthouse, Christmas lights, pulsing beacon, aurora, stars, and shooting stars!
+        {
+            static const float kCliffPx[26] = {
+                356, 362, 361, 363, 365, 372, 434, 460, 465, 476, 486, 495, 508,
+                510, 511, 508, 508, 512, 509, 507, 512, 515, 521, 526, 545, 568
+            };
+            auto cliffRightPx = [](float py) -> float {
+                float u = clamp((py - 192.f) / 16.f, 0.f, 25.f);
+                int idx = std::min(24, int(u));
+                return mix(kCliffPx[idx], kCliffPx[idx + 1], u - float(idx));
+            };
+            const int nx = 72, npy = 110;
+            uint32_t baseV = uint32_t(water.v.size());
+            const float eyeToSea = lens.eye - sea; // 42.14 m above sea plane
+            for (int iy = 0; iy <= npy; iy++) {
+                // Non-linear screen row spacing from just below horizon (190.8) down to bottom edge (604)
+                float fy = iy / float(npy);
+                float py = 190.8f + 413.2f * std::pow(fy, 1.55f);
+                float depth = std::min(3000.f, lens.focal * eyeToSea / std::max(py - lens.horizon, 0.5f));
+                float pxL = cliffRightPx(py) - 2.f;
+                float pxR = 1320.f;
+                for (int ix = 0; ix <= nx; ix++) {
+                    float px = mix(pxL, pxR, ix / float(nx));
+                    float wx = (px - 640.f) * depth / lens.focal;
+                    water.add({wx, sea, -depth}, {0, 1, 0}, {rgb(0x0a1634), M_WATER});
                 }
             }
-            for (int j = 0; j < rows; j++) for (uint32_t i = 0; i + 1 < cols; i++) {
-                uint32_t a = uint32_t(j) * cols + i, b = a + cols; cliff.quad(a, b, b + 1, a + 1);
+            for (int iy = 0; iy < npy; iy++) for (int ix = 0; ix < nx; ix++) {
+                uint32_t a = baseV + uint32_t(iy * (nx + 1) + ix), b = a + uint32_t(nx + 1);
+                water.quad(a, a + 1, b + 1, b);
             }
-            // Normals from the surface itself.
-            std::vector<V3> nn(cliff.v.size());
-            for (size_t t = 0; t + 2 < cliff.i.size(); t += 3) {
-                auto& A = cliff.v[cliff.i[t]]; auto& B = cliff.v[cliff.i[t + 1]]; auto& C = cliff.v[cliff.i[t + 2]];
-                V3 pa{A.p[0], A.p[1], A.p[2]}, pb{B.p[0], B.p[1], B.p[2]}, pc{C.p[0], C.p[1], C.p[2]};
-                V3 fn = cross(pb - pa, pc - pa); nn[cliff.i[t]] += fn; nn[cliff.i[t + 1]] += fn; nn[cliff.i[t + 2]] += fn;
-            }
-            for (size_t q = 0; q < cliff.v.size(); q++) {
-                V3 n = normalize(nn[q]); V3 o{cliff.v[q].n[0], 0, cliff.v[q].n[2]};
-                if (dot(n, o) < 0) n = -n;
-                cliff.v[q].n[0] = n.x; cliff.v[q].n[1] = n.y; cliff.v[q].n[2] = n.z;
-            }
-            cliff.computeBounds(); k.add(cliff);
         }
-        // The snowy top inside the edge (outside it the grid drops away behind the cliff face).
-        k.stat.grid(-115, -175, -6, -38, 218, 274, [top](float x, float z) {
-            float side; polyDist(edge, x, z, &side);
-            return side < 0 ? top + .15f * fbm2(x * .3f, z * .3f, 2, 145) : top - 60;
-        }, [top](float x, float y, float z, V3) {
-            // A rock rim along the edge: the triangles dropping behind the cliff face take their first vertex's paint.
-            bool snow = y > top - .6f && polyDist(edge, x, z) > .8f;
-            return snow ? Paint{SNOW * .9f, M_SNOW} : Paint{mix(rgb(0x372a22), rgb(0x5a4838), .5f + .5f * noise2(x * .2f, z * .2f, 146)), M_CLIFF};
-        });
-        water.grid(-1600, -3000, 1600, -5, 80, 120, [sea](float, float) { return sea; }, [](float, float, float, V3) { return Paint{rgb(0x0a1430), M_WATER}; });
         e.reflections = true; e.waterLevel = sea;
-        M4 lt = M4::trs(base, Q::ry(.3f), {ls, ls, ls});
-        k.add(lighthouse(s, &k.lights, &lt), lt);
-        {   // The keeper's house, yellow brick strung with coloured lights.
-            V3 p{(110 - 640) * 56 / lens.focal, top, -56};
-            BuildingOpts o; o.w = 12; o.d = 8; o.h = 3; o.floors = 2; o.brick = true; o.wall = rgb(0xc89048); o.roof = rgb(0x5a2a22);
-            o.outline = true; o.outlineColour = true; o.bulbScale = 4; o.wreath = false; o.seed = 1401;
-            M4 t = M4::trs(p, Q::ry(.35f)); k.add(building(s, o, &k.lights, &t), t);
+        // Live pulsing Fresnel beacon glow & twinkling lantern-gallery holiday lights aligned to WP1's lighthouse!
+        V3 beacon = lens.at(308, 106, 58);
+        MeshData glow;
+        glow.sphere(M4::trs(beacon, {}, V3{1, 1, 1} * .52f), P(V3{2.2f, 1.95f, 1.25f}, M_LAMP), 12, 8);
+        // Subtle live twinkling festive bulbs overlaid on the lantern gallery ring & keeper's house eaves.
+        const V3 twCol[4] = {{1.8f, .25f, .2f}, {.25f, 1.6f, .4f}, {.3f, .6f, 1.9f}, {1.9f, 1.4f, .4f}};
+        for (int q = 0; q < 8; q++) {
+            float px = mix(264.f, 354.f, q / 7.f), py = 152.f + 4.f * std::sin(q * .9f);
+            glow.sphere(M4::trs(lens.at(px, py, 56), {}, V3{1, 1, 1} * .16f), P(twCol[q % 4] * .55f, M_BLINKLAMP), 6, 4);
         }
-        // A birch and a dark spruce behind the house, at the left edge.
-        k.add(bareTree(s, 1402, 16, .3f, false, 4), M4::translate({(60 - 640) * 64 / lens.focal, top, -64}));
-        k.tree({(-10 - 640) * 50 / lens.focal, top, -50}, 14, 1403, .5f, 0, {.7f, .8f, .75f}, .7f);
-        // The coloured lights wash the cliff face.
-        k.lights.push_back({{-26, top - 8, -36}, V3{1.5f, .95f, .6f} * 70, 50, 0});
-        k.lights.push_back({{-10, top - 22, -38}, V3{1.2f, .8f, .5f} * 45, 50, 0});
-        // Far moonlit Lake Superior headland (Pictured Rocks) behind the 3D sea, stars & aurora above.
-        e.backdrop = {12, 0, -40, .625f, .16f, {.42f, .54f, .90f}, 0, .30f};
-        out->actionCenter = base;
-        out->shadowFarFocus = {-25, top, -60}; out->shadowFarRadius = 45;
+        k.add(glow);
+        k.lights.push_back({beacon + V3{0, 0, 6.f}, V3{2.0f, 1.7f, 1.0f} * 42.f, 80.f, .35f});
+        // WP1 Split Rock Lighthouse & cliff cutout (1280 x 600, scale 1.0, pixel-aligned to Plate 14's lens).
+        e.backdrop = {14, 0, 0, 1.f, 1.45f, {1.f, 1.f, 1.f}, 0, 1.f};
+        out->actionCenter = lens.at(760, 180, 14);
+        out->shadowFarFocus = {0, 0, -20}; out->shadowFarRadius = 30;
         break;
     }
     // ------------------------------------------------------------------ 17 Forest cabin (night, roof outlined with lights)
@@ -2065,6 +2264,175 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         k.add(grandTree(s, 1830, 2.9f, &k.lights, &t), t);
         k.add(presentPile(s, 1831, 2.9f * .33f, 16), t);
         out->actionCenter = tb;
+        break;
+    }
+    // ------------------------------------------------------------------ 32 Downhill Skiing (alpine slope with skiers)
+    case 32: {
+        envSun(e);
+        e.sunDir = normalize({.55f, .44f, .70f}); e.sunColor = V3{1.15f, .96f, .80f} * 2.5f;
+        e.skyAmb = {.30f, .38f, .58f}; e.groundAmb = {.36f, .38f, .45f}; e.rim = {.95f, .90f, 1.0f};
+        e.sky.zenith = {.08f, .20f, .48f}; e.sky.horizon = {.68f, .78f, .92f}; e.sky.groundHaze = {.72f, .80f, .92f};
+        e.sky.sunDir = normalize({.52f, .26f, -1.f}); e.sky.sunColor = {2.2f, 1.7f, 1.2f}; e.sky.sunSize = .45f; e.sky.sunGlow = .45f;
+        e.sky.clouds = .28f; e.sky.cloudShade = .35f;
+        e.fog = {{.72f, .80f, .92f}, .0016f, .012f, 45}; e.exposure = .92f; e.climate = .45f;
+        // Continuous sloped alpine ski hill using skiSlopeY(x, z) so skiers' skis stay flush on the snow!
+        auto H32 = [](float x, float z) {
+            float piste = skiSlopeY(x, z);
+            // Gently raise the wooded hillside flanking the far/upper border of the ski run.
+            float bank = std::max(0.f, (-z - 25.f)) * .45f * (.85f + .15f * noise2(x * .06f, z * .06f, 321));
+            return piste + bank;
+        };
+        k.stat.grid(-48, -68, 48, 4, 170, 120, H32, [](float x, float y, float z, V3 n) {
+            // Groomed corduroy ski run with subtle sinusoidal carved S-turn ski tracks across the central piste!
+            bool inPiste = z > -24.f && z < -6.f && x > -24.f && x < 24.f;
+            if (inPiste) {
+                float track0 = std::fabs((z + 15.f + 0.30f * x) - 1.65f * std::sin(x * .38f));
+                float track1 = std::fabs((z + 12.2f + 0.30f * x) - 1.45f * std::sin(x * .42f + 1.4f));
+                float groove = std::min(track0, track1);
+                if (groove < .14f) return Paint{SNOW * V3{.84f, .88f, .95f}, M_SNOW};
+                if (groove < .26f) return Paint{SNOW * 1.03f, M_SNOW};
+            }
+            return snowPaint(x, y, z, n);
+        });
+        // Festive alpine slalom gate poles & flags lining the upper and lower borders of the ski run.
+        for (int g = 0; g < 7; g++) {
+            float gx = -15.f + g * 5.0f;
+            for (int side = 0; side < 2; side++) {
+                float gz = (side ? -9.5f : -21.5f) - 0.28f * gx;
+                float gy = H32(gx, gz);
+                V3 flagCol = ((g + side) & 1) ? rgb(0xc81e24) : rgb(0x1e56a8);
+                MeshData pole;
+                pole.cylinder(M4::translate({0, 0, 0}), .024f, .022f, 1.85f, P(flagCol, M_PAINT), 8);
+                pole.box(M4::translate({.20f, 1.56f, 0}), {.20f, .16f, .012f}, P(flagCol, M_CLOTH));
+                k.add(pole, M4::translate({gx, gy, gz}));
+            }
+        }
+        // Cozy alpine timber warming hut / ski lodge perched on the upper-left ridge with chimney smoke & holiday tree!
+        {
+            V3 lx{-13.5f, H32(-13.5f, -25.f) - .2f, -25.f};
+            BuildingOpts o; o.w = 6.8f; o.d = 5.2f; o.h = 2.7f; o.logs = true; o.wall = rgb(0x6b482e);
+            o.roof = rgb(0x3a2e28); o.porch = true; o.lit = true; o.wreath = true; o.outline = true; o.seed = 3201;
+            M4 lt = M4::trs(lx, Q::ry(.32f));
+            k.add(building(s, o, &k.lights, &lt), lt);
+            out->chimneys.push_back(lt.point({o.w * .25f, o.h + o.d * .35f + 1.2f, -o.d * .15f}));
+            V3 tp{-8.5f, H32(-8.5f, -23.5f), -23.5f};
+            M4 tm = M4::translate(tp);
+            k.add(heroChristmasTree(s, 3202u, 4.6f, &k.lights, &tm, .55f), tm);
+        }
+        // Framing snow-laden alpine evergreens above and beside the ski piste (keeping the ski corridor completely open!).
+        k.forestSnow = .95f;
+        k.forest(-55, 55, -66, -24, 240, 7, 15, 3210, [](V3 p) { return std::hypot(p.x + 13.5f, p.z + 25.f) > 7.5f; }, H32);
+        k.forest(-46, -22, -24, -6, 32, 6, 12, 3220, nullptr, H32);
+        k.forest(22, 46, -24, -6, 32, 6, 12, 3230, nullptr, H32);
+        e.backdrop = {11, -40, -130, .65f, .92f, {.96f, .98f, 1.04f}, 0, .92f};
+        out->actionCenter = {0, skiSlopeY(0, -15), -15};
+        break;
+    }
+    // ------------------------------------------------------------------ 33 Santa's Workshop (cozy North Pole interior)
+    case 33: {
+        // Warm indoor cozy glow with cool winter twilight peeking through the frosted back picture window.
+        envWarmNight(e);
+        e.night = false; e.sky.stars = 0.f; e.climate = 0.f; // no snow falling inside the workshop!
+        e.sunDir = normalize({.35f, .85f, .45f}); e.sunColor = V3{1.45f, 1.15f, .82f} * 1.15f;
+        e.skyAmb = {.34f, .27f, .20f}; e.groundAmb = {.28f, .21f, .16f}; e.rim = {1.0f, .82f, .55f};
+        e.sky.zenith = {.02f, .05f, .16f}; e.sky.horizon = {.08f, .15f, .34f}; e.sky.groundHaze = {.08f, .14f, .28f};
+        e.fog = {{.22f, .16f, .12f}, .003f, 0, 28}; e.exposure = 1.25f; e.bloom = 1.25f;
+        // Pegged warm plank timber floor (y = 0).
+        k.stat.grid(-8, -11.5f, 8, 2, 36, 30, [](float, float) { return 0.f; }, [](float x, float, float z, V3) {
+            int plank = int(std::floor((x + 12.f) * 3.5f));
+            float shade = .86f + .24f * hash01(uint32_t(plank * 31 + int(std::floor(z * .6f)) * 7));
+            return Paint{rgb(0x7c502e) * shade, M_WOOD};
+        });
+        // Cozy timber workshop room: log/wainscot walls, heavy ceiling beams, rafters, shelves & frosted picture window!
+        MeshData room;
+        const V3 logCol = rgb(0x6e4426), trimCol = rgb(0x4a2c18), plasterCol = rgb(0xe6d8be), stoneCol = rgb(0x6a645c);
+        // Left & right timber walls + wainscot panels.
+        for (int sd = -1; sd <= 1; sd += 2) {
+            float wx = sd * 6.4f;
+            room.box(M4::translate({wx, 2.5f, -4.5f}), {.18f, 2.55f, 7.2f}, P(plasterCol, M_PLASTER));
+            room.box(M4::translate({wx - sd * .14f, .62f, -4.5f}), {.08f, .62f, 7.2f}, P(logCol, M_WOOD));
+            room.box(M4::translate({wx - sd * .16f, 1.26f, -4.5f}), {.10f, .06f, 7.2f}, P(trimCol, M_WOOD));
+        }
+        // Back wall at z = -10.2 with a large recessed multi-pane winter picture window (x in [-2.1, +2.1], y in [1.35, 3.45])!
+        room.box(M4::translate({-4.35f, 2.5f, -10.2f}), {2.25f, 2.55f, .22f}, P(plasterCol, M_PLASTER));
+        room.box(M4::translate({ 4.35f, 2.5f, -10.2f}), {2.25f, 2.55f, .22f}, P(plasterCol, M_PLASTER));
+        room.box(M4::translate({0.f, .68f, -10.2f}), {2.2f, .68f, .22f}, P(logCol, M_WOOD));
+        room.box(M4::translate({0.f, 4.25f, -10.2f}), {2.2f, .82f, .22f}, P(plasterCol, M_PLASTER));
+        // Window frame, deep timber sill & cross muntins looking out onto twilight snowy pines!
+        room.roundBox(M4::translate({0.f, 1.35f, -10.02f}), {2.28f, .07f, .22f}, .02f, P(trimCol, M_WOOD), 1);
+        room.roundBox(M4::translate({0.f, 3.48f, -10.05f}), {2.28f, .08f, .18f}, .02f, P(trimCol, M_WOOD), 1);
+        for (float mx : {-2.15f, -.72f, .72f, 2.15f})
+            room.box(M4::translate({mx, 2.42f, -10.08f}), {.055f, 1.08f, .08f}, P(trimCol, M_WOOD));
+        room.box(M4::translate({0.f, 2.42f, -10.08f}), {2.15f, .048f, .08f}, P(trimCol, M_WOOD));
+        // Snowy sill outside the window + exterior twilight pine trees visible through the glass!
+        room.roundBox(M4::translate({0.f, 1.40f, -10.42f}), {2.2f, .10f, .20f}, .06f, P(SNOW, M_SNOW), 2);
+        k.tree({-1.8f, .2f, -15.5f}, 6.5f, 3381, 1.0f, 1);
+        k.tree({ 1.4f, .2f, -17.0f}, 7.2f, 3382, 1.0f, 1);
+        k.tree({ 0.0f, .2f, -21.0f}, 8.5f, 3383, 1.0f, 0);
+        // Ceiling planks & heavy exposed timber beams overhead (y = 4.65 m).
+        room.box(M4::translate({0.f, 4.82f, -4.5f}), {6.6f, .14f, 7.2f}, P(rgb(0x52341e), M_WOOD));
+        for (float bz : {-3.5f, -6.2f, -8.9f}) {
+            room.roundBox(M4::translate({0.f, 4.55f, bz}), {6.5f, .16f, .18f}, .02f, P(trimCol, M_WOOD), 1);
+            // Warm glowing brass pendant workshop lamps hanging from the center beam!
+            if (bz < -4.0f) {
+                for (float lx : {-2.1f, 0.f, 2.1f}) {
+                    room.cylinder(M4::translate({lx, 3.65f, bz}), .014f, .014f, .88f, P(rgb(0xd4aa3a), M_GOLD), 6);
+                    room.cone(M4::translate({lx, 3.55f, bz}), .26f, .18f, P(rgb(0x1f5634), M_METAL), 14);
+                    room.sphere(M4::trs({lx, 3.50f, bz}, {}, {.07f, .08f, .07f}), P(V3{2.0f, 1.55f, .85f}, M_LAMP), 10, 6);
+                    k.lights.push_back({{lx, 3.35f, bz}, V3{1.85f, 1.30f, .72f} * 2.4f, 12.f, .04f});
+                }
+            }
+        }
+        // Festive garland with blinking lights draped across the back wall beam!
+        k.add(stringLights(s, {{-5.8f, 3.95f, -9.85f}, {-2.0f, 3.72f, -9.85f}, {2.0f, 3.72f, -9.85f}, {5.8f, 3.95f, -9.85f}}, 44, 3310u, &k.lights, .22f, false, true), M4{});
+        // Stone hearth & fireplace on the left wall (x = -5.5, z = -7.6) with wooden mantel & red/green Christmas stockings!
+        V3 fp{-5.55f, 0, -7.6f};
+        room.roundBox(M4::translate(fp + V3{0, 1.45f, 0}), {.75f, 1.48f, 1.15f}, .06f, P(stoneCol, M_STONE), 2);
+        room.roundBox(M4::translate(fp + V3{-.15f, 3.65f, 0}), {.55f, 1.15f, .75f}, .05f, P(stoneCol * .92f, M_STONE), 2);
+        room.box(M4::translate(fp + V3{.52f, .52f, 0}), {.30f, .52f, .56f}, P(rgb(0x14100e), M_ROCK)); // firebox opening
+        room.roundBox(M4::translate(fp + V3{.32f, 1.42f, 0}), {.56f, .08f, 1.28f}, .02f, P(trimCol, M_WOOD), 2); // mantel shelf
+        for (int st = 0; st < 3; st++) {
+            float sz = fp.z - .48f + st * .48f;
+            V3 sc = (st & 1) ? rgb(0x1f6838) : rgb(0xb81c24);
+            room.roundBox(M4::trs({fp.x + .88f, 1.18f, sz}, Q::rx(.08f)), {.04f, .16f, .07f}, .02f, P(sc, M_KNIT), 2);
+            room.roundBox(M4::translate({fp.x + .88f, 1.33f, sz}), {.045f, .04f, .075f}, .015f, P(rgb(0xf4f0e6), M_COTTON), 1);
+            room.sphere(M4::trs({fp.x + .88f, 1.02f, sz + .06f}, {}, {.042f, .055f, .09f}), P(sc, M_KNIT), 8, 6);
+        }
+        out->fires.push_back({fp + V3{.58f, .05f, 0}, .68f});
+        // Wall toy shelves on the back left & right packed with colorful wrapped presents!
+        for (float sx : {-3.6f, 3.6f}) {
+            for (float sy : {1.85f, 2.65f}) {
+                room.roundBox(M4::translate({sx, sy, -9.75f}), {1.15f, .04f, .28f}, .01f, P(logCol, M_WOOD), 1);
+                for (int b = 0; b < 4; b++) {
+                    V3 gc = (b % 3 == 0) ? rgb(0xc21e24) : (b % 3 == 1) ? rgb(0x1e6a3a) : rgb(0x225698);
+                    room.append(giftBox(s, {.17f, .16f, .15f}, gc, rgb(0xe8be44)), M4::translate({sx - .78f + b * .52f, sy + .04f, -9.72f}));
+                }
+            }
+        }
+        // Three sturdy carpenter toy workbenches!
+        auto addBench = [&](V3 bp, float yaw) {
+            MeshData bm;
+            bm.roundBox(M4::translate({0, .74f, 0}), {1.05f, .055f, .48f}, .018f, P(rgb(0x9a6b3e), M_WOOD), 2);
+            for (float lx : {-.92f, .92f}) for (float lz : {-.36f, .36f})
+                bm.roundBox(M4::translate({lx, .36f, lz}), {.055f, .36f, .055f}, .012f, P(trimCol, M_WOOD), 1);
+            bm.roundBox(M4::translate({0, .20f, 0}), {.92f, .035f, .36f}, .01f, P(logCol, M_WOOD), 1);
+            // Tiny paint pots & wooden blocks resting on the benchtop.
+            bm.cylinder(M4::translate({-.76f, .795f, .14f}), .045f, .045f, .08f, P(rgb(0xc81c24), M_GLOSSY), 10);
+            bm.cylinder(M4::translate({-.64f, .795f, .20f}), .042f, .042f, .08f, P(rgb(0x1f6e3c), M_GLOSSY), 10);
+            bm.cylinder(M4::translate({ .72f, .795f, .16f}), .045f, .045f, .08f, P(rgb(0xe8b838), M_GLOSSY), 10);
+            k.add(bm, M4::trs(bp, Q::ry(yaw)));
+        };
+        addBench({-2.05f, 0, -5.85f},  .16f); // Left toymaker bench (toy train + hammering elf)
+        addBench({ 2.00f, 0, -6.10f}, -.18f); // Right painter bench (rocking horse + nutcracker + painter elf)
+        addBench({ 0.05f, 0, -8.35f},  .00f); // Back wrapping bench (presents + runner elf)
+        k.add(room);
+        // Decorated indoor workshop Christmas tree with blinking lights & heaped presents in the right-back corner!
+        V3 treeP{4.45f, 0, -8.25f};
+        M4 treeM = M4::translate(treeP);
+        k.add(heroChristmasTree(s, 3350u, 3.55f, &k.lights, &treeM, 0.f), treeM);
+        k.add(presentPile(s, 3351u, 1.05f, 12), treeM);
+        out->actionCenter = {0, 1.1f, -6.2f};
+        out->shadowFarFocus = {0, 1.5f, -6.5f}; out->shadowFarRadius = 14.f;
         break;
     }
     default: {
