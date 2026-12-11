@@ -31,7 +31,7 @@ inline Bind humanBind(Body b) {
     return j;
 }
 
-enum class Beast : int { Sow, Cub, Hind, Calf, Yeti, Owl, Lamb, Count };
+enum class Beast : int { Sow, Cub, Hind, Calf, Yeti, Owl, Lamb, Donkey, Count };
 
 inline Bind beastBind(Beast b) {
     Bind j{};
@@ -85,6 +85,13 @@ inline Bind beastBind(Beast b) {
         j[9] = r(-.221f, .343f, -.099f); j[10] = r(-.273f, .174f, -.119f); j[11] = r(-.228f, .05f, -.129f);
         j[12] = r(-.179f, .343f, .099f); j[13] = r(-.231f, .174f, .119f); j[14] = r(-.186f, .05f, .129f);
         j[15] = j[2]; j[16] = r(-.27f, .40f, 0); j[17] = j[2] + V3{0, -.03f, .09f}; j[18] = j[2] + V3{0, .05f, 0}; break;
+    }
+    case Beast::Donkey: {
+        // Sturdy Nativity donkey facing +z (~1.12 m at withers).
+        j[0] = {0, .86f, -.08f}; j[1] = {0, .96f, .34f}; j[2] = {0, 1.32f, .70f};
+        limbs({.16f, .86f, .30f}, {.165f, .48f, .24f}, {.165f, .08f, .29f}, {.17f, .86f, -.46f}, {.175f, .50f, -.38f}, {.175f, .08f, -.48f});
+        j[15] = j[2]; j[16] = {0, .95f, -.64f}; j[17] = j[2] + V3{0, -.16f, .30f}; j[18] = j[2] + V3{0, .08f, .04f};
+        break;
     }
     default: break;
     }

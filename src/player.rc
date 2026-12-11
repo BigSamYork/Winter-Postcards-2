@@ -56,6 +56,10 @@
 424 RCDATA "../textures/water_s.jpg"
 325 RCDATA "../textures/falls_a.jpg"
 425 RCDATA "../textures/falls_s.jpg"
+326 RCDATA "../textures/horse_coat_a.jpg"
+426 RCDATA "../textures/horse_coat_s.jpg"
+327 RCDATA "../textures/reindeer_fur_a.jpg"
+427 RCDATA "../textures/reindeer_fur_s.jpg"
 // Photographic backdrops (src/render/backdrop.cpp kBackdrops; colour 500 + id, mask 600 + id).
 501 RCDATA "../textures/backdrops/mcdonald_c.jpg"
 601 RCDATA "../textures/backdrops/mcdonald_m.jpg"

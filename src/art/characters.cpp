@@ -1487,66 +1487,232 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
         break;
     }
     case Beast::Hind: case Beast::Calf: {
+        // Anatomically faithful Arctic reindeer / caribou (Rangifer tarandus) — see studies/r1/s11/reindeer-study.md:
+        // stocky deep-chested barrel, thick lower neck with shaggy creamy-white winter ruff, broad blunt fully-furred
+        // velvety pale muzzle, shorter rounded furry ears, broad cloven snowshoe hooves + dewclaws, sweeping C-curve
+        // palmated antlers with forward brow shovel, and coarse winter pelage texture (M_REINDEERFUR).
         bool calf = kind == Beast::Calf; float s = calf ? .83f : 1.f;
-        m.cell = .011f * s;
+        m.cell = .0105f * s;
         V3 hip = (j[9] + j[12]) * .5f, sho = (j[3] + j[6]) * .5f;
-        V3 brown = L.coat;
-        m.capsule({0, hip.y + .03f * s, hip.z - .05f * s}, {0, sho.y - .02f * s, sho.z + .02f * s}, .2f * s, .21f * s, 0, fur(brown), .06f * bl, 1).noiseAmp = K.clay;
-        m.ellipsoid({0, hip.y, hip.z - .02f * s}, V3{.17f, .21f, .22f} * s, 0, fur(brown), .06f * bl);
-        m.ellipsoid({0, sho.y, sho.z + .03f * s}, V3{.16f, .23f, .2f} * s, 1, fur(brown), .06f * bl);
-        auto& rump = m.ellipsoid({0, hip.y + .02f * s, hip.z - .2f * s}, V3{.16f, .17f, .08f} * s, 0, fur(rgb(0xf0e8da)), 0);
-        rump.paintOnly = true; rump.priority = .01f;
-        auto& bellyP = m.ellipsoid({0, (hip.y + sho.y) * .5f - .2f * s, (hip.z + sho.z) * .5f}, V3{.18f, .08f, .45f} * s, 0, fur(tone(brown, 1.5f)), 0);
-        bellyP.paintOnly = true;
-        // Neck with a pale mane.
-        m.capsule(j[1] + V3{0, .05f, .02f} * s, j[2] + V3{0, -.06f, -.02f} * s, .13f * s, .085f * s, 1, fur(brown), .05f * bl, 2);
-        auto& mane = m.capsule(j[1] + V3{0, -.05f, .12f} * s, mix(j[1], j[2], .7f) + V3{0, -.07f, .06f} * s, .1f * s, .07f * s, 1, fur(rgb(0xe9dfcc)), .03f, 2);
-        mane.priority = .004f; mane.noiseAmp = .006f * s;
-        // Head: skull + long muzzle down to the nose site.
-        V3 hc = j[2] + V3{0, .0f, .02f} * s, nose = length(j[17]) > .01f ? j[17] : j[2] + V3{0, -.138f, .417f} * (calf ? .91f : 1.f);
-        float hk = K.story ? 1.15f : 1.f;
-        m.ellipsoid(hc, V3{.075f, .085f, .1f} * s * hk, 2, fur(brown), .03f * bl);
-        m.capsule(hc + V3{0, -.01f, .04f} * s, nose, .065f * s * hk, .042f * s * hk, 2, fur(tone(brown, 1.15f)), .03f * bl);
-        m.ellipsoid(nose + V3{0, .0f, .005f} * s, V3{.03f, .025f, .022f} * s * hk, 2, P(L.redNose ? rgb(0xd0101a) : rgb(0x24201e), L.redNose ? M_GLOSSY : M_SKIN), .008f).priority = .01f;
-        for (int sd = -1; sd <= 1; sd += 2) {  // ears
-            V3 e0 = hc + V3{sd * .06f, .06f, -.03f} * s, e1 = e0 + V3{sd * .1f, .04f, -.03f} * s;
-            m.capsule(e0, e1, .025f * s, .012f * s, 2, fur(brown), .01f);
+        auto rfur = [](V3 c) { return P(c, M_REINDEERFUR); };
+        V3 brown = rgb(0x7e6a58);
+        V3 darkSaddle = rgb(0x645244), silverNeck = rgb(0xcac1b2), creamRuff = rgb(0xe4dccd), paleMuzzle = rgb(0xc2b7a8), legCol = rgb(0x887664);
+        // Stocky deep-chested Arctic body: deeper brisket/chest, solid hindquarters.
+        m.capsule({0, hip.y + .02f * s, hip.z - .04f * s}, {0, sho.y - .01f * s, sho.z + .04f * s}, .215f * s, .235f * s, 0, rfur(brown), .06f * bl, 1).noiseAmp = K.clay;
+        m.ellipsoid({0, hip.y + .01f * s, hip.z - .02f * s}, V3{.185f, .22f, .24f} * s, 0, rfur(brown), .06f * bl);
+        m.ellipsoid({0, sho.y + .02f * s, sho.z + .04f * s}, V3{.185f, .255f, .23f} * s, 1, rfur(brown), .06f * bl);
+        // Thick muscular lower-carried neck + prominent shaggy creamy-white winter neck ruff/mane.
+        m.capsule(j[1] + V3{0, .06f, .02f} * s, j[2] + V3{0, -.05f, -.03f} * s, .155f * s, .100f * s, 1, rfur(silverNeck), .055f * bl, 2);
+        auto& ruff = m.capsule(j[1] + V3{0, -.09f, .14f} * s, mix(j[1], j[2], .78f) + V3{0, -.08f, .06f} * s, .125f * s, .082f * s, 1, rfur(creamRuff), .035f, 2);
+        ruff.priority = .005f; ruff.noiseAmp = .012f * s;
+        // Extra hanging shaggy brisket/throat fringe locks.
+        for (int k = 0; k < 4; k++) {
+            float tk = .15f + k * .22f;
+            V3 a = mix(j[1] + V3{0, -.08f, .16f} * s, j[2] + V3{0, -.12f, .05f} * s, tk);
+            m.capsule(a, a + V3{0, -.11f + .02f * k, .03f} * s, .052f * s, .024f * s, 1, rfur(creamRuff), .025f, 2).noiseAmp = .008f * s;
         }
+        // Anatomical reindeer head: sturdy cranium, subtle Roman nasal bridge, broad velvety furred muzzle!
+        V3 hc = j[2] + V3{0, .005f, .01f} * s;
+        V3 noseRaw = length(j[17]) > .01f ? j[17] : j[2] + V3{0, -.138f, .417f} * (calf ? .91f : 1.f);
+        V3 nose = mix(hc, noseRaw, .86f);
+        float hk = K.story ? 1.10f : 1.f;
+        V3 headDir = normalize(nose - hc);
+        V3 headUp = normalize(cross(V3{1, 0, 0}, headDir));
+        if (headUp.y < 0) headUp = headUp * -1.f;
+        m.ellipsoid(hc, V3{.090f, .096f, .118f} * s * hk, 2, rfur(brown), .032f * bl);
+        // Cheek/jaw plane + convex Roman bridge tapering smoothly to broad velvety muzzle.
+        m.ellipsoid(hc - headUp * (.050f * s * hk) + headDir * (.045f * s * hk), V3{.082f, .072f, .090f} * s * hk, 2, rfur(brown), .028f * bl);
+        V3 midBridge = mix(hc, nose, .48f) + headUp * (.016f * s * hk);
+        m.capsule(hc + headDir * (.03f * s), midBridge, .076f * s * hk, .062f * s * hk, 2, rfur(brown), .032f * bl);
+        m.capsule(midBridge, nose - headDir * (.018f * s), .062f * s * hk, .056f * s * hk, 2, rfur(brown), .028f * bl);
+        // Broad, blunt, fully furred reindeer rhinarium/muzzle (smoothly shaded into pale velvet by painter below).
+        m.ellipsoid(nose - headDir * (.01f * s), V3{.054f, .048f, .044f} * s * hk, 2,
+                    L.redNose ? P(rgb(0xd0101a), M_GLOSSY) : rfur(brown), .016f).priority = .012f;
+        // Chin / lower lip + subtle dark nostril slits.
+        m.ellipsoid(nose - headDir * (.042f * s) - headUp * (.030f * s), V3{.038f, .026f, .034f} * s * hk, 2, rfur(brown), .014f);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            auto& nos = m.ellipsoid(nose + V3{sd * .032f * s * hk, 0, 0} + headUp * (.008f * s) - headDir * (.010f * s),
+                                    V3{.010f, .008f, .012f} * s * hk, 2, P(rgb(0x282220), M_SKIN), .004f);
+            nos.priority = .015f;
+        }
+        // Shorter, broader, rounded furry Arctic ears (minimizing heat loss).
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 e0 = hc + V3{sd * .068f, .062f, -.032f} * s * hk;
+            V3 e1 = e0 + V3{sd * .095f, .046f, -.022f} * s * hk;
+            m.ellipsoid(mix(e0, e1, .55f), V3{.058f, .034f, .026f} * s * hk, 2, rfur(brown), .012f, Q::rz(sd * .42f) * Q::ry(-sd * .25f));
+            auto& inner = m.ellipsoid(mix(e0, e1, .55f) + V3{0, 0, .012f * s}, V3{.042f, .020f, .012f} * s * hk, 2, rfur(creamRuff), .006f, Q::rz(sd * .42f) * Q::ry(-sd * .25f));
+            inner.paintOnly = true; inner.priority = .01f;
+        }
+        // Sturdy legs with broad cleft snowshoe hooves and rear dewclaws!
         for (int k = 0; k < 4; k++) {
             int a = 3 + k * 3; bool hind = k >= 2;
-            m.capsule(j[a] + V3{0, .04f, 0} * s, j[a + 1], (hind ? .095f : .075f) * s, .042f * s, a, fur(brown), .05f * bl, a + 1);
-            m.capsule(j[a + 1], j[a + 2] + V3{0, .03f, 0} * s, .038f * s, .028f * s, a + 1, fur(tone(brown, .85f)), .02f, a + 2);
-            auto& hoof = m.capsule(j[a + 2] + V3{0, .03f, 0} * s, j[a + 2] + V3{0, -.07f, .02f} * s, .032f * s, .038f * s, a + 2, P(rgb(0x2a2420), M_GLOSSY), .01f);
-            hoof.priority = .004f;
+            m.capsule(j[a] + V3{0, .04f, 0} * s, j[a + 1], (hind ? .102f : .082f) * s, .046f * s, a, rfur(legCol), .05f * bl, a + 1);
+            m.capsule(j[a + 1], j[a + 2] + V3{0, .03f, 0} * s, .042f * s, .032f * s, a + 1, rfur(legCol), .02f, a + 2);
+            // Pale winter sock ring just above the hoof.
+            auto& sock = m.torus(j[a + 2] + V3{0, .018f, 0} * s, .034f * s, .014f * s, a + 2, rfur(creamRuff), .008f);
+            sock.priority = .005f;
+            // Broad cloven crescent snowshoe hoof (twin splayed toes) + rear dewclaws.
+            for (int toe = -1; toe <= 1; toe += 2) {
+                auto& hf = m.ellipsoid(j[a + 2] + V3{toe * .021f, -.058f, .026f} * s, V3{.022f, .036f, .046f} * s, a + 2, P(rgb(0x221d1a), M_GLOSSY), .008f);
+                hf.priority = .006f;
+            }
+            for (int dc = -1; dc <= 1; dc += 2) {
+                auto& dew = m.ellipsoid(j[a + 2] + V3{dc * .018f, -.018f, -.032f} * s, V3{.010f, .014f, .015f} * s, a + 2, P(rgb(0x28221e), M_GLOSSY), .005f);
+                dew.priority = .006f;
+            }
         }
-        m.capsule(j[16], j[16] + V3{0, .05f, -.08f} * s, .04f * s, .02f * s, 16, fur(rgb(0xf3ece0)), .02f);
+        // Short creamy-white tail.
+        m.capsule(j[16], j[16] + V3{0, .04f, -.09f} * s, .045f * s, .022f * s, 16, rfur(creamRuff), .02f);
+        // Smooth seasonal Arctic winter coat color zoning via SDF painter (soft face-to-velvet-muzzle transition,
+        // warm caribou saddle, silvery neck/shoulders, soft flank stripe, cream belly & rump).
+        m.painter = [=, hip = hip, sho = sho, hc = hc, nose = nose, headDir = headDir](V3 p, V3, const Paint& base) -> Paint {
+            if (base.mat != M_REINDEERFUR) return base;
+            if (length(base.color - creamRuff) < .03f) return base;
+            Paint out = base;
+            // Head & muzzle: smooth organic blend from warm brown forehead/cheeks into pale velvety caribou muzzle.
+            float alongHead = dot(p - hc, headDir) / std::max(length(nose - hc), .05f);
+            if (p.z > hc.z - .10f * s && p.y > hc.y - .26f * s) {
+                float muz = smoothstep(.42f, .92f, alongHead);
+                float browDark = smoothstep(.35f, -.05f, alongHead) * smoothstep(hc.y - .04f * s, hc.y + .06f * s, p.y);
+                out.color = mix(mix(brown, darkSaddle, browDark * .55f), paleMuzzle, muz * .88f);
+                return out;
+            }
+            float midY = (hip.y + sho.y) * .5f;
+            if (p.z < sho.z + .14f * s && p.z > hip.z - .28f * s && p.y > midY - .26f * s) {
+                float rump = smoothstep(hip.z - .08f * s, hip.z - .22f * s, p.z);
+                float topSaddle = smoothstep(midY + .02f * s, midY + .18f * s, p.y);
+                float belly = smoothstep(midY - .06f * s, midY - .20f * s, p.y);
+                float flankStripe = std::exp(-sq((p.y - (midY - .05f * s)) / (.055f * s))) * smoothstep(.08f * s, .16f * s, std::fabs(p.x));
+                float shoulderBlaze = smoothstep(sho.z - .18f * s, sho.z + .10f * s, p.z) * (1.f - topSaddle * .7f);
+                V3 col = mix(silverNeck, darkSaddle, clamp(topSaddle * .78f + flankStripe * .42f, 0.f, 1.f));
+                col = mix(col, creamRuff, clamp(belly * .75f + shoulderBlaze * .48f + rump * .92f, 0.f, 1.f));
+                out.color = col;
+            }
+            return out;
+        };
         if (L.harness) {
-            auto& col = m.torus(mix(j[1], j[2], .25f), .14f * s, .025f, 1, P(rgb(0xb3121b), M_LEATHER), .01f, Q::rx(1.1f));
+            auto& col = m.torus(mix(j[1], j[2], .24f), .165f * s, .026f, 1, P(rgb(0xa8141c), M_LEATHER), .01f, Q::rx(1.1f));
             col.priority = .02f;
-            auto& band = m.torus({0, sho.y + .02f, sho.z - .12f * s}, .21f * s, .022f, 1, P(rgb(0xb3121b), M_LEATHER), .01f, Q::rx(PI * .5f));
+            auto& band = m.torus({0, sho.y + .02f, sho.z - .10f * s}, .23f * s, .024f, 1, P(rgb(0xa8141c), M_LEATHER), .01f, Q::rx(PI * .5f));
             band.priority = .02f;
             for (int k = -2; k <= 2; k++) {
-                float a = k * .35f; V3 c = mix(j[1], j[2], .25f) + V3{std::sin(a) * .15f * s, -std::cos(a) * .12f * s + .0f, .05f * s};
-                rigidParts[1].sphere(M4::trs(c, {}, V3{.022f, .022f, .022f} * s), P(rgb(0xe8c04a), M_GOLD), 8, 6);
+                float a = k * .35f; V3 c = mix(j[1], j[2], .24f) + V3{std::sin(a) * .17f * s, -std::cos(a) * .13f * s, .05f * s};
+                rigidParts[1].sphere(M4::trs(c, {}, V3{.024f, .024f, .024f} * s), P(rgb(0xe8c04a), M_GOLD), 8, 6);
             }
         }
         if (L.antlers && !calf) {
-            // Branching antlers (rigid on the head bone).
+            // Authentic sweeping C-curve caribou antlers with forward-projecting palmated brow shovel, bez tine & palmated crown!
+            const Paint antBase = P(rgb(0xbda688), M_ANTLER), antTip = P(rgb(0xd8c8b0), M_ANTLER);
             for (int sd = -1; sd <= 1; sd += 2) {
-                V3 b0 = hc + V3{sd * .04f, .07f, -.02f} * s;
-                V3 b1 = b0 + V3{sd * .1f, .14f, -.05f} * s, b2 = b1 + V3{sd * .06f, .16f, .02f} * s, b3 = b2 + V3{sd * -.01f, .13f, .07f} * s;
-                rigidParts[2].tube({b0, b1, b2, b3}, {.016f * s, .013f * s, .010f * s, .006f * s}, P(rgb(0xcbb79a), M_ANTLER), 6);
-                for (int t = 0; t < 3; t++) {
-                    V3 a0 = mix(b1, b3, t / 2.5f); V3 tip = a0 + V3{sd * .03f, .08f, .06f + .02f * t} * s;
-                    rigidParts[2].tube({a0, mix(a0, tip, .5f) + V3{0, .01f, 0}, tip}, {.009f * s, .007f * s, .004f * s}, P(rgb(0xd3c1a5), M_ANTLER), 5);
+                V3 b0 = hc + V3{sd * .038f, .078f, -.025f} * s * hk;
+                // Sweeping backward-outward-then-forward-upward C-curve main beam:
+                V3 b1 = b0 + V3{sd * .095f, .135f, -.135f} * s;
+                V3 b2 = b1 + V3{sd * .135f, .195f, -.095f} * s;
+                V3 b3 = b2 + V3{sd * .065f, .210f,  .065f} * s;
+                V3 b4 = b3 + V3{sd * -.015f, .155f, .145f} * s;
+                rigidParts[2].tube({b0, b1, b2, b3, b4}, {.019f * s, .016f * s, .014f * s, .012f * s, .007f * s}, antBase, 7);
+                // Signature forward-projecting palmated brow tine ("shovel") overhanging the forehead/nose!
+                V3 sh0 = mix(b0, b1, .35f);
+                V3 sh1 = sh0 + V3{sd * .018f, .015f, .145f} * s;
+                V3 sh2 = sh1 + V3{sd * -.008f, -.018f, .105f} * s;
+                rigidParts[2].tube({sh0, sh1, sh2}, {.012f * s, .015f * s, .010f * s}, antBase, 6);
+                // Palmated shovel prongs on the brow tine (classic caribou asymmetry: slightly broader on one side).
+                for (int p = -1; p <= 1; p++) {
+                    V3 tip = sh2 + V3{sd * .005f, p * .038f + .012f, .055f - std::fabs(float(p)) * .012f} * s;
+                    rigidParts[2].tube({sh1, mix(sh1, tip, .55f), tip}, {.011f * s, .008f * s, .004f * s}, antTip, 5);
+                }
+                // Bez tine sweeping forward-upward from mid-beam.
+                V3 bz0 = mix(b1, b2, .55f);
+                V3 bz1 = bz0 + V3{sd * .045f, .085f, .155f} * s;
+                V3 bz2 = bz1 + V3{sd * .015f, .065f, .095f} * s;
+                rigidParts[2].tube({bz0, bz1, bz2}, {.012f * s, .009f * s, .005f * s}, antBase, 6);
+                rigidParts[2].tube({bz1, bz1 + V3{sd * .02f, .095f, .035f} * s}, {.008f * s, .004f * s}, antTip, 5);
+                // Multi-point palmated crown tines along upper beam (b3..b4).
+                for (int t = 0; t < 4; t++) {
+                    float ft = t / 3.f;
+                    V3 c0 = mix(b3, b4, ft);
+                    V3 c1 = c0 + V3{sd * (.035f - .025f * ft), .105f + .03f * (t & 1), .055f + .045f * ft} * s;
+                    rigidParts[2].tube({c0, mix(c0, c1, .5f) + V3{0, .012f * s, 0}, c1}, {.010f * s, .0075f * s, .0038f * s}, antTip, 5);
                 }
             }
         }
         MeshData eyes;
         for (int sd = -1; sd <= 1; sd += 2) {
-            V3 c = hc + V3{sd * .062f, .015f, .045f} * s; float r = (K.story ? .018f : .014f) * s;
-            eyes.sphere(M4::trs(c, {}, {r * .7f, r, r}), P(rgb(0x120d0b), M_EYE), 10, 8);
-            eyes.sphere(M4::trs(c + V3{sd * r * .6f, r * .4f, r * .5f}, {}, V3{1, 1, 1} * (r * .22f)), P({3, 3, 3}, M_LAMP), 6, 4);
+            V3 c = hc + V3{sd * .072f, .014f, .048f} * s * hk; float r = (K.story ? .0175f : .014f) * s;
+            eyes.sphere(M4::trs(c, {}, {r * .72f, r, r}), P(rgb(0x140e0b), M_EYE), 10, 8);
+            eyes.sphere(M4::trs(c + V3{sd * r * .58f, r * .36f, r * .50f}, {}, V3{1, 1, 1} * (r * .22f)), P({3, 3, 3}, M_LAMP), 6, 4);
+        }
+        rigidParts[2].append(eyes, M4{});
+        break;
+    }
+    case Beast::Donkey: {
+        // Realistic Nativity Donkey: sturdy warm grey-dun winter coat (M_REINDEERFUR) with dark dorsal stripe &
+        // shoulder cross, pale cream muzzle/eye-rings/belly, long expressive upright ears, short brush mane & tufted tail.
+        m.cell = .0105f;
+        V3 hip = (j[9] + j[12]) * .5f, sho = (j[3] + j[6]) * .5f;
+        auto dfur = [](V3 c) { return P(c, M_REINDEERFUR); };
+        const V3 dun = rgb(0x7c746c), dark = rgb(0x2c2622), pale = rgb(0xdad2c4);
+        // Compact sturdy donkey barrel, slightly rounded belly & croup.
+        m.capsule({0, hip.y + .01f, hip.z - .02f}, {0, sho.y + .01f, sho.z + .02f}, .215f, .21f, 0, dfur(dun), .065f * bl, 1).noiseAmp = K.clay;
+        m.ellipsoid({0, hip.y + .02f, hip.z - .01f}, {.19f, .215f, .22f}, 0, dfur(dun), .06f * bl);
+        m.ellipsoid({0, sho.y + .02f, sho.z + .03f}, {.185f, .225f, .20f}, 1, dfur(dun), .06f * bl);
+        // Sturdy straight neck + short upright dark brush mane along crest.
+        m.capsule(j[1] + V3{0, .03f, 0}, j[2] + V3{0, -.04f, -.03f}, .135f, .095f, 1, dfur(dun), .05f * bl, 2);
+        auto& mane = m.capsule(j[1] + V3{0, .14f, -.03f}, j[2] + V3{0, .09f, -.05f}, .038f, .032f, 1, P(dark, M_HAIR), .015f, 2);
+        mane.priority = .008f; mane.noiseAmp = .007f;
+        // Donkey head: sturdy forehead, prominent cheek/jowl, straight nose bridge, broad pale mealy muzzle.
+        V3 hc = j[2], nose = j[17];
+        V3 dir = normalize(nose - hc), up = normalize(cross(V3{1, 0, 0}, dir));
+        if (up.y < 0) up = up * -1.f;
+        m.ellipsoid(hc, {.085f, .092f, .105f}, 2, dfur(dun), .03f * bl);
+        m.ellipsoid(hc - up * .058f + dir * .035f, {.080f, .072f, .082f}, 2, dfur(dun), .025f * bl);
+        m.capsule(hc + dir * .03f, nose - dir * .02f, .068f, .054f, 2, dfur(dun), .025f * bl);
+        m.ellipsoid(nose, {.054f, .048f, .046f}, 2, dfur(pale), .015f).priority = .012f;
+        for (int sd = -1; sd <= 1; sd += 2) {
+            m.ellipsoid(nose + V3{sd * .030f, .006f, -.010f}, {.010f, .009f, .012f}, 2, P(dark, M_SKIN), .004f).priority = .015f;
+        }
+        // Signature long, expressive upright donkey ears (~28 cm) with pale inner fur and dark tips/rims!
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 e0 = hc + V3{sd * .052f, .075f, -.035f};
+            V3 e1 = e0 + V3{sd * .078f, .245f, -.015f};
+            m.capsule(e0, mix(e0, e1, .65f), .038f, .032f, 2, dfur(dun), .012f);
+            m.capsule(mix(e0, e1, .65f), e1, .032f, .012f, 2, dfur(dark), .010f);
+            auto& ein = m.capsule(e0 + V3{0, .02f, .016f}, mix(e0, e1, .82f) + V3{0, 0, .014f}, .022f, .014f, 2, dfur(pale), .008f);
+            ein.paintOnly = true; ein.priority = .012f;
+        }
+        // Sturdy legs & compact dark hooves.
+        for (int k = 0; k < 4; k++) {
+            int a = 3 + k * 3; bool hind = k >= 2;
+            m.capsule(j[a] + V3{0, .04f, 0}, j[a + 1], hind ? .092f : .078f, .046f, a, dfur(dun), .045f * bl, a + 1);
+            m.capsule(j[a + 1], j[a + 2] + V3{0, .025f, 0}, .042f, .034f, a + 1, dfur(dun), .02f, a + 2);
+            m.capsule(j[a + 2] + V3{0, .02f, 0}, j[a + 2] + V3{0, -.075f, .015f}, .036f, .042f, a + 2, P(rgb(0x24201c), M_GLOSSY), .008f).priority = .006f;
+        }
+        // Donkey tail with dark tufted switch at bottom.
+        m.capsule(j[16], j[16] + V3{0, -.36f, -.06f}, .024f, .018f, 16, dfur(dun), .015f);
+        m.ellipsoid(j[16] + V3{0, -.42f, -.07f}, {.034f, .085f, .034f}, 16, P(dark, M_HAIR), .015f).noiseAmp = .006f;
+        // Classic donkey markings via SDF painter: dark dorsal stripe, shoulder cross, pale belly & eye rings.
+        m.painter = [=, hip = hip, sho = sho, hc = hc](V3 p, V3 n, const Paint& base) -> Paint {
+            if (base.mat != M_REINDEERFUR || length(base.color - pale) < .03f || length(base.color - dark) < .03f) return base;
+            Paint out = base;
+            float midY = (hip.y + sho.y) * .5f;
+            // Dorsal stripe along spine + transverse shoulder cross.
+            if (p.z < sho.z + .16f && p.z > hip.z - .16f) {
+                if (n.y > .45f && std::fabs(p.x) < .032f) { out.color = dark; return out; }
+                if (std::fabs(p.z - sho.z) < .034f && p.y > midY - .02f) { out.color = mix(dun, dark, .78f); return out; }
+                if (p.y < midY - .12f) { out.color = mix(dun, pale, smoothstep(midY - .12f, midY - .22f, p.y) * .85f); return out; }
+            }
+            // Pale mealy eye rings.
+            for (int sd = -1; sd <= 1; sd += 2) {
+                V3 ec = hc + V3{sd * .072f, .015f, .042f};
+                if (length(p - ec) < .042f) { out.color = mix(dun, pale, .65f); return out; }
+            }
+            return out;
+        };
+        MeshData eyes;
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 c = hc + V3{sd * .074f, .014f, .042f}; float r = .0155f;
+            eyes.sphere(M4::trs(c, {}, {r * .75f, r, r}), P(rgb(0x16100c), M_EYE), 10, 8);
+            eyes.sphere(M4::trs(c + V3{sd * r * .55f, r * .35f, r * .50f}, {}, V3{1, 1, 1} * (r * .22f)), P({3, 3, 3}, M_LAMP), 6, 4);
         }
         rigidParts[2].append(eyes, M4{});
         break;

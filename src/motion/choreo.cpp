@@ -16,6 +16,7 @@
 #include "upstream/WinterJourney/Superior/shore.hpp"
 #pragma warning(pop)
 #include "choreo.hpp"
+#include "binds.hpp"
 
 namespace wp {
 namespace {
@@ -94,6 +95,135 @@ template <class Poses> void elfHands(Poses& p, float clock, ElfTree& tree) {
     }
 }
 
+// Winter Postcards 2 (3D): calm, lifelike idle pose for the Nativity background Donkey (Cast model 31).
+Draw makeNativityDonkey(V pos, float yaw, float scale, float t) {
+    Bind bj = beastBind(Beast::Donkey);
+    auto toV = [](V3 u) -> V { return {u.x, u.y, u.z}; };
+    Draw d; d.group = Group::Cast; d.model = 31; d.scale = scale; d.shadow = true;
+    auto& p = d.pose; p.world = pos; p.yaw = yaw;
+    float breath = std::sin(t * 1.45f);
+    float nod = .09f * std::sin(t * .42f + .8f) + .05f * std::sin(t * 1.15f);
+    float glance = .24f * std::sin(t * .29f) * (.5f + .5f * std::sin(t * .17f + 1.2f));
+    float earTilt = .07f * std::sin(t * 2.1f) * std::pow(.5f + .5f * std::sin(t * .37f), 4.f);
+    float tailSwish = .22f * std::sin(t * 1.85f) * std::pow(.5f + .5f * std::sin(t * .41f + .5f), 3.f);
+    V b0 = toV(bj[0]), b1 = toV(bj[1]), b2 = toV(bj[2]), b16 = toV(bj[16]);
+    Rot body = rx(.008f * breath) * rz(.006f * std::sin(t * .31f));
+    p.bones[0] = attach(b0, b0 + V{0, .006f * breath, 0}, body);
+    Rot neck = body * ry(glance * .45f) * rx(.06f + nod * .55f);
+    p.bones[1] = attach(b1, p.bones[0](b1), neck);
+    Rot head = neck * ry(glance * .55f) * rx(.05f + nod * .45f) * rz(earTilt);
+    p.bones[2] = attach(b2, p.bones[1](b2), head);
+    p.bones[15] = p.bones[2];
+    p.bones[16] = attach(b16, p.bones[0](b16), body * ry(tailSwish) * rx(.06f * std::fabs(tailSwish)));
+    // Keep all 4 hooves firmly planted at y = 0 (identity leg chains).
+    for (int k = 3; k < 15; k++) p.bones[size_t(k)] = {};
+    return d;
+}
+
+// Winter Postcards 2 (3D): keep the Nativity lamb clear of Plate 4's foreground trees/shelter and add the
+// background Donkey behind/left of the shelter. Called for both Plate 4 Nativity and guest Nativity visits.
+void polishNativityCast(std::vector<Draw>& out, size_t first, float t) {
+    // Locate the Nativity shelter (Cast model 12) to derive exact center and scale.
+    V center{}; float scale = 0.f;
+    for (size_t i = first; i < out.size(); i++) {
+        if (out[i].group == Group::Cast && out[i].model == 12) { center = out[i].pose.world; scale = out[i].scale; break; }
+    }
+    if (scale <= 0.f) return;
+    // Relocate the lamb (Cast model 13) out of photoTree(1137, 568) into the wide open snow foreground-right
+    // (clear of all trees, shelter posts, Mary, Joseph and the Magi; rigid translation preserves planted hooves).
+    for (size_t i = first; i < out.size(); i++) {
+        if (out[i].group == Group::Cast && out[i].model == 13) {
+            out[i].pose.world.x -= 0.72f * scale;
+            out[i].pose.world.z += 0.96f * scale;
+            break;
+        }
+    }
+    // Add the realistic Donkey calmly standing in the open snow background beside the shelter (right-rear,
+    // clearly visible past Joseph & the shelter posts and well clear of the foreground trees).
+    V donkeyPos = center + V{2.05f * scale, 0.f, -1.65f * scale};
+    out.push_back(makeNativityDonkey(donkeyPos, -0.68f, 0.90f * scale, t));
+}
+
+// Winter Postcards 2 (3D): layer playful snow-pounce hops, play-bow crouches, sibling glances and wagging tails
+// onto the polar bear cubs (Wildlife model 1) while preserving stance ground contact and safe spacing.
+void enrichPolarCubPlay(std::vector<Draw>& out, float t, uint32_t seed) {
+    int sowIdx = -1;
+    std::vector<int> cubIdx;
+    for (int i = 0; i < int(out.size()); i++) {
+        if (out[i].group != Group::Wildlife) continue;
+        if (out[i].model == fauna::Sow) sowIdx = i;
+        else if (out[i].model == fauna::Cub) cubIdx.push_back(i);
+    }
+    if (cubIdx.empty()) return;
+    const auto& cj = fauna::rigs[fauna::Cub];
+    for (size_t ci = 0; ci < cubIdx.size(); ci++) {
+        auto& d = out[size_t(cubIdx[ci])];
+        auto& p = d.pose;
+        float ph = float(ci) * 3.7f + float((seed >> (ci * 5)) & 31u) * .19f;
+        // Playful hop / snow-pounce every ~6.8 s (staggered between siblings).
+        float cycle = std::fmod(t + ph, 6.8f);
+        float crouch = ease(cycle / .32f) * (1.f - ease((cycle - .35f) / .22f));
+        float hopU = std::clamp((cycle - .42f) / .52f, 0.f, 1.f);
+        float hop = (cycle >= .42f && cycle <= .94f) ? std::sin(pi * hopU) : 0.f;
+        float hopH = .15f * hop * hop;
+        // Play-bow episode every ~9.2 s (forequarters dip down playfully, tail wags briskly, head looks up).
+        float bowC = std::fmod(t + ph * 1.4f + 2.5f, 9.2f);
+        float bow = ease((bowC - 1.0f) / .45f) * (1.f - ease((bowC - 2.35f) / .55f));
+        // Look playfully toward sibling or Mom.
+        V lookTarget{}; bool hasTarget = false;
+        if (cubIdx.size() >= 2 && (int(t / 4.5f + ci) & 1) == 0) {
+            lookTarget = out[size_t(cubIdx[1 - ci])].pose.world; hasTarget = true;
+        } else if (sowIdx >= 0) {
+            lookTarget = out[size_t(sowIdx)].pose.world; hasTarget = true;
+        }
+        float lookYaw = 0.f;
+        if (hasTarget) {
+            V toT = lookTarget - p.world;
+            if (len(toT) > .25f) {
+                float rel = std::remainder(std::atan2(toT.x, toT.z) - p.yaw, 2 * pi);
+                lookYaw = std::clamp(rel, -.55f, .55f) * (.35f + .55f * std::max(bow, hop));
+            }
+        }
+        // Apply hop elevation (only upwards, keeping stance feet at y = 0!) and playful body pitch/wiggle.
+        p.world.y += hopH * d.scale;
+        float pitch = .18f * bow - .16f * hop + .09f * crouch;
+        float wiggle = .10f * std::sin(t * 7.5f + ph) * (bow + .35f);
+        Rot extraBody = rx(pitch) * rz(wiggle);
+        V b0 = p.bones[0](cj[0]);
+        p.bones[0].r = p.bones[0].r * extraBody;
+        p.bones[0].offset = b0 - p.bones[0].r(cj[0]) + V{0, -.055f * crouch - .04f * bow, 0};
+        // Lively playful head tilt & glance toward sibling/Mom.
+        Rot extraHead = ry(lookYaw) * rx(-.22f * bow - .10f * hop) * rz(.14f * std::sin(t * 3.8f + ph) * (.4f + bow));
+        V b1 = p.bones[0](cj[1]);
+        p.bones[1].r = p.bones[1].r * ry(lookYaw * .45f) * rx(-.10f * bow);
+        p.bones[1].offset = b1 - p.bones[1].r(cj[1]);
+        V b2 = p.bones[1](cj[2]);
+        p.bones[2].r = p.bones[2].r * extraHead;
+        p.bones[2].offset = b2 - p.bones[2].r(cj[2]);
+        p.bones[15] = p.bones[2];
+        // Brisk happy stubby tail wag!
+        V b16 = p.bones[0](cj[16]);
+        p.bones[16].r = p.bones[0].r * ry((.25f + .45f * std::max(bow, hop)) * std::sin(t * 11.f + ph));
+        p.bones[16].offset = b16 - p.bones[16].r(cj[16]);
+        // During a snow-pounce hop, tuck front paws playfully forward!
+        if (hop > .05f) {
+            for (int k = 0; k < 2; k++) {
+                int i = 3 + k * 3;
+                Rot tuck = rx(-.42f * hop);
+                V sh = p.bones[0](cj[i]);
+                p.bones[i].r = p.bones[i].r * tuck;
+                p.bones[i].offset = sh - p.bones[i].r(cj[i]);
+                V el = p.bones[i](cj[i + 1]);
+                p.bones[i + 1].r = p.bones[i + 1].r * rx(-.35f * hop);
+                p.bones[i + 1].offset = el - p.bones[i + 1].r(cj[i + 1]);
+                V pw = p.bones[i + 1](cj[i + 2]);
+                p.bones[i + 2].r = p.bones[i + 2].r * rx(.25f * hop);
+                p.bones[i + 2].offset = pw - p.bones[i + 2].r(cj[i + 2]);
+            }
+        }
+    }
+}
+
 void collection(const Scene& s, std::vector<Draw>& out) {
     wildlife(s, out); village(s, out);
     size_t cast = out.size(); town::perform(s, out);
@@ -101,6 +231,7 @@ void collection(const Scene& s, std::vector<Draw>& out) {
     // Magi pass in front of the round firs (the original's flat tree cards stood among them). A rigid move keeps
     // every planted foot.
     if (s.story == Story::Nativity && s.plate == 4) for (size_t i = cast; i < out.size(); i++) out[i].pose.world.z += kNativityForward;
+    if (s.story == Story::Nativity) polishNativityCast(out, cast, float(s.time));
     // Winter Postcards 2 (3D): in Gifts on plate 11, all five roadWalkers and ParcelVisit share AvenueTurn's single
     // cross-street row (py 591), so opposite-direction walkers pass head-on through each other at the frame edge.
     // Give each roadWalker (and walker 2's carried lantern) a fixed rigid z-lane inside the 4 m cross-street gap,
@@ -172,6 +303,7 @@ void extras(const Scene& s, Visits v, std::vector<Draw>& out, std::vector<ElfTre
         for (unsigned i = 0; i < 3; i++) { Draw d; d.group = Group::Workshop; d.model = i; d.pose = poses[i]; out.push_back(d); }
     } else {
         g.story = Story::Nativity; g.cam = lensForUp(4); g.time = s.time; origin = g.cam.ground(879, 542); town::nativity(g, out);
+        polishNativityCast(out, first, float(s.time));
     }
     moveStage(out, first, origin, dest, mark.z);
 }
@@ -260,6 +392,20 @@ void choreograph(const ChoreoIn& in, ChoreoOut& o) {
             Scene decorator = s; decorator.story = Story::Yeti; decorator.crossing = true; decorator.time = s.time - yeti; forestStars(decorator, draws);
         }
         if (v.cast == Guest::Deer) localCall(Story::Deer, start);
+        // Winter Postcards 2 (3D): playful polar bear cub motions (pounce hops, play-bows, sibling/Mom glances, tail wags).
+        enrichPolarCubPlay(draws, float(s.time), s.seed);
+        // Winter Postcards 2 (3D): Plate 14 (Lighthouse) — bring the snowy owl substantially closer along its camera
+        // ray so it reads boldly and prominently in the night sky beside the lighthouse beacon.
+        if (s.plate == 14) {
+            V eye{0, s.cam.eye, 0};
+            for (auto& d : draws) {
+                if (d.group == Group::Wildlife && d.model == fauna::Snowy) {
+                    V ray = d.pose.world - eye;
+                    d.pose.world = eye + ray * 0.42f;
+                    d.scale *= 1.24f;
+                }
+            }
+        }
         unsigned members[4][256]{};
         for (auto& d : draws) d.member = members[int(d.group)][d.model & 255]++;
     }
@@ -486,7 +632,14 @@ const std::array<V3, 19>& bindOf(ActorGroup g, unsigned model) {
     };
     switch (g) {
     case ActorGroup::Wildlife: return cvt(fauna::rigs[std::min(model, 8u)]);
-    case ActorGroup::Cast: return cvt(town::joints[std::min(model, unsigned(std::size(town::joints) - 1))]);
+    case ActorGroup::Cast: {
+        if (model == 31) {
+            Bind bj = beastBind(Beast::Donkey);
+            for (size_t i = 0; i < 19; i++) scratch[i] = bj[i];
+            return scratch;
+        }
+        return cvt(town::joints[std::min(model, unsigned(std::size(town::joints) - 1))]);
+    }
     case ActorGroup::Rink: return cvt(rinkBind(int(model)));
     case ActorGroup::Workshop: return cvt(elfBinds()[std::min(model, 1u)]);
     case ActorGroup::Village: {

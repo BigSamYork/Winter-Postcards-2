@@ -367,7 +367,7 @@ struct SpruceShell {
 // garments.
 static bool isBody(ActorGroup g, unsigned m) {
     switch (g) {
-    case ActorGroup::Cast: return m <= 8 || m == 13 || (m >= 22 && m <= 24);  // 13: the Nativity lamb
+    case ActorGroup::Cast: return m <= 8 || m == 13 || m == 31 || (m >= 22 && m <= 24);  // 13: lamb, 31: donkey
     case ActorGroup::Village: return (m >= 26 && m <= 29) || m == 34 || m == 35;
     case ActorGroup::Wildlife: return m <= 4;  // bears, deer, the Yeti (not the owl, the flying team or the star)
     case ActorGroup::Workshop: return m <= 1;

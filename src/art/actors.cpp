@@ -241,6 +241,10 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
         }
         out.computeBounds(); return out;
     }
+    case 31: {  // Realistic Nativity Donkey (Beast::Donkey, faces +z)
+        Bind j = beastBind(Beast::Donkey);
+        BeastLook look; return buildBeast(Beast::Donkey, look, s, &j).mesh;
+    }
     case 200: case 201: {  // Superior collar knits (rigid to the chest)
         bool child = id == 201; Bind j = bindFor(ActorGroup::Cast, bodyModel);
         float hs = (j[HEAD].y - j[LSOLE].y) / 1.54f;
@@ -393,48 +397,170 @@ MeshData villageProp(unsigned id, Style s) {
     case 22: { MeshData m; m.cylinder(M4::translate({0, -.08f, 0}), .32f, .32f, .16f, P(rgb(0x8a8680), M_STONE), 20); return rigidOn(m, 0); }
     case 23: { MeshData w = wreath(s, .2f); MeshData m; m.append(w, M4::rotate(Q::rx(PI / 2))); return rigidOn(m, 0); }
     case 24: { MeshData m; m.tube({{0, -.03f, 0}, {0, 0, .01f}, {0, .02f, .02f}}, {.006f, .006f, .006f}, P(brass, M_GOLD), 5); return rigidOn(m, 0); }
-    case 9: {  // horse body (faces +x): bones 0 body, 15 neck base, 2/3/4 neck, 13 head, 14/6 tail, 7..10 hooves
+    case 9: {  // realistic horse body (faces +x): bones 0 body, 15 neck base, 2/3/4 neck, 13 head, 14/6 tail, 7..10 hooves
         Bind h = bindFor(ActorGroup::Village, 9); Bind L = bindFor(ActorGroup::Village, 30);
-        SdfModel m; m.cell = .016f; m.weightSharpness = 1.f / .03f;
-        V3 bay = rgb(0x6e3a1e), dark = rgb(0x1e1512);
-        m.ellipsoid({-.05f, 1.36f, 0}, {.78f, .36f, .3f}, 0, P(bay, M_FUR), .1f).noiseAmp = s == Style::Miniature ? .003f : 0;
-        m.ellipsoid({.42f, 1.42f, 0}, {.32f, .34f, .27f}, 0, P(bay, M_FUR), .08f);
-        m.ellipsoid({-.55f, 1.4f, 0}, {.36f, .33f, .3f}, 0, P(bay, M_FUR), .08f);
-        m.capsule(h[15], h[2], .2f, .17f, 15, P(bay, M_FUR), .06f, 2);
-        m.capsule(h[2], h[3], .17f, .14f, 2, P(bay, M_FUR), .04f, 3);
-        m.capsule(h[3], h[4], .14f, .12f, 3, P(bay, M_FUR), .04f, 4);
-        m.capsule(h[4] + V3{.04f, -.02f, 0}, h[13] + V3{.38f, -.24f, 0}, .11f, .075f, 13, P(bay, M_FUR), .04f);
-        m.ellipsoid(h[13] + V3{.42f, -.27f, 0}, {.08f, .07f, .07f}, 13, P(rgb(0x2a1a14), M_SKIN), .02f);
-        for (int sd = -1; sd <= 1; sd += 2) m.capsule(h[4] + V3{-.02f, .06f, sd * .05f}, h[4] + V3{-.06f, .2f, sd * .07f}, .03f, .01f, 13, P(bay, M_FUR), .01f);
-        auto& mane = m.capsule(h[15] + V3{-.1f, .2f, 0}, h[4] + V3{-.08f, .1f, 0}, .06f, .05f, 15, P(dark, M_HAIR), .02f, 4);
-        mane.priority = .004f; mane.noiseAmp = .01f;
-        m.capsule(h[14], h[6], .07f, .1f, 14, P(dark, M_HAIR), .03f, 6).noiseAmp = .01f;
-        for (int k = 0; k < 4; k++) {  // hooves: fetlock to ground
-            V3 crown = h[size_t(7 + k)], fet = L[size_t(4 + 4 * k)];
-            m.capsule(fet, crown + V3{0, .02f, 0}, .055f, .062f, 7 + k, P(dark, M_FUR), .02f);
-            m.capsule(crown, crown + V3{.02f, -.08f, 0}, .07f, .075f, 7 + k, P(rgb(0x2a2420), M_GLOSSY), .01f).priority = .004f;
+        SdfModel m; m.cell = .013f; m.weightSharpness = 1.f / .028f;
+        const V3 bay = rgb(0x70391c), darkBay = rgb(0x3a1c0e), dark = rgb(0x1a1310), blaze = rgb(0xf0eae0);
+        auto coatP = [](V3 c) { return P(c, M_HORSECOAT); };
+        // Muscular barrel, chest/shoulders, withers, back hollow and rounded croup.
+        m.ellipsoid({-.04f, 1.35f, 0}, {.76f, .35f, .29f}, 0, coatP(bay), .10f).noiseAmp = s == Style::Miniature ? .0025f : 0;
+        m.ellipsoid({.42f, 1.44f, 0}, {.34f, .34f, .27f}, 0, coatP(bay), .09f);     // broad muscular chest
+        m.ellipsoid({.22f, 1.62f, 0}, {.22f, .16f, .19f}, 0, coatP(bay), .08f);     // withers
+        m.ellipsoid({-.56f, 1.44f, 0}, {.36f, .32f, .29f}, 0, coatP(bay), .09f);    // muscular croup/hindquarters
+        // Arched muscular neck tapering cleanly to the throatlatch.
+        m.capsule(h[15] + V3{-.04f, .02f, 0}, h[2], .22f, .175f, 15, coatP(bay), .06f, 2);
+        m.capsule(h[2], h[3], .175f, .145f, 2, coatP(bay), .045f, 3);
+        m.capsule(h[3], h[4] + V3{-.01f, -.02f, 0}, .145f, .112f, 3, coatP(bay), .04f, 4);
+        // Sculpted anatomical equine head (poll, broad forehead, prominent rounded cheek/jowl, slender tapered
+        // nasal bridge, soft velvety muzzle with nostrils & lip cleft, alert curved tulip ears) on bone 13.
+        const V3 poll = h[4] + V3{.02f, -.01f, 0};
+        const V3 brow = h[13] + V3{.04f, .05f, 0};
+        const V3 jowl = h[13] + V3{-.06f, -.09f, 0};
+        const V3 midNose = h[13] + V3{.20f, -.11f, 0};
+        const V3 muzzle = h[13] + V3{.35f, -.28f, 0};
+        m.ellipsoid(poll + V3{.02f, -.02f, 0}, {.095f, .088f, .086f}, 13, coatP(bay), .035f);
+        m.ellipsoid(brow, {.092f, .078f, .092f}, 13, coatP(bay), .03f);             // broad equine forehead
+        for (int sd = -1; sd <= 1; sd += 2) {
+            // Prominent rounded masseter cheek / jowl (the defining equine profile curve).
+            m.ellipsoid(jowl + V3{0, 0, sd * .042f}, {.105f, .095f, .058f}, 13, coatP(bay), .032f);
+            // Subtle supraorbital brow ridge over the eyes.
+            m.ellipsoid(brow + V3{.01f, .02f, sd * .072f}, {.042f, .024f, .024f}, 13, coatP(bay), .015f);
         }
-        // Harness: collar and saddle pad.
-        auto& col = m.torus(mix(h[15], h[2], .3f) + V3{0, -.05f, 0}, .22f, .045f, 15, P(rgb(0x3a1a12), M_LEATHER), .01f, Q::rz(-.9f) * Q::rx(PI / 2));
-        col.priority = .01f;
-        auto& pad = m.box({.24f, 1.7f, 0}, {.2f, .05f, .32f}, .04f, 0, P(rgb(0x8a1f1f), M_LEATHER), .01f);
-        pad.priority = .01f;
+        // Tapered, flat-sided nasal bridge sloping down at ~48 deg to the muzzle.
+        m.capsule(brow + V3{.02f, -.02f, 0}, midNose, .082f, .062f, 13, coatP(bay), .028f);
+        m.capsule(midNose, muzzle - V3{.03f, -.03f, 0}, .062f, .052f, 13, coatP(bay), .024f);
+        // Sculpted soft velvety muzzle, flared nostrils, upper/lower lip cleft & chin groove.
+        m.ellipsoid(muzzle, {.060f, .054f, .058f}, 13, coatP(rgb(0x281e1a)), .018f).priority = .012f;
+        m.ellipsoid(muzzle + V3{-.048f, -.032f, 0}, {.042f, .032f, .042f}, 13, coatP(rgb(0x281e1a)), .014f).priority = .012f;
+        for (int sd = -1; sd <= 1; sd += 2) {
+            auto& nos = m.ellipsoid(muzzle + V3{-.004f, .016f, sd * .042f}, {.018f, .014f, .014f}, 13, P(rgb(0x16100e), M_SKIN), .005f);
+            nos.priority = .018f;
+        }
+        // Alert curved tulip-shaped horse ears with concave inner ear bowls.
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 e0 = poll + V3{-.01f, .05f, sd * .055f};
+            V3 e1 = poll + V3{.01f, .16f, sd * .072f};
+            V3 e2 = poll + V3{.03f, .24f, sd * .054f};
+            m.capsule(e0, e1, .034f, .024f, 13, coatP(bay), .010f);
+            m.capsule(e1, e2, .024f, .009f, 13, coatP(darkBay), .008f);
+        }
+        for (int k = 0; k < 4; k++) {  // hooves: fetlock to ground with angled equine hoof wall & subtle feathering
+            V3 crown = h[size_t(7 + k)], fet = L[size_t(4 + 4 * k)];
+            m.capsule(fet, crown + V3{0, .02f, 0}, .052f, .058f, 7 + k, coatP(dark), .02f);
+            m.ellipsoid(fet + V3{-.022f, -.018f, 0}, {.036f, .038f, .042f}, 7 + k, P(dark, M_HAIR), .012f);  // fetlock tuft
+            m.capsule(crown + V3{.005f, .005f, 0}, crown + V3{.026f, -.082f, 0}, .064f, .074f, 7 + k, P(rgb(0x241f1c), M_GLOSSY), .009f).priority = .005f;
+        }
+        // Harness: padded leather collar and saddle pad.
+        auto& col = m.torus(mix(h[15], h[2], .3f) + V3{0, -.05f, 0}, .23f, .046f, 15, P(rgb(0x3a1a12), M_LEATHER), .01f, Q::rz(-.9f) * Q::rx(PI / 2));
+        col.priority = .012f;
+        auto& pad = m.box({.24f, 1.71f, 0}, {.2f, .05f, .31f}, .04f, 0, P(rgb(0x8a1f1f), M_LEATHER), .01f);
+        pad.priority = .012f;
+        // Coat painter: rich bay shading, darker dorsal crest, subtle flank dapples, white forehead star & nose blaze.
+        m.painter = [=, brow = brow, midNose = midNose](V3 p, V3 n, const Paint& base) -> Paint {
+            if (base.mat != M_HORSECOAT || length(base.color - bay) > .03f) return base;
+            Paint out = base;
+            // White forehead star & slender nasal blaze.
+            if (n.x > .45f && std::fabs(p.z) < .026f && p.y > midNose.y - .02f && p.y < brow.y + .04f && p.x > brow.x - .01f) {
+                float w = p.y > brow.y - .03f ? .024f : .013f;
+                if (std::fabs(p.z) < w) { out.color = blaze; return out; }
+            }
+            // Rich bay tone variation: slightly darker along spine/withers and lower chest, warm chestnut flanks.
+            float dap = .5f + .5f * std::sin(p.x * 16.f + std::sin(p.y * 14.f)) * std::cos(p.y * 15.f + p.z * 12.f);
+            float warm = smoothstep(1.1f, 1.55f, p.y) * (1.f - smoothstep(1.55f, 1.85f, p.y));
+            out.color = mix(darkBay, bay * V3{1.12f, 1.02f, .92f}, clamp(.45f + .45f * warm + .14f * dap, 0.f, 1.f));
+            return out;
+        };
         MeshData mesh = polygonize(m);
-        MeshData eyes; for (int sd = -1; sd <= 1; sd += 2) eyes.sphere(M4::trs(h[13] + V3{.12f, .0f, sd * .085f}, {}, V3{1, 1, 1} * .022f), P(rgb(0x0e0b0a), M_EYE), 8, 6);
-        appendRigid(mesh, eyes, 13);
+        // Real-hair helper: adds a curved hair ribbon/tress with M_ANIMALHAIR & setStrand() tangents, skinned to one bone.
+        auto addHairLock = [&](const std::vector<V3>& pts, float w0, float w1, float thick, V3 col, int bone) {
+            MeshData lk;
+            const int nP = int(pts.size());
+            const int ringN = 6;
+            uint32_t base = uint32_t(lk.v.size());
+            for (int k = 0; k < nP; k++) {
+                float u = k / float(nP - 1);
+                V3 tg = normalize(pts[std::min(k + 1, nP - 1)] - pts[std::max(k - 1, 0)]);
+                V3 up = std::fabs(tg.y) > .9f ? V3{1, 0, 0} : V3{0, 1, 0};
+                V3 s1 = normalize(cross(tg, up)), s2 = normalize(cross(s1, tg));
+                float w = mix(w0, w1, u), th = thick * (1.f - .65f * u);
+                for (int r = 0; r <= ringN; r++) {
+                    float a = TAU * r / float(ringN);
+                    V3 off = s1 * (std::cos(a) * w) + s2 * (std::sin(a) * th);
+                    V3 nrm = normalize(s1 * (std::cos(a) / std::max(w, 1e-4f)) + s2 * (std::sin(a) / std::max(th, 1e-4f)));
+                    uint32_t id = lk.add(pts[k] + off, nrm, P(col, M_ANIMALHAIR), bone);
+                    setStrand(lk.v[id], tg);
+                }
+            }
+            for (int k = 0; k < nP - 1; k++) for (int r = 0; r < ringN; r++) {
+                uint32_t a = base + uint32_t(k * (ringN + 1) + r), b = a + uint32_t(ringN + 1);
+                lk.quad(a, b, b + 1, a + 1);
+            }
+            appendRigid(mesh, lk, bone);
+        };
+        // Flowing real-hair mane along the neck crest (20 overlapping locks falling naturally to the side) + forelock!
+        const V3 manePts[4] = {h[15] + V3{-.12f, .19f, 0}, h[2] + V3{-.10f, .14f, 0}, h[3] + V3{-.09f, .12f, 0}, h[4] + V3{-.04f, .09f, 0}};
+        const int maneBones[4] = {15, 2, 3, 4};
+        Rng hr(909);
+        for (int k = 0; k < 20; k++) {
+            float u = k / 19.f;
+            float segF = u * 3.f; int si = std::min(2, int(segF)); float sf = segF - si;
+            V3 root = mix(manePts[si], manePts[si + 1], sf);
+            int bone = maneBones[sf < .5f ? si : si + 1];
+            float side = (k % 5 == 0) ? -1.f : 1.f; // mostly cascading down one side like a groomed horse mane
+            float len = (.22f + .12f * std::sin(u * PI)) * hr.range(.85f, 1.15f);
+            float sweep = hr.range(-.04f, .03f);
+            V3 p1 = root + V3{sweep * .5f - .03f, .03f, side * .08f};
+            V3 p2 = root + V3{sweep - .06f, -len * .45f, side * (.14f + .02f * hr.uni())};
+            V3 p3 = root + V3{sweep * 1.4f - .08f, -len, side * (.13f + .03f * hr.uni())};
+            V3 hcol = dark * hr.range(.85f, 1.35f);
+            addHairLock({root, p1, p2, p3}, .028f, .005f, .016f, hcol, bone);
+        }
+        // Soft forelock draping between the ears over the forehead.
+        for (int k = -1; k <= 1; k++) {
+            V3 f0 = poll + V3{.01f, .06f, k * .018f};
+            V3 f1 = brow + V3{.05f, .07f, k * .026f};
+            V3 f2 = brow + V3{.11f, -.04f, k * .030f};
+            addHairLock({f0, f1, f2}, .024f, .004f, .012f, dark * (1.0f + .1f * std::fabs(float(k))), 13);
+        }
+        // Lush multi-layered real-hair cascading tail (16 long curving tresses from dock bone 14 past bone 6).
+        for (int k = 0; k < 16; k++) {
+            float ang = TAU * k / 16.f;
+            float rad = (k < 6) ? .018f : .038f;
+            V3 d0 = h[14] + V3{-.02f, .02f + std::sin(ang) * rad * .5f, std::cos(ang) * rad};
+            V3 d1 = mix(h[14], h[6], .45f) + V3{-.06f - .03f * hr.uni(), .04f, std::cos(ang) * .065f};
+            V3 d2 = h[6] + V3{-.04f - .05f * hr.uni(), -.05f, std::cos(ang) * .085f + hr.range(-.02f, .02f)};
+            V3 d3 = h[6] + V3{-.06f - .09f * hr.uni(), -.36f - .16f * hr.uni(), std::cos(ang) * .095f + hr.range(-.03f, .03f)};
+            V3 hcol = dark * hr.range(.80f, 1.35f);
+            addHairLock({d0, d1, d2, d3}, .030f, .006f, .018f, hcol, k % 3 == 0 ? 14 : 6);
+        }
+        // Glossy recessed dark eyes with eyelids & leather bridle + brass bit rings on head bone 13.
+        MeshData headAcc;
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 ec = brow + V3{.01f, -.018f, sd * .082f};
+            headAcc.sphere(M4::trs(ec, {}, {.020f, .022f, .016f}), P(rgb(0x100b09), M_EYE), 10, 8);
+            headAcc.sphere(M4::trs(ec + V3{.010f, .008f, sd * .012f}, {}, V3{1, 1, 1} * .005f), P({3, 3, 3}, M_LAMP), 6, 4);
+            // Bridle cheekpiece & brass bit ring.
+            V3 bit = muzzle + V3{-.085f, .038f, sd * .058f};
+            headAcc.tube({poll + V3{0, .03f, sd * .055f}, ec + V3{-.02f, .01f, sd * .014f}, bit}, {.009f, .009f, .009f}, P(rgb(0x2c160e), M_LEATHER), 6);
+            headAcc.torus(M4::trs(bit, Q::ry(PI / 2)), .024f, .005f, P(rgb(0xe0b848), M_GOLD), 12, 5);
+        }
+        // Bridle browband & noseband.
+        headAcc.tube({brow + V3{-.01f, .04f, -.086f}, brow + V3{.065f, .032f, 0}, brow + V3{-.01f, .04f, .086f}}, {.009f, .010f, .009f}, P(rgb(0x2c160e), M_LEATHER), 6);
+        headAcc.torus(M4::trs(muzzle + V3{-.075f, .062f, 0}, Q::rz(.82f) * Q::ry(PI / 2)), .060f, .008f, P(rgb(0x2c160e), M_LEATHER), 16, 6);
+        appendRigid(mesh, headAcc, 13);
         MeshData bells; for (int k = -2; k <= 2; k++) bells.sphere(M4::trs(mix(h[15], h[2], .3f) + V3{-.05f, -.2f + .05f * std::fabs(float(k)), k * .07f}, {}, V3{1, 1, 1} * .025f), P(rgb(0xe8c04a), M_GOLD), 8, 6);
         appendRigid(mesh, bells, 15);
         mesh.computeBounds(); return mesh;
     }
-    case 30: {  // horse legs: per leg bones b..b+3 (hip, knee, cannon, fetlock)
+    case 30: {  // horse legs: per leg bones b..b+3 (hip, knee, cannon, fetlock) using M_HORSECOAT
         Bind L = bindFor(ActorGroup::Village, 30);
         SdfModel m; m.cell = .012f; m.weightSharpness = 1.f / .025f;
-        V3 bay = rgb(0x6e3a1e), dark = rgb(0x1e1512);
+        V3 bay = rgb(0x70391c), dark = rgb(0x1a1310);
         for (int k = 0; k < 4; k++) {
             int b = 1 + 4 * k; bool hind = L[size_t(b)].x < 0;
-            m.capsule(L[size_t(b)] + V3{0, .06f, 0}, L[size_t(b + 1)], hind ? .15f : .12f, .085f, b, P(bay, M_FUR), .04f, b + 1);
-            m.capsule(L[size_t(b + 1)], L[size_t(b + 2)], .075f, .05f, b + 1, P(bay, M_FUR), .03f, b + 2);
-            m.capsule(L[size_t(b + 2)], L[size_t(b + 3)], .045f, .042f, b + 2, P(dark, M_FUR), .02f, b + 3);
+            m.capsule(L[size_t(b)] + V3{0, .06f, 0}, L[size_t(b + 1)], hind ? .15f : .12f, .082f, b, P(bay, M_HORSECOAT), .04f, b + 1);
+            m.capsule(L[size_t(b + 1)], L[size_t(b + 2)], .072f, .046f, b + 1, P(bay, M_HORSECOAT), .03f, b + 2);
+            m.capsule(L[size_t(b + 2)], L[size_t(b + 3)], .044f, .040f, b + 2, P(dark, M_HORSECOAT), .02f, b + 3);
         }
         return polygonize(m);
     }

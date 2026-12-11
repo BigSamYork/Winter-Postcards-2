@@ -79,6 +79,8 @@ float4 photoTreeAt(float3 op) { return treeTex.Sample(wrapAniso, float3(saturate
 #define T_COTTON 23
 #define T_WATER 24
 #define T_FALLS 25
+#define T_HORSE_COAT 26
+#define T_REINDEER_FUR 27
 
 static const float PI = 3.14159265;
 #define STYLE (sunDir.w)
@@ -837,13 +839,24 @@ Surf material(PSIn i, float3 V) {
             pulse = 0.22 + 1.25 * pow(ch, 3.0);
         }
         s.emit = s.albedo * (4.2 + i.mat.y) * pulse; s.albedo *= .2; s.rim = 0;
-    } else if (m == 46 || m == 47) { // horse coat (46) / reindeer winter fur (47) - upgraded with dedicated texture maps in Milestone 3
-        bool horse = (m == 46);
-        s.rough = horse ? .42 : .78; s.spec = horse ? .055 : .025; s.sheen = horse ? .85 : 1.15;
-        s.wrap = horse ? .35 : .50; s.sss = .35; s.sssColor = float3(1, .88, .75) * s.albedo; s.rim = horse ? .55 : .85;
-        float strands = vnoise(float3(op.x * (horse ? 180 : 120), op.y * (horse ? 45 : 30), op.z * (horse ? 180 : 120)) + var * 10);
-        s.albedo *= (horse ? .92 : .84) + (horse ? .16 : .28) * strands;
-        s.n = bumpNormal(N, op + var, horse ? 90 : 55, mini ? .35 : .22);
+    } else if (m == 46) { // horse coat: sleek short directional equine hair texture with subtle glossy coat sheen
+        s.rough = .40; s.spec = .06; s.sheen = .95; s.wrap = .32; s.sss = .32; s.sssColor = float3(1, .86, .72) * s.albedo; s.rim = .55;
+        if (tex) {
+            applyTex(s, texObject(T_HORSE_COAT, op + var * 2.1, N, .34), T_HORSE_COAT, N, .85, .75, .55);
+        } else {
+            float strands = vnoise(float3(op.x * 180, op.y * 45, op.z * 180) + var * 10);
+            s.albedo *= .92 + .16 * strands;
+            s.n = bumpNormal(N, op + var, 90, mini ? .35 : .22);
+        }
+    } else if (m == 47) { // reindeer & donkey winter pelage: coarse clumped hollow-hair fur texture
+        s.rough = .80; s.spec = .025; s.sheen = 1.2; s.wrap = .50; s.sss = .38; s.sssColor = float3(1, .92, .84) * s.albedo; s.rim = .88;
+        if (tex) {
+            applyTex(s, texObject(T_REINDEER_FUR, op + var * 3.7, N, .38), T_REINDEER_FUR, N, .92, .85, .45);
+        } else {
+            float strands = vnoise(float3(op.x * 120, op.y * 30, op.z * 120) + var * 10);
+            s.albedo *= .84 + .28 * strands;
+            s.n = bumpNormal(N, op + var, 55, mini ? .35 : .24);
+        }
     } else if (m == 49) { // generalized real animal hair (horse mane & tail): anisotropic strands along setStrand's direction
         float3 Tb = normalize(i.flow.xyz * 2 - 1 + 1e-5);
         float3 T = mul(Tb, gObj); T = normalize(T - N * dot(T, N) + 1e-5);

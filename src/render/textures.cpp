@@ -37,6 +37,8 @@ const char* const kTextureLayers[] = {
     "cotton",        // 23 cotton wool (miniature)
     "water",         // 24 running water: ripple normals, foam in the roughness channel
     "falls",         // 25 falling water: strands (normals), density in the roughness channel
+    "horse_coat",    // 26 short sleek directional equine coat hair + subtle dappling
+    "reindeer_fur",  // 27 coarse clumped Arctic hollow-hair winter pelage (reindeer & donkey)
 };
 constexpr int kLayers = int(std::size(kTextureLayers));
 constexpr int kSize = 512;
