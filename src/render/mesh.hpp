@@ -6,7 +6,9 @@
 #include <functional>
 #include <cstdint>
 
+#ifdef _WIN32
 struct ID3D11Buffer;
+#endif
 namespace wp {
 struct Gpu;
 
@@ -103,8 +105,13 @@ struct MeshData {
 };
 
 struct GpuMesh {
+#ifdef _WIN32
     ID3D11Buffer* vb = nullptr;
     ID3D11Buffer* ib = nullptr;
+#else
+    void* vb = nullptr;
+    void* ib = nullptr;
+#endif
     uint32_t count = 0;
     V3 lo{}, hi{};
     bool cutout = false;   // has alpha-tested pixels (M_PHOTOTREE): the depth pre-pass must run the clip shader

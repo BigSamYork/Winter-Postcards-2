@@ -20,6 +20,7 @@ public:
     void render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderReuse reuse = RenderReuse::None);
     // Renders a foreground wipe actor into wipeTex (premultiplied RGBA, transparent background).
     void renderWipe(const FrameDesc& f, uint32_t frameIndex);
+#ifdef _WIN32
     // Draws slot 0 (transitioning toward slot 1 via tr) into a target viewport.
     void present(ID3D11RenderTargetView* rtv, int vx, int vy, int vw, int vh, const TransitionParams& tr);
     // Convenience overload: plain dissolve (used by tools or legacy callers).
@@ -28,6 +29,11 @@ public:
     }
     // Runs PS_Blend into the offscreen blendOut target (for benchmarking without CPU readback).
     void presentOffscreen(const TransitionParams& tr) { present(blendOut.rtv.Get(), 0, 0, W, H, tr); }
+#else
+    // Draws slot 0 (transitioning toward slot 1 via tr) into a Metal drawable texture (id<MTLTexture>) and commits.
+    void present(GpuTextureHandle dstTex, void* drawable, int vx, int vy, int vw, int vh, const TransitionParams& tr);
+    void presentOffscreen(const TransitionParams& tr);
+#endif
     // Runs PS_Blend into an offscreen target and reads it back as RGBA8 (for wp-tool contact sheets).
     void readbackTransition(const TransitionParams& tr, std::vector<uint8_t>& rgba);
     // Reads back an LDR slot as RGBA8.
@@ -43,6 +49,7 @@ public:
 
 private:
     int W = 0, H = 0, samples = 4;
+#ifdef _WIN32
     ComPtr<ID3D11Query> qDisjoint, qStamp[12];
     void stamp(int i);
     Target hdrMS, depthMS, hdr, reflection, reflDepth, shadow, shadowFrozen, reflFrozen, ldr[2], blendOut, wipeTex, dofT, bloom[6];
@@ -66,6 +73,12 @@ private:
     void ensureBones(size_t n);
     void drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis = nullptr);
     void fullscreen(ID3D11PixelShader* ps, Target& dst, ID3D11ShaderResourceView* const* srvs, int nsrv, bool additive = false);
+#else
+    struct Impl;
+    Impl* impl = nullptr;
+    MaterialTextures matTex;
+    void createTargets();
+#endif
 };
 
 // Upstream-compatible projection (1280x600 lens, level camera, reversed-Z).
