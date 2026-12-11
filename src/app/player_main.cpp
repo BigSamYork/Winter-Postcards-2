@@ -175,9 +175,10 @@ private:
     }
     void resizeSwapChain() {
         RECT rc{}; GetClientRect(hwnd, &rc);
-        int w = std::max<int>(rc.right, 1), h = std::max<int>(rc.bottom, 1);
+        if (rc.right <= 0 || rc.bottom <= 0) return;  // minimized: wait for a non-zero client area
+        int w = int(rc.right), h = int(rc.bottom);
         if (w == backW && h == backH) return;
-        overlay.detach(); backRTV.Reset(); gpu.ctx->OMSetRenderTargets(0, nullptr, nullptr); gpu.ctx->Flush();
+        overlay.detach(); backRTV.Reset(); gpu.ctx->ClearState(); gpu.ctx->Flush();
         check(swap->ResizeBuffers(0, UINT(w), UINT(h), DXGI_FORMAT_UNKNOWN, 0), "ResizeBuffers");
         bindBackBuffer(); overlay.attach(swap.Get());
     }
@@ -214,32 +215,49 @@ private:
         j.to = p.card.story == Story::Elves ? std::max(p.clock, kElfFarewell) + 5 : p.clock + 135;
         return j;
     }
-    Playing peekNext() const {
+    static std::string wipeKey(const FadePlan& fp, Style s) {
+        return "wipe/" + std::to_string(int(fp.id)) + "/" + std::to_string(fp.seed) + "/" + std::to_string(int(s));
+    }
+    PrepJob wipeJob(const FadePlan& fp, Style s) const {
+        PrepJob j; j.key = wipeKey(fp, s); j.in.style = s; j.isWipe = true; j.wipeId = fp.id; j.wipeSeed = fp.seed;
+        return j;
+    }
+    struct NextCue { Playing incoming; FadePlan fade; };
+    NextCue peekNext() const {
         JourneyClock c = *clock;
         if (c.fading) c.finish();
         c.cue();
-        return c.incoming;
+        return {c.incoming, c.fade};
     }
     // Keeps the preparer working on what the show needs next, in priority order.
-    void plan(const Playing& next) {
+    void plan(const NextCue& next) {
         std::vector<PrepJob> jobs;
         Style other = style == Style::Storybook ? Style::Miniature : Style::Storybook;
         jobs.push_back(job(clock->now, targetStyle));
-        if (clock->fading) jobs.push_back(job(clock->incoming, targetStyle));
-        jobs.push_back(job(next, targetStyle));
-        if (targetStyle != style) { jobs.push_back(job(clock->now, style)); jobs.push_back(job(next, style)); }
+        if (clock->fading) {
+            jobs.push_back(job(clock->incoming, targetStyle));
+            if (isActorWipe(clock->fade.id)) jobs.push_back(wipeJob(clock->fade, targetStyle));
+        }
+        jobs.push_back(job(next.incoming, targetStyle));
+        if (isActorWipe(next.fade.id)) jobs.push_back(wipeJob(next.fade, targetStyle));
+        if (targetStyle != style) { jobs.push_back(job(clock->now, style)); jobs.push_back(job(next.incoming, style)); }
         else if (mode != Mode::Preview) {
             jobs.push_back(job(clock->now, other));
-            if (clock->fading) jobs.push_back(job(clock->incoming, other));
-            jobs.push_back(job(next, other));
+            if (clock->fading) {
+                jobs.push_back(job(clock->incoming, other));
+                if (isActorWipe(clock->fade.id)) jobs.push_back(wipeJob(clock->fade, other));
+            }
+            jobs.push_back(job(next.incoming, other));
+            if (isActorWipe(next.fade.id)) jobs.push_back(wipeJob(next.fade, other));
         }
         std::string keys; for (auto& j : jobs) keys += j.key + ";";
         if (keys != plannedKeys) { prep->want(jobs); plannedKeys = keys; }
     }
     bool cardReady(const Playing& p, Style s) { return prep->ready(cardKey(p, s)); }
+    bool wipeReady(const FadePlan& fp, Style s) { return !isActorWipe(fp.id) || prep->ready(wipeKey(fp, s)); }
 
     void update(double dt) {
-        Playing next = peekNext();
+        NextCue next = peekNext();
         plan(next);
         auto err = prep->error();
         if (!err.empty()) throw std::runtime_error(err);
@@ -247,11 +265,12 @@ private:
             if (!cardReady(clock->now, style)) return;
             started = true; last = Clock::now();
         }
-        bool nextReady = cardReady(next, style);
+        bool nextReady = cardReady(next.incoming, style) && wipeReady(next.fade, style);
         if (pendingCut && (clock->fading || nextReady)) { clock->cut(); pendingCut = false; styleFade = -1; }
         if (pendingCue && nextReady) { clock->cue(); pendingCue = false; }
-        // Style switch once the current postcard(s) exist in the new style.
-        if (targetStyle != style && cardReady(clock->now, targetStyle) && (!clock->fading || cardReady(clock->incoming, targetStyle))) {
+        // Style switch once the current postcard(s) and any active wipe actor exist in the new style.
+        if (targetStyle != style && cardReady(clock->now, targetStyle) &&
+            (!clock->fading || (cardReady(clock->incoming, targetStyle) && wipeReady(clock->fade, targetStyle)))) {
             fromStyle = style; style = targetStyle; styleFade = clock->fading ? -1 : 0;
             saveStyle(style); say(widen(styleName(style)));
         }
@@ -276,13 +295,34 @@ private:
         auto* c = gpu.ctx.Get();
         float black[4] = {0, 0, 0, 1};
         c->ClearRenderTargetView(backRTV.Get(), black);
-        int cards = 0; float blend = 0;
+        int cards = 0;
+        TransitionParams tr;
+        tr.id = -1;
+        tr.style = style;
+        tr.time = float(std::fmod(clock->weather, 3600.0));
         if (started) {
             timer.begin(c);
             renderCard(clock->now, styleFade >= 0 ? fromStyle : style, 0); cards = 1;
-            if (clock->fading) { renderCard(clock->incoming, style, 1); cards = 2; blend = ease(float(clock->phase / JourneyClock::fadeSeconds)); }
-            else if (styleFade >= 0) { renderCard(clock->now, style, 1); cards = 2; blend = ease(float(styleFade / .8)); }
-            renderer->present(backRTV.Get(), int(pic.left), int(pic.top), int(pic.right - pic.left), int(pic.bottom - pic.top), blend);
+            if (clock->fading) {
+                renderCard(clock->incoming, style, 1); cards = 2;
+                tr.id = int(clock->fade.id);
+                tr.progress = clamp(float(clock->phase / JourneyClock::fadeSeconds), 0.f, 1.f);
+                tr.seed = clock->fade.shaderSeed;
+                for (int k = 0; k < 4; ++k) tr.extra[k] = clock->fade.extra[k];
+                if (isActorWipe(clock->fade.id)) {
+                    FrameDesc wf; float edgeX = 0.5f, soft = 0.085f;
+                    world->composeWipe(wf, clock->fade.id, tr.progress, clock->fade.wipeDir, clock->fade.seed, style, edgeX, soft);
+                    renderer->renderWipe(wf, frameIndex);
+                    tr.extra[0] = edgeX; tr.extra[1] = clock->fade.wipeDir; tr.extra[2] = soft;
+                    tr.extra[3] = (clock->fade.id == Transition::WipeSantaSleigh) ? 1.f : 0.f;
+                    tr.hasWipe = true;
+                }
+            } else if (styleFade >= 0) {
+                renderCard(clock->now, style, 1); cards = 2;
+                tr.id = -1;
+                tr.progress = clamp(float(styleFade / .8), 0.f, 1.f);
+            }
+            renderer->present(backRTV.Get(), int(pic.left), int(pic.top), int(pic.right - pic.left), int(pic.bottom - pic.top), tr);
             timer.end(c, cards);
             if (!paused) frameIndex++;
             if (snapRequested) { snapRequested = false; snapshot(pic); }
@@ -296,20 +336,41 @@ private:
             if (targetStyle != style) { oc.label = L"Preparing " + widen(styleName(targetStyle)) + L"\u2026"; oc.labelAlpha = 1; }
             else if ((pendingCue || pendingCut) && started) { oc.label = L"Preparing the next postcard\u2026"; oc.labelAlpha = 1; }
             double h = seconds(helpAt);
-            if (showHelp) { oc.helpAlpha = float(std::min(1.0, h / .2)); if (h > 12) showHelp = false; }
+            if (showHelp) {
+                oc.helpAlpha = float(std::min(1.0, h / .2)); if (h > 12) showHelp = false;
+                JourneyClock sim = *clock;
+                std::wstring trList = L"Upcoming transitions: ";
+                for (int k = 0; k < 4; ++k) {
+                    if (sim.fading && k == 0) {
+                        trList += widen(transitionName(sim.fade.id));
+                        sim.finish();
+                    } else {
+                        if (sim.fading) sim.finish();
+                        sim.cue();
+                        if (k) trList += L"  \u2192  ";
+                        trList += widen(transitionName(sim.fade.id));
+                        sim.finish();
+                    }
+                }
+                oc.helpFooter = trList;
+            }
             oc.helpTitle = L"Winter Postcards 2  \u2022  " + widen(styleName(style));
             if (showStats) {
-                wchar_t s[256]; auto& n = clock->now;
-                swprintf(s, 256, L"%.0f fps  \u2022  GPU %.1f ms per postcard  \u2022  %dx%d (%d%%)  \u2022  story %d plate %d seed %u  t %.1f s  hold %.0f/%.0f s",
+                wchar_t s[320]; auto& n = clock->now;
+                std::wstring trInfo = clock->fading ? (L"  \u2022  fade: " + widen(transitionName(clock->fade.id))) : L"";
+                swprintf(s, 320, L"%.0f fps  \u2022  GPU %.1f ms per postcard  \u2022  %dx%d (%d%%)  \u2022  story %d plate %d seed %u  t %.1f s  hold %.0f/%.0f s%ls",
                          fps, gpuCardMs, renderer->width(), renderer->height(), int(kScales[level] * 100), int(n.card.story), n.card.plate, n.card.seed,
-                         n.clock, n.holdAge, clock->hold());
+                         n.clock, n.holdAge, clock->hold(), trInfo.c_str());
                 oc.stats = s;
             }
         }
         if (dt > 0) fps = fps <= 0 ? 1 / dt : fps + (1 / dt - fps) * .05;
         overlay.draw(pic, oc);
         HRESULT hr = swap->Present(1, 0);
-        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) throw std::runtime_error("The graphics device was removed");
+        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+            if (mode == Mode::Saver || mode == Mode::Preview) { done = true; return; }
+            throw std::runtime_error("The graphics device was removed");
+        }
         adapt();
         updateTitle();
     }
@@ -339,7 +400,7 @@ private:
     void updateTitle() {
         if (fullscreen || mode == Mode::Preview) return;
         std::wstring t = std::wstring(kCaption) + L" - " + widen(title(clock->now.card.story)) + L" [" + widen(styleName(style)) + L"]";
-        if (clock->fading) t += L" (crossfading)";
+        if (clock->fading) t += L" (" + widen(transitionName(clock->fade.id)) + L")";
         if (!label.empty() && seconds(labelAt) < 3) t += L" - " + label;
         if (paused) t += L" (paused)";
         if (t != titleShown) { SetWindowTextW(hwnd, t.c_str()); titleShown = t; }

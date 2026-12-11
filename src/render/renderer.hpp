@@ -14,8 +14,18 @@ public:
     void resize(int width, int height);
     // Renders a postcard into the given LDR slot (0 or 1).
     void render(const FrameDesc& f, int slot, uint32_t frameIndex);
-    // Draws slot 0 (blended toward slot 1 by t) into a target viewport.
-    void present(ID3D11RenderTargetView* rtv, int vx, int vy, int vw, int vh, float t);
+    // Renders a foreground wipe actor into wipeTex (premultiplied RGBA, transparent background).
+    void renderWipe(const FrameDesc& f, uint32_t frameIndex);
+    // Draws slot 0 (transitioning toward slot 1 via tr) into a target viewport.
+    void present(ID3D11RenderTargetView* rtv, int vx, int vy, int vw, int vh, const TransitionParams& tr);
+    // Convenience overload: plain dissolve (used by tools or legacy callers).
+    void present(ID3D11RenderTargetView* rtv, int vx, int vy, int vw, int vh, float t) {
+        TransitionParams tr; tr.id = -1; tr.progress = t; present(rtv, vx, vy, vw, vh, tr);
+    }
+    // Runs PS_Blend into the offscreen blendOut target (for benchmarking without CPU readback).
+    void presentOffscreen(const TransitionParams& tr) { present(blendOut.rtv.Get(), 0, 0, W, H, tr); }
+    // Runs PS_Blend into an offscreen target and reads it back as RGBA8 (for wp-tool contact sheets).
+    void readbackTransition(const TransitionParams& tr, std::vector<uint8_t>& rgba);
     // Reads back an LDR slot as RGBA8.
     void readback(int slot, std::vector<uint8_t>& rgba);
     int width() const { return W; }
@@ -31,7 +41,7 @@ private:
     int W = 0, H = 0, samples = 4;
     ComPtr<ID3D11Query> qDisjoint, qStamp[12];
     void stamp(int i);
-    Target hdrMS, depthMS, hdr, reflection, reflDepth, shadow, ldr[2], dofT, bloom[6];
+    Target hdrMS, depthMS, hdr, reflection, reflDepth, shadow, ldr[2], blendOut, wipeTex, dofT, bloom[6];
     ComPtr<ID3D11VertexShader> vsMesh, vsShadow, vsSky, vsSnow, vsPart, vsFull;
     ComPtr<ID3D11PixelShader> psMesh, psDepthClip, psSky, psSnow, psPart, psPrefilter, psDown, psUp, psDof, psComposite, psBlend;
     ComPtr<ID3D11DepthStencilView> shadowDsv[2];

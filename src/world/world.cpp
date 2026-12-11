@@ -283,4 +283,85 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     f.post.saturation *= E.saturation;
 }
 
+namespace {
+WipeKind wipeKindOf(Transition id) {
+    switch (id) {
+    case Transition::WipeClaudia:     return WipeKind::Claudia;
+    case Transition::WipeHorseSleigh: return WipeKind::HorseSleigh;
+    case Transition::WipeSantaSleigh: return WipeKind::SantaSleigh;
+    case Transition::WipeDeer:        return WipeKind::Deer;
+    case Transition::WipeBear:        return WipeKind::Bear;
+    default:                          return WipeKind::Owl;
+    }
+}
+} // namespace
+
+bool World::prepareWipe(Transition id, Style style, uint32_t seed, const std::atomic<bool>* cancel) {
+    if (!isActorWipe(id)) return true;
+    WipeChoreo wc;
+    choreographWipe(wipeKindOf(id), 0.5f, 1.f, seed, wc);
+    struct Key { int g; unsigned m, v; bool operator<(const Key& o) const { return std::tie(g, m, v) < std::tie(o.g, o.m, o.v); } };
+    std::set<Key> keys;
+    for (const auto& a : wc.actors) {
+        if (isParticleActor(a.group, a.model)) continue;
+        unsigned v = meshVariant(a, seed);
+        if (keys.insert({int(a.group), a.model, v}).second) lib.prewarmActor(a.group, a.model, style, v, 0);
+    }
+    for (const auto& k : keys) {
+        if (cancel && cancel->load()) return false;
+        lib.actor(ActorGroup(k.g), k.m, style, k.v, 0);
+    }
+    return true;
+}
+
+void World::composeWipe(FrameDesc& f, Transition id, float progress, float dir, uint32_t seed, Style style, float& outEdgeX, float& outSoft) {
+    const bool mini = style == Style::Miniature;
+    // Stop-motion Miniature steps BOTH actor pose and traversal boundary at ~12 fps (exact 38-step grid matching PS_Blend).
+    float p = clamp(progress, 0.f, 1.f);
+    float t = (!mini || p >= 0.9999f) ? p : std::floor(p * 38.f + 0.0001f) / 38.f;
+    WipeChoreo wc;
+    choreographWipe(wipeKindOf(id), t, dir, seed, wc);
+    outEdgeX = wc.wipeEdgeX;
+    outSoft = wc.softness;
+
+    f = FrameDesc{};
+    f.lens = wc.lens;
+    f.style = style;
+    f.time = double(t) * JourneyClock::fadeSeconds;
+    f.stepTime = float(f.time);
+
+    // Warm festive key + cool winter sky fill + strong warm rim light so the near-lens actor feels integrated.
+    f.sunDir = normalize({dir >= 0 ? -.45f : .45f, .58f, .68f});
+    f.sunColor = V3{2.45f, 2.15f, 1.78f};
+    f.skyAmbient = V3{.38f, .46f, .64f};
+    f.groundAmbient = V3{.42f, .44f, .50f};
+    f.rimColor = V3{1.15f, .92f, .62f};
+    f.lights.push_back({{0.f, 1.8f, -1.2f}, 12.f, {1.15f, .88f, .58f}, mini ? .35f : .05f});
+
+    V3 focus{}; int count = 0;
+    for (const auto& a : wc.actors) {
+        if (a.opacity <= 0.002f || isParticleActor(a.group, a.model)) continue;
+        unsigned variant = meshVariant(a, seed);
+        const GpuMesh* m = lib.actor(a.group, a.model, style, variant, 0);
+        if (!m) continue;
+        int off = int(f.bones.size());
+        M4 root = a.root();
+        for (int b = 0; b < 17; b++) f.bones.push_back(root * a.bones[size_t(b)]);
+        Instance inst; inst.boneOffset = off; inst.alpha = a.opacity;
+        inst.variation = float((int(a.group) * 37 + int(a.model) * 11 + int(a.member) * 5) % 97) / 97.f + .01f;
+        f.add(m, inst, a.shadow);
+        focus += a.world; count++;
+    }
+    f.shadowFocus = count ? (focus / float(count)) : V3{0, 1.f, -3.8f};
+    f.shadowRadius = 4.2f;
+
+    if (mini) {
+        f.post.exposure = 1.05f; f.post.saturation = 1.10f; f.post.contrast = 1.08f; f.post.grain = .028f;
+        f.post.lift = {.010f, .007f, .004f}; f.post.gain = {1.03f, 1.0f, .94f}; f.flicker = 1;
+    } else {
+        f.post.exposure = 1.02f; f.post.saturation = 1.14f; f.post.contrast = 1.06f; f.post.grain = 0;
+        f.post.lift = {0, .003f, .010f}; f.post.gain = {1.02f, 1.0f, .98f}; f.flicker = 0;
+    }
+}
+
 } // namespace wp

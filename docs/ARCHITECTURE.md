@@ -52,7 +52,11 @@ Only `render/` and `app/` touch the graphics API. `motion/`, `show/`, `world/` a
    6. Bloom, depth of field and tilt-shift (Miniature).
    7. The composite: ACES tonemap, grade, vignette, grain and gate weave, into an LDR postcard slot.
 
-   `present()` blends the two slots for crossfades and the style dissolve.
+   For foreground actor-wipe fades, `renderWipe()` draws the near-lens wipe actor into a premultiplied 4× MSAA
+   `wipeTex` target (one tight shadow cascade, no sky or fog, `counts.y = 1` for coverage alpha). `present()` takes
+   a `TransitionParams` struct (`frame.hpp`) and runs `PS_Blend` across the two LDR slots (and optional `wipeTex`)
+   for all 17 card-to-card transitions (id ≥ 0, chosen per fade by `show/transitions.cpp`) and the plain unstepped
+   **S** style dissolve (id −1).
 5. **Player** (`app/player_main.cpp`, `app/player.cpp`):
    - It letterboxes the 1280:600 picture.
    - It picks a dynamic render scale (100–50 %) that keeps one postcard inside 85 % of a 60 Hz frame.

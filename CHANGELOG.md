@@ -19,7 +19,14 @@
 - **The snowman has two arms** (it also drew a static pair). **The polar bear cubs wear ugly Christmas vests.**
 - **Defender:** fewer false-positive signals in the executables (an application manifest, full version information,
   Control Flow Guard, no cryptographic import).
-- Planned: Christmas scene transitions (`docs/spec/transitions.md`, PLAN phase J).
+- **Christmas scene transitions** (`docs/spec/transitions.md`, PLAN phase J): deterministic seeded picker
+  (`src/show/transitions.*`, ~50/25/25 category weights, anti-repetition rules checked over 841 fades), 10 shader
+  transitions in `PS_Blend` (crossfade, whiteout snowfall, frost wipe, Christmas bokeh, candlelight ember, postcard
+  slide-in, golden starburst, storybook page turn, gift-wrap ribbon, snow globe shake), Tier 1 match-cut zoom on
+  shared tree/present/water/animal anchors, and 6 foreground 3D actor wipes (`wipeTex` 4× MSAA matte pass: Claudia
+  walk-past, horse and sleigh, Santa's sled with four reindeer, deer, polar bear and cub, snowy owl). Miniature steps
+  transitions on twos (exact 38-step grid) with tactile edges; the 0.8 s **S** style switch stays a plain dissolve.
+  `fxc` now builds with `/WX`. New `wp-tool` commands: `transition`, `transition-batch`, `route`, `bench-wipe`.
 
 ### Session 8 (the Lower Falls, plaster, still water, a realistic Claudia)
 - **Claudia's face and hair are realistic**, sculpted to the official face sheets on claudia.gallery (kept as local

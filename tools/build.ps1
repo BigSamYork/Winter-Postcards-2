@@ -55,7 +55,7 @@ if (Test-Path $fxc) {
     foreach ($e in $entries) {
         $src = "shaders\$($e[0])"; $cso = "out\obj\shaders\$($e[1]).cso"; $log = "out\obj\shaders\$($e[1]).log"
         if ((Test-Path $cso) -and (Get-Item $src).LastWriteTimeUtc -le (Get-Item $cso).LastWriteTimeUtc) { continue }
-        $p = Start-Process -FilePath $fxc -ArgumentList "/nologo", "/O3", "/T", $e[2], "/E", $e[1], "/Fo", $cso, $src `
+        $p = Start-Process -FilePath $fxc -ArgumentList "/nologo", "/O3", "/WX", "/T", $e[2], "/E", $e[1], "/Fo", $cso, $src `
              -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput "$log.out"
         $null = $p.Handle   # keeps the exit code readable after the process ends
         $jobs += @{ P = $p; Log = $log; Cso = $cso; Entry = $e[1] }

@@ -182,21 +182,21 @@ How the code stands today, where the spec assumes something else (checked in ses
   reindeer (Wildlife 6), deer, polar bears, the owl and the yeti. There is no fox, wolf, moose or flock of birds;
   those need new models or are left out.
 
-- [ ] **J1 — Selection and plumbing:** a `Transition` id and a seed per fade, chosen in `JourneyClock` (weighted
+- [x] **J1 — Selection and plumbing:** a `Transition` id and a seed per fade, chosen in `JourneyClock` (weighted
       ~50 % atmospheric, ~25 % actor wipes, ~25 % match-cut and postcard; no two actor wipes or match-cuts in a row;
       no id repeated within 5 cards). `present()` passes the id, seed, aspect, style, time, raw progress and the
       extras (`transitionExtra`). F1 or the study can list the route's transitions. The S dissolve is unchanged.
-- [ ] **J2 — Shader transitions in `PS_Blend`:** Whiteout Snowfall Surge (§2.1), Frost Wipe (§2.2), Christmas Bokeh,
+- [x] **J2 — Shader transitions in `PS_Blend`:** Whiteout Snowfall Surge (§2.1), Frost Wipe (§2.2), Christmas Bokeh,
       Postcard Slide-In, then Golden Starburst, Candlelight Ember, Page Turn, Ribbon Unwrap and Snow Globe (§5), plus
       the classic crossfade. Each is checked by a `wp-tool` contact sheet of frames through the fade, in both styles.
-- [ ] **J3 — Foreground actor wipes (§4):** a `wipeTex` RGBA target, the actor staged close to the lens with its own
+- [x] **J3 — Foreground actor wipes (§4):** a `wipeTex` RGBA target, the actor staged close to the lens with its own
       walk, trot or flight cycle, a soft trailing wipe edge and snow spray. Claudia walk-past, horse and sleigh,
       Santa's sleigh with reindeer, a deer or bear crossing, the owl swooping. In Miniature the actor and the edge are
       stepped on twos. Cost is measured with `bench`.
-- [ ] **J4 — Match-cut zoom (§3):** anchors per card (present, tree, animal, water) with screen positions. Tier 1
+- [x] **J4 — Match-cut zoom (§3):** anchors per card (present, tree, animal, water) with screen positions. Tier 1
       is the screen-space zoom in `PS_Blend`, used only when the next card shares a category. Tier 2 (a 3D camera
       dolly) for hero pairs, if the lens rules allow: the cards' cameras otherwise never move.
-- [ ] **J5 — Verification:** contact sheets of every transition in both styles, a seeded route listing that checks
+- [x] **J5 — Verification:** contact sheets of every transition in both styles, a seeded route listing that checks
       the anti-repetition rules, the player run windowed and full screen, and a frame-time check during actor wipes.
 
 Notes from the user's Gemini review (`docs/WinterPostcards2_GeminiCodeReview.md`, checked against this code in
@@ -284,12 +284,22 @@ is not in this repository yet; its advice is kept for J1-J3:
   - Merged through a pull request on GitHub and published the Windows .exe as a release.
   - Evidence: `studies/r1/s8`, `studies/r1/sheet8-s0|s1`.
   - **See `docs/HANDOFF.md` §000000 for the exact state and next steps.**
-- **Session 9:**
+- **Session 9 (backdrops, trees, water, Defender, and Christmas transitions):**
   - Defender false-positive signals reduced (manifest, version info, CFG, no `bcrypt`).
   - The snowman's extra arms removed; ugly Christmas vests on the cubs; the whale bends through a rolling dive, rides
     lower and splashes with its flukes.
   - Water: lakes and the sea glassy and reflective like the original's photographs; silky rivers.
   - Photographic backdrops (public domain) on plates 1, 6–9, 15, 21, 22, 23; background trees cut out of CC0 photos.
-  - Phase J (Christmas transitions) planned from the user's spec.
-  - Evidence: `studies/r1/s9`, `studies/r1/sheet9-s0|s1`.
+  - Phase J (J1–J5) implemented and merged from `session-9-transitions` per `docs/spec/transitions.md`: deterministic
+    seeded picker (`src/show/transitions.hpp|cpp`) with ~50/25/25 category weights and zero anti-repetition violations
+    across 841 checked fades; raw progress and `transitionExtra` plumbed to `PS_Blend` while keeping the 0.8 s **S**
+    style switch a plain unstepped dissolve.
+  - All 10 shader transitions (Crossfade, Whiteout Snowfall, Frost Wipe, Christmas Bokeh, Candlelight Ember, Postcard
+    Slide-In, Golden Starburst, Storybook Page Turn, Gift-Wrap Ribbon, Snow Globe Shake), Tier 1 Match-Cut Object Zoom
+    across all 4 anchor categories (Tree, Present, Water, Animal), and all 6 foreground 3D actor wipes (`wipeTex` 4×
+    MSAA premultiplied matte pass: Claudia walk-past, Horse & Sleigh, Santa's Sled + 4 Reindeer, Deer, Polar Bear +
+    Cub, Snowy Owl) with Storybook motion blur and Stop-Motion Miniature 12 fps on-twos stepping + tactile edges; `fxc`
+    now builds with `/WX`.
+  - Evidence: `studies/r1/s9`, `studies/r1/s9/transitions/` (42 dual-style contact sheets plus `route-check.txt`),
+    `studies/r1/sheet9-s0|s1`.
   - **See `docs/HANDOFF.md` "Session 9" for the exact state and next steps.**

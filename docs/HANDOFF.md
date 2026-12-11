@@ -31,15 +31,20 @@ hybrid backdrop with the river and much taller bluffs (Queen's Bluff).
   refuge photograph across the frozen Mississippi, bluffs ~2.6x taller and the right-hand prow, standing in for Queen's
   Bluff, ~3.7x; the ground falls away past the town). `studies/r1/s9/backdrops`.
 - **Tree cards** (`985efa3`): five cut-outs from two CC0 Unsplash photographs (`textures/trees`), every unlit tree.
-- **Phase J** planned in PLAN.md from the user's `docs/spec/transitions.md`, with notes from their Gemini review
-  (`docs/WinterPostcards2_GeminiCodeReview.md`, untracked: it reviews transition code not in this repository).
+- **Phase J (Christmas scene transitions)** merged from `session-9-transitions` into `session-9`:
+  `src/show/transitions.hpp|cpp` (deterministic seeded picker, ~50/25/25 weights, 0 rule violations over 841 fades),
+  10 shader transitions in `PS_Blend`, Tier 1 match-cut zoom across 4 anchor categories, 6 foreground 3D actor wipes
+  (`Renderer::renderWipe` → premultiplied 4× MSAA `wipeTex`, staging in `choreo.cpp`/`world.cpp`), `TransitionParams`
+  and 8-row `PostCB`, Miniature exact 38-step twos, **S** switch unchanged (id −1), CPU shader-time wrap,
+  resize/saver guards, and `fxc /WX`. Tools: `transition`, `transition-batch`, `route`, `bench-wipe`. Evidence:
+  `studies/r1/s9/transitions/` (42 dual-style contact sheets and `route-check.txt`).
 - **Tools:** Python 3.15 with Pillow and NumPy (`pip install --user pillow numpy`) for `make_backdrops.py` and
   `make_trees.py`; `commons-*.ps1` search helpers live in the session folder only.
 - **Licences:** only public domain / CC0 photographs are committed (SOURCES.md files). The Trempealeau photographs of
   Main Street (GFDL / CC BY-SA, session folder `files\ref\trempealeau`) are reference only: never commit them.
 
 ### Next session: start here
-The remaining work is split for two agents in `docs/WORK-SPLIT.md` (A: places, signs; B: merge the finished transitions from `session-9-transitions`, then characters and polish).
+The remaining work is split for two agents in `docs/WORK-SPLIT.md` (A: places, signs; B: transitions merge B1 done, then follow-ups, Claudia's hands, and Lantern-walk staging).
 1. **Plate 21's buildings** after the real ones (reference only): the 1888 Hankey Building (red brick, cream stone
    bands, corner turret with a conical roof, round-arched upper windows), the 1895 Masonic Building (dark green
    storefront, maroon awnings), the white clapboard Trempealeau Hotel. The giant window wall on the left reads as a toy.
@@ -47,8 +52,9 @@ The remaining work is split for two agents in `docs/WORK-SPLIT.md` (A: places, s
    24, 31. Plate 20: little sky shows past the shore trees; a far headland would only show at the right edge.
 3. **Sign text** (PLAN Phase I, the user's request): the cutter, sled, station and Trempealeau store signs are
    blank; reuse Winter Postcards 1's wording.
-4. Push `session-9`, open a PR, build and publish a release when the user asks; submit that .exe to Microsoft.
-5. Phase J (transitions) is finished on `session-9-transitions`; merge it first (WORK-SPLIT B1).
+4. **Agent B polish** (on `session-10-polish`): transitions follow-ups (wipe lighting over photo backdrops, polar bear
+   frequency, outgoing shadow/reflection freeze after t > 0.6), Claudia's hands, Lantern-walk staging.
+5. Push, open a PR, build and publish a release when the user asks; submit that .exe to Microsoft.
 
 ## 000000. Session 8 summary (the Lower Falls, start-up, a realistic Claudia, the first release)
 The user asked to carry on from session 7's list, then to make Claudia as realistic as possible from claudia.gallery,
