@@ -31,12 +31,16 @@ MeshData human(ActorGroup g, unsigned model, Body body, const Outfit& o, Style s
 MeshData castPerson(unsigned id, Style s, unsigned variant) {
     const ActorGroup G = ActorGroup::Cast;
     switch (id) {
-    case 0: {  // girl: red Christmas jumper, red bobble beanie, grey trousers
-        Outfit o = kid(rgb(0xb3192c), rgb(0xc4161c), rgb(0x6d6f78), Hat::Bobble, 11); o.sweater = true; o.scarfOn = false;
+    case 0: {  // girl (snowball fighter): natural holly-red winter parka with cream fur trim, festive scarf & mittens
+        Outfit o = kid(rgb(0xa21c26), rgb(0xb81d26), rgb(0x3a3e48), Hat::Bobble, 11);
+        o.coatStyle = CoatStyle::ParkaFurTrim; o.coatTrim = rgb(0xebe4d6); o.lower = Lower::SnowPants;
+        o.scarfOn = true; o.scarf = rgb(0x1f5e36); o.scarf2 = rgb(0xf2ece0); o.mittens = rgb(0x1f5e36);
         o.hair = rgb(0x7a4a26); o.hairStyle = HairStyle::Ponytail; return human(G, id, Body::ChildA, o, s);
     }
-    case 1: {  // boy: green-and-gold jumper, green beanie, darker skin
-        Outfit o = kid(rgb(0x1f6a3c), rgb(0x1c5a34), rgb(0x55575f), Hat::Beanie, 12); o.sweater = true; o.scarfOn = false;
+    case 1: {  // boy (snowball fighter): natural spruce-green quilted winter parka with fur collar, crimson scarf & mittens
+        Outfit o = kid(rgb(0x1e5636), rgb(0x1a4c30), rgb(0x363a42), Hat::Beanie, 12);
+        o.coatStyle = CoatStyle::QuiltedPuffer; o.coatTrim = rgb(0xe6dfd2); o.lower = Lower::SnowPants;
+        o.scarfOn = true; o.scarf = rgb(0xb21e28); o.scarf2 = rgb(0xf2ece0); o.mittens = rgb(0xb21e28);
         o.skin = rgb(0x9a6a48); o.hair = rgb(0x1c1410); o.hatTrim = rgb(0xe0b84a); return human(G, id, Body::ChildB, o, s);
     }
     case 2: {  // Santa
@@ -53,19 +57,24 @@ MeshData castPerson(unsigned id, Style s, unsigned variant) {
         o.mittensOn = false; o.coatButtons = false; o.boots = rgb(0x4a3424); o.hair = rgb(0x3b2a1e); o.beard = false; o.belt = true; o.seed = 4;
         return human(G, id, Body::Joseph, o, s);
     }
-    case 5: {  // child with lantern / parcel courier child
-        Outfit o = kid(rgb(0x1f7a80), rgb(0xe3a12f), rgb(0x3b4a6b), Hat::Bobble, 15); o.scarf = rgb(0xe3a12f); o.scarf2 = rgb(0xf3efe6);
+    case 5: {  // child with lantern / parcel courier child: festive evergreen duffel coat with wooden toggles
+        Outfit o = kid(rgb(0x1d5d58), rgb(0xd9962a), rgb(0x34405a), Hat::Bobble, 15);
+        o.coatStyle = CoatStyle::DuffelToggle; o.scarf = rgb(0xb8222a); o.scarf2 = rgb(0xf3efe6);
         o.hair = rgb(0x5a3a22); return human(G, id, Body::ChildA, o, s);
     }
-    case 6: {  // courier / lantern keeper adult
-        Outfit o; o.coat = rgb(0x2c3442); o.hat = rgb(0x6b4a30); o.hatTrim = rgb(0x5a3e28); o.hatKind = Hat::Beanie; o.scarf = rgb(0xb3262c);
-        o.scarf2 = rgb(0xe8dcc6); o.trousers = rgb(0x3a3630); o.mittens = rgb(0x6b4a30); o.hair = rgb(0x4a3020); o.seed = 6;
+    case 6: {  // courier / lantern keeper adult: rich burgundy-and-pine holiday tartan wool overcoat
+        Outfit o; o.coat = rgb(0x6e2028); o.coatStyle = CoatStyle::PlaidWool; o.coatLong = true;
+        o.patternCol2 = rgb(0x1c4a32); o.patternCol3 = rgb(0xdcb448);
+        o.hat = rgb(0x5a3e28); o.hatTrim = rgb(0x4a3020); o.hatKind = Hat::Beanie; o.scarf = rgb(0x1f5e36);
+        o.scarf2 = rgb(0xe8dcc6); o.trousers = rgb(0x2e2c2a); o.mittens = rgb(0x5a3e28); o.hair = rgb(0x4a3020); o.seed = 6;
         return human(G, id, Body::AdultM, o, s);
     }
     case 7: { Bind j = bindFor(G, 7); return buildClaudia(s, 0, &j, variant).mesh; }   // variant: her streak (claudiaStreak)
-    case 8: {  // short child (peek)
-        Outfit o = kid(rgb(0x6a3d8f), rgb(0xe06a9a), rgb(0x2e2e3a), Hat::Bobble, 18); o.scarf = rgb(0xf3efe6); o.scarf2 = rgb(0xe06a9a);
-        o.hair = rgb(0xc49a5a); return human(G, id, Body::ChildB, o, s);
+    case 8: {  // short child (peek): festive ugly Christmas sweater with trees & snowflakes
+        Outfit o = kid(rgb(0x7a1c38), rgb(0xd65a84), rgb(0x2c2e3a), Hat::Bobble, 18);
+        o.sweater = true; o.sweaterPattern = SweaterPattern::SnowflakesTrees;
+        o.patternCol1 = rgb(0xf4efe2); o.patternCol2 = rgb(0x1f723a); o.patternCol3 = rgb(0xeec042);
+        o.scarf = rgb(0xf3efe6); o.scarf2 = rgb(0xd65a84); o.hair = rgb(0xc49a5a); return human(G, id, Body::ChildB, o, s);
     }
     case 22: case 23: case 24: {  // Magi
         const uint32_t robes[] = {0x5b2a7a, 0x1f5a4a, 0x8a1f2a}, trims[] = {0xe0b84a, 0xe0c060, 0xe8c454};
@@ -93,28 +102,40 @@ MeshData castPerson(unsigned id, Style s, unsigned variant) {
 MeshData villagePerson(unsigned id, Style s) {
     const ActorGroup G = ActorGroup::Village;
     switch (id) {
-    case 26: {  // Clerk (market stall keeper): apron, cap
-        Outfit o; o.coat = rgb(0x7a2a2a); o.apron = true; o.apronColor = rgb(0xefe6d6); o.hatKind = Hat::Beanie; o.hat = rgb(0x2f6a3c);
-        o.hatTrim = rgb(0xe8dcc6); o.scarf = rgb(0x2f6a3c); o.trousers = rgb(0x3a3630); o.seed = 26; return human(G, id, Body::Woman, o, s);
+    case 26: {  // Clerk (market stall keeper): ugly Christmas holly-and-bells sweater under cream apron
+        Outfit o; o.coat = rgb(0x1e4e34); o.sweater = true; o.sweaterPattern = SweaterPattern::HollyBells;
+        o.patternCol1 = rgb(0xf4efe2); o.patternCol2 = rgb(0x2c8a48); o.patternCol3 = rgb(0xebb83a);
+        o.apron = true; o.apronColor = rgb(0xefe6d6); o.hatKind = Hat::Beanie; o.hat = rgb(0xb81c24);
+        o.hatTrim = rgb(0xe8dcc6); o.scarf = rgb(0xb81c24); o.trousers = rgb(0x34302c); o.seed = 26; return human(G, id, Body::Woman, o, s);
     }
-    case 27: {  // DriverActor: engineer / cutter driver
-        Outfit o; o.coat = rgb(0x26303e); o.hatKind = Hat::Earmuffs; o.hat = rgb(0x4a2e22); o.hatTrim = rgb(0x222222); o.scarf = rgb(0xc8202e);
+    case 27: {  // DriverActor: engineer / cutter driver in navy duffel winter coat with wooden toggles
+        Outfit o; o.coat = rgb(0x223046); o.coatStyle = CoatStyle::DuffelToggle; o.coatLong = true;
+        o.hatKind = Hat::Earmuffs; o.hat = rgb(0x4a2e22); o.hatTrim = rgb(0x222222); o.scarf = rgb(0xc8202e);
         o.scarf2 = rgb(0xf0e6d0); o.trousers = rgb(0x2a2a2e); o.mittens = rgb(0x3a2a20); o.beard = false; o.seed = 27; return human(G, id, Body::AdultM, o, s);
     }
-    case 28: {  // Guest: shopper / sled puller
-        Outfit o; o.coat = rgb(0x8a6a3a); o.hatKind = Hat::Bobble; o.hat = rgb(0xc8202e); o.pompom = rgb(0xf2efe6); o.scarf = rgb(0xf2efe6);
-        o.scarf2 = rgb(0xc8202e); o.trousers = rgb(0x2f3540); o.hairStyle = HairStyle::Long; o.hair = rgb(0x6a4026); o.seed = 28; return human(G, id, Body::Woman, o, s);
+    case 28: {  // Guest: shopper / sled puller in rich crimson fur-trimmed winter parka
+        Outfit o; o.coat = rgb(0x9a1e2a); o.coatStyle = CoatStyle::ParkaFurTrim; o.coatTrim = rgb(0xeee6d8); o.coatLong = true;
+        o.hatKind = Hat::Bobble; o.hat = rgb(0x1f5e36); o.pompom = rgb(0xf2efe6); o.scarf = rgb(0xf2efe6);
+        o.scarf2 = rgb(0x1f5e36); o.trousers = rgb(0x2b303a); o.hairStyle = HairStyle::Long; o.hair = rgb(0x6a4026); o.seed = 28; return human(G, id, Body::Woman, o, s);
     }
-    case 29: {  // Child (village)
-        Outfit o = kid(rgb(0x2a5d8f), rgb(0xe3a12f), rgb(0x3a2f2a), Hat::Bobble, 29); o.scarf = rgb(0xc8202e); return human(G, id, Body::ChildA, o, s);
+    case 29: {  // Child (village): festive Nordic fair-isle ugly Christmas sweater
+        Outfit o = kid(rgb(0x20487a), rgb(0xc81e28), rgb(0x363230), Hat::Bobble, 29);
+        o.sweater = true; o.sweaterPattern = SweaterPattern::FairIsleReindeer;
+        o.patternCol1 = rgb(0xf4efe2); o.patternCol2 = rgb(0xc81e28); o.patternCol3 = rgb(0xeec042);
+        o.scarf = rgb(0xc8202e); return human(G, id, Body::ChildA, o, s);
     }
-    case 34: {  // PineBuyer (Clerk rig)
-        Outfit o; o.coat = rgb(0x5a7a4a); o.hatKind = Hat::Beanie; o.hat = rgb(0xe8dcc6); o.hatTrim = rgb(0x8a2a2a); o.scarf = rgb(0x8a2a2a);
-        o.trousers = rgb(0x3a3036); o.seed = 34; return human(G, id, Body::Woman, o, s);
+    case 34: {  // PineBuyer (Clerk rig): holiday pine-green & red tartan wool winter coat
+        Outfit o; o.coat = rgb(0x205236); o.coatStyle = CoatStyle::PlaidWool; o.coatLong = true;
+        o.patternCol2 = rgb(0x9e1c24); o.patternCol3 = rgb(0xe6be48);
+        o.hatKind = Hat::Beanie; o.hat = rgb(0xe8dcc6); o.hatTrim = rgb(0x9e1c24); o.scarf = rgb(0x9e1c24);
+        o.trousers = rgb(0x302c32); o.seed = 34; return human(G, id, Body::Woman, o, s);
     }
-    case 35: {  // TrailHanger: bright red trail shell, black overtrousers
-        Outfit o; o.coat = rgb(0xd0201e); o.hatKind = Hat::Beanie; o.hat = rgb(0x1a1a1c); o.hatTrim = rgb(0x333333); o.scarfOn = false;
-        o.lower = Lower::SnowPants; o.trousers = rgb(0x141416); o.coatButtons = false; o.seed = 35; return human(G, id, Body::AdultM, o, s);
+    case 35: {  // TrailHanger (Wreath hanger): red snowmobile coat, baggy black snow pants, ski goggles
+        Outfit o; o.coat = rgb(0xc81818); o.coatStyle = CoatStyle::Snowmobile; o.coatButtons = false;
+        o.hatKind = Hat::Beanie; o.hat = rgb(0x18191c); o.hatTrim = rgb(0x32343a); o.scarfOn = false;
+        o.lower = Lower::SnowPants; o.baggySnowPants = true; o.trousers = rgb(0x141518);
+        o.skiGoggles = true; o.goggleFrame = rgb(0x16171a); o.goggleLens = rgb(0xe89624);
+        o.mittensOn = true; o.mittens = rgb(0x18191c); o.boots = rgb(0x222020); o.seed = 35; return human(G, id, Body::AdultM, o, s);
     }
     default: return {};
     }
@@ -523,11 +544,16 @@ MeshData rinkSkater(unsigned who, Style s) {
     Bind j = bindFor(ActorGroup::Rink, who);
     Outfit o; o.skates = true; o.lower = Lower::Trousers; o.trousers = rgb(0x3a4a6a); o.coatButtons = false;
     switch (who) {
-    case 0: o.coat = rgb(0xb3192c); o.hatKind = Hat::None; o.hairStyle = HairStyle::Long; o.hair = rgb(0x8a7458); o.whiteSkates = true;
+    case 0: o.coat = rgb(0xb3192c); o.sweater = true; o.sweaterPattern = SweaterPattern::CandyCaneNordic;
+        o.patternCol1 = rgb(0xf4efe2); o.patternCol2 = rgb(0x1e6e3c); o.patternCol3 = rgb(0xeec042);
+        o.hatKind = Hat::None; o.hairStyle = HairStyle::Long; o.hair = rgb(0x8a7458); o.whiteSkates = true;
         o.scarf = rgb(0x1f5a3a); o.scarf2 = rgb(0xe8d8b8); o.mittens = rgb(0x1f5a3a); break;
-    case 1: o.coat = rgb(0x1f6a3c); o.hatKind = Hat::Santa; o.hat = rgb(0xb3121b); o.hatTrim = rgb(0xece4d0); o.pompom = rgb(0xece4d0); o.hair = rgb(0x2a201a);
+    case 1: o.coat = rgb(0x1d5836); o.coatStyle = CoatStyle::ParkaFurTrim; o.coatTrim = rgb(0xeee6d8);
+        o.hatKind = Hat::Santa; o.hat = rgb(0xb3121b); o.hatTrim = rgb(0xece4d0); o.pompom = rgb(0xece4d0); o.hair = rgb(0x2a201a);
         o.scarf = rgb(0xa8152a); o.scarf2 = rgb(0xe8d8b8); o.mittens = rgb(0xa8152a); o.boots = rgb(0x1c1a19); break;
-    default: o.coat = rgb(0x6a1a24); o.sweater = true; o.hatKind = Hat::Beanie; o.hat = rgb(0xc8b48a); o.hatTrim = rgb(0xb8a070); o.hair = rgb(0x5a4434);
+    default: o.coat = rgb(0x7a1c28); o.sweater = true; o.sweaterPattern = SweaterPattern::GingerbreadArgyle;
+        o.patternCol1 = rgb(0xf2e8d2); o.patternCol2 = rgb(0x1f683a); o.patternCol3 = rgb(0xe8b83a);
+        o.hatKind = Hat::Beanie; o.hat = rgb(0xc8b48a); o.hatTrim = rgb(0xb8a070); o.hair = rgb(0x5a4434);
         o.scarf = rgb(0xc8b48a); o.scarf2 = rgb(0x9a1a2a); o.mittens = rgb(0x2a6a6e); o.whiteSkates = true; break;
     }
     o.seed = 300 + who;
