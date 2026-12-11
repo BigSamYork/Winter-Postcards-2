@@ -67,7 +67,7 @@ jobs:
 
   build-macos:
     needs: [build-shaders]
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -80,7 +80,7 @@ jobs:
       - name: Install spirv-cross
         run: |
           brew install spirv-cross
-          spirv-cross --version
+          spirv-cross --revision || true
 
       - name: Build Universal macOS WinterPostcards.app
         env:
@@ -123,14 +123,14 @@ jobs:
             libsdl2-dev libgl1-mesa-dev libpng-dev libjpeg-dev \
             xvfb libgl1-mesa-dri mesa-utils
           if sudo apt-get install -y --no-install-recommends spirv-cross 2>/dev/null; then
-            spirv-cross --version
+            spirv-cross --revision || true
           else
             git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Cross.git /tmp/SPIRV-Cross
             cmake -S /tmp/SPIRV-Cross -B /tmp/SPIRV-Cross/build -G Ninja \
               -DCMAKE_BUILD_TYPE=Release -DSPIRV_CROSS_CLI=ON -DSPIRV_CROSS_ENABLE_TESTS=OFF
             cmake --build /tmp/SPIRV-Cross/build --target spirv-cross
             sudo cp /tmp/SPIRV-Cross/build/spirv-cross /usr/local/bin/spirv-cross
-            spirv-cross --version
+            spirv-cross --revision || true
           fi
 
       - name: Build Linux x86_64 WinterPostcards package
