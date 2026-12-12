@@ -54,3 +54,15 @@ Keeping `src/motion/upstream/` untouched, we implement `polishYetiStarPlacement(
    - Radial cone-clearance enforcement on **both** the wrist target and the intermediate elbow position (explicitly checking `elbowXZ` against $R_{\text{cone}}(y_{\text{elbow}}) + r_{\text{clear}}$ and rotating the elbow pole outward if needed!).
    - Smooth 4-phase sweep -> crown-align -> vertical seat -> horizontal withdraw -> outside drop curve.
    - Re-attached `CrownStar` world position locked cleanly to the Yeti's solved palm grip while carried (`t < seatedTime`), ensuring zero hand-to-star detachment!
+
+---
+
+## 5. Session 15 Addendum — Over-the-Top Crane Arch & Multi-Point Segment Clearance (Item 1.3)
+
+Visual review of Plate 22 (`Story::Elves`) showed that point-only clearance on wrist and elbow still permitted the **forearm segment (`elbow -> wrist`)** to graze the upper pine boughs when `raise -> 1.0` straightened the arm along the diagonal chord from the shoulder (`y ≈ 1.75 m`) to `crownSocket` (`y = 2.64 m`).
+
+In Session 15, `polishYetiStarPlacement()` was upgraded with three geometric guarantees across Plates 22, 4, and 29:
+1. **Standing radial clearance (`minStandR = 1.24 m`)** smoothly gated across the approach and placement window so the Yeti never crowds the wide lower fir skirt (`R0 = 0.96 m`).
+2. **Natural overhead spine/torso stretch (`+0.20 m` vertical reach)** paired with a **high upward-and-outward crane elbow pole** (`upBias -> 0.92`) so the elbow arches cleanly **above** the upper boughs.
+3. **Multi-point segment verification** (`u ∈ {0.25, 0.50, 0.75, 1.0}` along both `shoulder -> elbow` and `elbow -> wrist`) + an explicit over-the-top waypoint (`y = H + 0.10..0.22 m` outside the cone) before moving radially inward onto the leader tip, and straight UP-and-OUT withdrawal on release.
+

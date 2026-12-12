@@ -2,6 +2,7 @@
 // anchored with the original lens (lens.ground(px,py)), so choreography that was
 // staged against a photograph lands on the right spot of the new set.
 #include "world.hpp"
+#include "glacier.hpp"
 #include "banff_layout.hpp"
 #include "../motion/ski_hill.hpp"
 #include "../motion/sled_hill.hpp"
@@ -1271,7 +1272,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             float d = -v.p[2], ds = shore(v.p[0], d);
             float shoreD = std::max(0.f, d - ds);
             setOceanWave(v, shoreD, 0.f);
-            v.w[2] = uint8_t(std::lround(0.44f * 255.f));  // alpine lake swell scale (keeps shoreline organic & wave crests crisp)
+            v.w[2] = uint8_t(std::lround(0.24f * 255.f));  // gentler alpine lake wave scale (Session 15 Item 1.2)
         }
         e.reflections = true; e.waterLevel = -.4f;
         k.stat.grid(-60, -40, 60, -6, 60, 34, [](float, float z) { float d = -z; return -.6f - std::max(0.f, d - 18.9f) * 15; },
@@ -2200,11 +2201,12 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 return Paint{rgb(0x2a5458), M_WATER}; });   // finely subdivided flowing river sheet
             e.reflections = true; e.waterLevel = -.32f; e.waterGlow = .22f;
         }
-        // The grand tree (and presents) on the sand.
+        // The grand tree (and presents): Plate 5 (Santa's Sleigh overlook) uses the Elf-decorated fir (Session 15 Item 3.2)!
         V3 tb = k.G(c.tx, c.ty); if (overlook) tb.y = -.6f;
         {
             M4 t = M4::translate(tb);
-            k.add(grandTree(s, 5000u + uint32_t(plate), c.th, &k.lights, &t), t);
+            if (overlook) k.add(elfDecoratedTree(s, 5005u, c.th, &k.lights, &t, true), t);
+            else k.add(grandTree(s, 5000u + uint32_t(plate), c.th, &k.lights, &t), t);
             if (c.gifts) k.add(presentPile(s, 5100u + uint32_t(plate), c.th * .36f * .9f, c.gifts), t);
         }
         Rng r(500u + uint32_t(plate));
@@ -2566,9 +2568,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             V3 rp = k.G(rimRocks[n].x, rimRocks[n].y); rp.y = H(rp.x, rp.z) - .05f;
             k.add(rock(s, 1640u + uint32_t(n), {.42f + .12f * (n & 1), .22f, .34f}, .65f, M_SANDSTONE, rgb(0xa85840)), M4::trs(rp, Q::ry(n * 1.3f)));
         }
-        // Photorealistic Grand Canyon Christmas tree with sparkling & blinking lights (M_BLINKLAMP), snow-dusted needles & luxury wrapped presents (Item 7.1)!
+        // Grand Canyon Christmas tree matching the Glacier Elves' decorated fir (Session 15 Item 3.1) + luxury wrapped presents!
         V3 tb = k.G(820, 560); tb.y = H(tb.x, tb.z); M4 t = M4::translate(tb);
-        k.add(heroChristmasTree(s, 1620u, 2.95f, &k.lights, &t, .22f), t);
+        k.add(elfDecoratedTree(s, 1620u, 2.95f, &k.lights, &t, true), t);
         k.add(presentPile(s, 1621u, 2.95f * .35f, 15), t);
         out->actionCenter = tb;
         break;

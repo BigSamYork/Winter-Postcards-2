@@ -9,6 +9,10 @@ SdfPrim& SdfModel::capsule(V3 a, V3 b, float ra, float rb, int bone, Paint p, fl
     SdfPrim s; s.kind = SdfPrim::Capsule; s.a = a; s.b = b; s.ra = ra; s.rb = rb; s.bone = bone; s.bone2 = bone2; s.paint = p; s.blend = blend;
     prims.push_back(s); return prims.back();
 }
+SdfPrim& SdfModel::cone(V3 a, V3 b, float ra, float rb, int bone, Paint p, float blend, int bone2, float round) {
+    SdfPrim s; s.kind = SdfPrim::Cone; s.a = a; s.b = b; s.ra = ra; s.rb = rb; s.radii = {round, 0, 0}; s.bone = bone; s.bone2 = bone2; s.paint = p; s.blend = blend;
+    prims.push_back(s); return prims.back();
+}
 SdfPrim& SdfModel::ellipsoid(V3 c, V3 r, int bone, Paint p, float blend, Q rot) {
     SdfPrim s; s.kind = SdfPrim::Ellipsoid; s.a = c; s.radii = r; s.rot = rot; s.bone = bone; s.paint = p; s.blend = blend;
     prims.push_back(s); return prims.back();
@@ -52,10 +56,34 @@ float roundCone(V3 p, V3 a, V3 b, float r1, float r2, float& tOut) {
     return (std::sqrt(x2 * a2 * il2) + y * rr) * il2 - r1;
 }
 
+// Flat-capped truncated cone / frustum (iq): clean flat circular top & bottom caps at a and b (zero protruding hemispheres!).
+float cappedCone(V3 p, V3 a, V3 b, float ra, float rb, float round, float& tOut) {
+    float r = std::max(0.f, round);
+    float r1 = std::max(.002f, ra - r), r2 = std::max(.002f, rb - r);
+    V3 ba = b - a;
+    float baba = dot(ba, ba);
+    if (baba < 1e-10f) { tOut = 0; return length(p - a) - std::max(ra, rb); }
+    V3 pa = p - a;
+    float papa = dot(pa, pa);
+    float paba = dot(pa, ba) / baba;
+    tOut = clamp(paba, 0.f, 1.f);
+    float x = std::sqrt(std::max(0.f, papa - paba * paba * baba));
+    float cax = std::max(0.f, x - (paba < .5f ? r1 : r2));
+    float cay = std::fabs(paba - .5f) - .5f;
+    float rba = r2 - r1;
+    float k = rba * rba + baba;
+    float f = clamp((rba * (x - r1) + paba * baba) / k, 0.f, 1.f);
+    float cbx = x - r1 - f * rba;
+    float cby = paba - f;
+    float s = (cbx < 0.f && cay < 0.f) ? -1.f : 1.f;
+    return s * std::sqrt(std::min(cax * cax + cay * cay * baba, cbx * cbx + cby * cby * baba)) - r;
+}
+
 float primDist(const SdfPrim& s, V3 p, float& t) {
     t = 0; float d;
     switch (s.kind) {
     case SdfPrim::Capsule: d = roundCone(p, s.a, s.b, s.ra, s.rb, t); break;
+    case SdfPrim::Cone: d = cappedCone(p, s.a, s.b, s.ra, s.rb, s.radii.x, t); break;
     case SdfPrim::Ellipsoid: {
         V3 q = s.rot.conj().rotate(p - s.a); V3 r = s.radii;
         float k0 = length({q.x / r.x, q.y / r.y, q.z / r.z}), k1 = length({q.x / (r.x * r.x), q.y / (r.y * r.y), q.z / (r.z * r.z)});
@@ -91,7 +119,7 @@ float primDist(const SdfPrim& s, V3 p, float& t) {
 
 void primBounds(const SdfPrim& s, V3& lo, V3& hi) {
     float m = s.blend + s.noiseAmp + .01f;
-    if (s.kind == SdfPrim::Capsule) {
+    if (s.kind == SdfPrim::Capsule || s.kind == SdfPrim::Cone) {
         float r = std::max(s.ra, s.rb) + m;
         lo = {std::min(s.a.x, s.b.x) - r, std::min(s.a.y, s.b.y) - r, std::min(s.a.z, s.b.z) - r};
         hi = {std::max(s.a.x, s.b.x) + r, std::max(s.a.y, s.b.y) + r, std::max(s.a.z, s.b.z) + r};

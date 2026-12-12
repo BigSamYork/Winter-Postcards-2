@@ -371,4 +371,276 @@ void addElfTree(FrameDesc& f, Library& lib, Style s, const ElfTree& tree) {
     }
 }
 
+// Reusable Elf-decorated hero Christmas tree (Session 15 Items 3.1 & 3.2: Grand Canyon Plate 16 & Santa's Sleigh Plate 5):
+// uses the exact Glacier Elves fishbone needle-spray fir, slim draped crimson ribbon festoons, 3D red & gold velvet bows,
+// striped red-and-white candy canes, metallic glass baubles, golden jingle bells, twinkling fairy lights & glowing crown star!
+MeshData elfDecoratedTree(Style s, uint32_t seed, float H, std::vector<LightOut>* lights, const M4* place, bool blinkLights) {
+    MeshData m;
+    const bool mn = mini(s);
+    const float sc = H / kCrown;
+    const M4 root = M4::scale({sc, sc, sc});
+    Rng r(seed);
+
+    // 1) Base lush dark evergreen fishbone-spray fir from glacier.cpp!
+    m.append(elfFir(s), root);
+
+    // Prebuild the exact Glacier ornament meshes once in unit (2.64 m) tree space.
+    const MeshData mBowRed  = bowMesh(s, 0);
+    const MeshData mBowGold = bowMesh(s, 1);
+    const MeshData mCane    = caneMesh(s);
+    const MeshData mBell    = bellMesh(s);
+    MeshData mGlass[4];
+    for (int c = 0; c < 4; c++) mGlass[c] = glassMesh(s, c);
+
+    const uint8_t lampMat = blinkLights ? M_BLINKLAMP : M_LAMP;
+    const Paint ribP = P(mn ? rgb(0xa8121e) : rgb(0xb3101c), mn ? M_FELT : M_GLOSSY);
+    const Paint wireP = P(rgb(0x14301c), M_PAINT);
+
+    // 2) Slim draped crimson ribbon swags & warm/festive fairy-light strands across 6 full tiers (360 deg around tree)
+    struct Tier { float y; int bays; };
+    static const Tier tiers[] = {
+        {0.42f, 7}, {0.78f, 6}, {1.14f, 6}, {1.48f, 5}, {1.84f, 4}, {2.18f, 3},
+    };
+    int ornIdx = 0;
+    for (int ti = 0; ti < 6; ti++) {
+        const float y0 = tiers[ti].y;
+        const int bays = tiers[ti].bays;
+        const float aOff = ti * 0.52f + r.range(0.f, .25f);
+        for (int b = 0; b < bays; b++) {
+            float a0 = aOff + TAU * b / float(bays);
+            float a1 = aOff + TAU * (b + 1) / float(bays);
+            // Draped crimson ribbon swag hugging the exact conical bough envelope
+            std::vector<V3> pts;
+            std::vector<float> rads;
+            const int segs = 10;
+            const float sag = .085f + .025f * (1.f - ti / 6.f);
+            for (int q = 0; q <= segs; q++) {
+                float u = q / float(segs);
+                float ang = mix(a0, a1, u);
+                float yy = y0 - sag * std::sin(PI * u);
+                float R = coneR(clamp(yy, .18f, kCrown - .06f)) * 1.015f;
+                pts.push_back(V3{std::sin(ang) * R, yy, std::cos(ang) * R} * sc);
+                rads.push_back((mn ? .0115f : .0092f) * sc);
+            }
+            m.tube(pts, rads, ribP, 6);
+
+            // Place a sculpted 3D velvet bow (alternating crimson & gold) at each swag peak!
+            {
+                float R = coneR(y0) * 1.01f;
+                V3 loc{std::sin(a0) * R, y0 + .01f, std::cos(a0) * R};
+                m.append(((ti + b) & 1) ? mBowGold : mBowRed, M4::trs(loc * sc, Q::ry(a0), {sc, sc, sc}));
+            }
+
+            // Hang hero striped candy canes, metallic glass baubles & golden bells along each swag!
+            for (int j = 0; j < 2; j++) {
+                float u = (j + 1.f) / 3.f;
+                float ang = mix(a0, a1, u);
+                float yy = y0 - sag * std::sin(PI * u) - .006f;
+                float R = coneR(clamp(yy, .18f, kCrown - .06f)) * 1.01f;
+                V3 loc{std::sin(ang) * R, yy, std::cos(ang) * R};
+                int kind = (ornIdx++) % 4;
+                if (kind == 0) {
+                    m.append(mCane, M4::trs((loc + V3{0, .025f, 0}) * sc, Q::ry(ang + .18f) * Q::rz(.12f), {sc, sc, sc}));
+                } else if (kind == 1 || kind == 2) {
+                    m.append(mGlass[(ti + b + j) & 3], M4::trs((loc + V3{0, .015f, 0}) * sc, Q::ry(ang), {sc * 1.06f, sc * 1.06f, sc * 1.06f}));
+                } else {
+                    m.append(mBell, M4::trs(loc * sc, Q::ry(ang), {sc * 1.35f, sc * 1.35f, sc * 1.35f}));
+                }
+            }
+
+            // Delicate warm-gold + subtle festive twinkling fairy lights nestled along the swag!
+            const int nLamps = 6;
+            for (int j = 0; j < nLamps; j++) {
+                float u = (j + .5f) / float(nLamps);
+                float ang = mix(a0, a1, u);
+                float yy = y0 - sag * std::sin(PI * u) - .015f;
+                float R = coneR(clamp(yy, .18f, kCrown - .06f)) * 1.015f;
+                V3 lp = V3{std::sin(ang) * R, yy, std::cos(ang) * R} * sc;
+                // Warm-gold primary (75%) with occasional ruby/emerald jewel sparkle (25%)
+                V3 lcol = (j == 2 && ((ti + b) & 1)) ? V3{1.75f, .24f, .16f}
+                        : (j == 4 && !((ti + b) & 1)) ? V3{.24f, 1.50f, .42f}
+                        : V3{1.85f, 1.25f, .52f};
+                float br = (mn ? .0125f : .0105f) * sc;
+                m.sphere(M4::trs(lp, {}, {br, br * 1.32f, br}), P(lcol * .62f, lampMat), 6, 4);
+            }
+        }
+    }
+
+    // 3) Extra upper-crown bows, candy canes, baubles & helical fairy-light wire up to the star so crown has zero bare spots!
+    for (int k = 0; k < 56; k++) {
+        float u = k / 55.f;
+        float yy = mix(.28f, kCrown - .14f, u);
+        float ang = u * TAU * 7.5f + r.range(-.08f, .08f);
+        float R = coneR(yy) * 1.005f;
+        V3 lp = V3{std::sin(ang) * R, yy, std::cos(ang) * R} * sc;
+        float br = (mn ? .012f : .010f) * sc;
+        V3 lcol = (k % 5 == 0) ? V3{1.80f, .25f, .18f} : V3{1.88f, 1.30f, .56f};
+        m.sphere(M4::trs(lp, {}, {br, br * 1.3f, br}), P(lcol * .64f, lampMat), 6, 4);
+        if (k > 0) {
+            float pu = (k - 1) / 55.f;
+            float py = mix(.28f, kCrown - .14f, pu);
+            float pa = pu * TAU * 7.5f;
+            float pR = coneR(py) * 1.00f;
+            V3 pp = V3{std::sin(pa) * pR, py, std::cos(pa) * pR} * sc;
+            m.tube({pp, lp}, {.0022f * sc, .0022f * sc}, wireP, 4);
+        }
+    }
+    // Crown accent bows & canes around y = 2.34..2.46
+    for (int k = 0; k < 4; k++) {
+        float ang = k * (TAU / 4.f) + .35f;
+        float yy = 2.36f + .03f * (k & 1);
+        float R = coneR(yy) * 1.00f;
+        V3 loc{std::sin(ang) * R, yy, std::cos(ang) * R};
+        if (k & 1) m.append(mBowGold, M4::trs(loc * sc, Q::ry(ang), {sc * .85f, sc * .85f, sc * .85f}));
+        else m.append(mCane, M4::trs((loc + V3{0, .02f, 0}) * sc, Q::ry(ang), {sc * .88f, sc * .88f, sc * .88f}));
+    }
+
+    // 4) Glowing sculpted 5-point golden crown star seated cleanly atop the leader shoot!
+    {
+        const float sy = (kCrown + .095f) * sc;
+        const float sr = .135f * sc;
+        const Paint goldP = P(rgb(0xf4c842), M_GOLD);
+        const Paint glowP = P(V3{2.4f, 1.85f, .75f} * .85f, M_LAMP);
+        m.sphere(M4::trs({0, sy, 0}, {}, {sr * .38f, sr * .38f, sr * .28f}), glowP, 10, 8);
+        for (int k = 0; k < 5; k++) {
+            float ang = k * (TAU / 5.f);
+            Q qr = Q::rz(-ang);
+            m.cone(M4::trs({0, sy, 0}, qr), sr * .32f, sr * 1.08f, goldP, 4);
+            m.cone(M4::trs({0, sy, 0}, qr), sr * .19f, sr * .82f, glowP, 4);
+        }
+        m.cylinder(M4::translate({0, sy - sr * 1.05f, 0}), .018f * sc, .012f * sc, sr * .65f, goldP, 8);
+    }
+
+    // 5) Warm radial point lights so the decorated tree casts cozy festive light onto nearby snow & presents!
+    if (lights) {
+        auto pushL = [&](V3 lp, V3 col, float rad) {
+            V3 wp = place ? place->point(lp) : lp;
+            lights->push_back({wp, col, rad, .05f});
+        };
+        pushL({0, H * .48f, H * .36f}, V3{1.65f, 1.05f, .42f} * .62f, H * 2.1f);
+        pushL({H * .32f, H * .62f, H * .12f}, V3{1.55f, .95f, .38f} * .45f, H * 1.8f);
+        pushL({0, H * 1.04f, .15f}, V3{1.90f, 1.45f, .60f} * .55f, H * 1.6f);
+    }
+
+    m.computeBounds();
+    return m;
+}
+
+// Progressive Christmas lighting & festive velvet bows for Plate 24 Evergreen Station (Session 15 Item 5.1):
+// decorates the FULL length of the front roof eave and the FULL 4-sided perimeter of BOTH front windows + doorway!
+void addDepotDecor(FrameDesc& f, Library& lib, Style s, const DepotDecor& decor) {
+    if (!decor.active) return;
+    Meshes M(lib, s);
+    const bool mn = mini(s);
+    const float T = decor.lampClock;
+    // Exact station transform from sets.cpp:1303 (w=9, d=5, h=3.2, logs=true).
+    const M4 dt = M4::trs({-.9f, 0.f, -22.6f}, Q::ry(-.52f));
+    const float bulbSc = mn ? 2.80f : 2.55f;
+
+    auto addRod = [&](const GpuMesh* mesh, V3 a, V3 b, float rad) {
+        V3 d = b - a; float l = length(d); if (l < 1e-4f) return;
+        V3 dir = d / l;
+        Instance i; i.world = M4::trs(a - dir * (rad * .5f), fromTo({0, 1, 0}, dir), {rad, l + rad, rad});
+        f.add(mesh, i, false);
+    };
+    auto addBulb = [&](V3 wp, int idx) {
+        float tw = .82f + .24f * std::sin(1.4f * T + idx * 1.17f) + .12f * std::sin(3.3f * T + idx * 2.1f);
+        static const V3 pal[4] = {
+            {1.95f, 1.32f, .52f}, // warm gold
+            {1.90f, .24f,  .18f}, // holly crimson
+            {1.95f, 1.32f, .52f}, // warm gold
+            {.26f,  1.58f, .44f}, // festive emerald
+        };
+        Instance i; i.world = M4::trs(wp, {}, V3{1, 1, 1} * bulbSc);
+        i.tint = pal[idx & 3] * (.68f * tw);
+        f.add(M.lamp, i, false);
+    };
+    auto addBow = [&](V3 localP, int variant, float sc) {
+        V3 wp = dt.point(localP);
+        Instance i; i.world = M4::trs(wp, Q::ry(-.52f), V3{1, 1, 1} * sc);
+        f.add(M.bow[variant & 1], i, false);
+    };
+
+    // Helper: draw a progressive polyline of wire + glowing bulbs in station-local space up to fraction `prog` in [0..1]
+    auto drawStrand = [&](const std::vector<V3>& pts, float prog, float spacing, bool withGarland, int seedOff) {
+        if (prog <= .005f || pts.size() < 2) return;
+        std::vector<float> cum(pts.size(), 0.f);
+        for (size_t k = 1; k < pts.size(); k++) cum[k] = cum[k - 1] + length(pts[k] - pts[k - 1]);
+        float total = cum.back(), lim = total * clamp(prog, 0.f, 1.f);
+        auto sampleAt = [&](float dist) -> V3 {
+            for (size_t k = 1; k < pts.size(); k++) {
+                if (dist <= cum[k] || k + 1 == pts.size()) {
+                    float seg = std::max(1e-4f, cum[k] - cum[k - 1]);
+                    return mix(pts[k - 1], pts[k], clamp((dist - cum[k - 1]) / seg, 0.f, 1.f));
+                }
+            }
+            return pts.back();
+        };
+        const int nSeg = std::max(2, int(lim / .14f));
+        V3 prev = dt.point(sampleAt(0.f));
+        for (int k = 1; k <= nSeg; k++) {
+            float d = lim * k / float(nSeg);
+            V3 cur = dt.point(sampleAt(d));
+            addRod(withGarland ? M.ribbon : M.wire, prev, cur, withGarland ? (mn ? .026f : .022f) : (mn ? .007f : .0055f));
+            prev = cur;
+        }
+        int nBulbs = int(lim / spacing);
+        for (int k = 0; k <= nBulbs; k++) {
+            float d = std::min(lim, k * spacing);
+            V3 lp = sampleAt(d) + V3{0, -.035f, .025f};
+            addBulb(dt.point(lp), seedOff + k);
+        }
+    };
+
+    // 1) FULL FRONT ROOF EAVE (x = -4.92..+4.92, y = 2.94, z = 2.93) with scalloped crimson garland, glowing bulbs & velvet bows!
+    if (decor.eaveProgress > .005f) {
+        std::vector<V3> eavePts;
+        const int N = 48;
+        for (int k = 0; k <= N; k++) {
+            float u = k / float(N);
+            float x = mix(-4.92f, 4.92f, u);
+            float sag = .11f * std::fabs(std::sin(u * PI * 6.f));
+            eavePts.push_back({x, 2.95f - sag, 2.93f});
+        }
+        drawStrand(eavePts, decor.eaveProgress, .22f, true, 10);
+        // Festive velvet bows at the 7 swag peaks across the roof eave!
+        for (int k = 0; k <= 6; k++) {
+            float u = k / 6.f;
+            if (decor.eaveProgress >= u - .01f)
+                addBow({mix(-4.92f, 4.92f, u), 2.96f, 2.96f}, k, 1.55f);
+        }
+        float litX = mix(-4.5f, 4.5f, decor.eaveProgress * .5f);
+        f.lights.push_back({dt.point({litX, 2.85f, 3.8f}), 9.5f, V3{1.65f, 1.05f, .44f} * (.55f * decor.eaveProgress), .04f});
+    }
+
+    // Helper: FULL 4-sided rectangular window perimeter (top -> right -> bottom -> left -> top), proud of log casings (z = 2.75)!
+    auto windowPerimeter = [&](float cx, float prog, int seedOff) {
+        if (prog <= .005f) return;
+        const float hx = .56f, y0 = .82f, y1 = 2.00f, zf = 2.82f;
+        std::vector<V3> loop = {
+            {cx - hx, y1, zf}, {cx + hx, y1, zf},
+            {cx + hx, y0, zf}, {cx - hx, y0, zf},
+            {cx - hx, y1, zf}
+        };
+        drawStrand(loop, prog, .16f, false, seedOff);
+        // Top-center festive velvet bow once top bar is hung
+        if (prog >= .22f) addBow({cx, y1 + .05f, zf + .03f}, seedOff, 1.35f);
+        f.lights.push_back({dt.point({cx, 1.40f, 3.45f}), 5.2f, V3{1.75f, 1.12f, .46f} * (.48f * prog), .04f});
+    };
+
+    // 2) FULL PERIMETER of Left Front Window (x = -3.0) and Right Front Window (x = +3.0)
+    windowPerimeter(-3.0f, decor.leftWinProgress, 100);
+    windowPerimeter( 3.0f, decor.rightWinProgress, 200);
+
+    // 3) Center Doorway 3-sided casing perimeter (left jamb -> header lintel -> right jamb), proud of log casings!
+    if (decor.doorProgress > .005f) {
+        const float hx = .64f, y0 = .18f, y1 = 2.28f, zf = 2.82f;
+        std::vector<V3> dloop = {
+            {-hx, y0, zf}, {-hx, y1, zf}, {hx, y1, zf}, {hx, y0, zf}
+        };
+        drawStrand(dloop, decor.doorProgress, .17f, false, 300);
+        if (decor.doorProgress >= .55f) addBow({0.f, y1 + .05f, zf + .03f}, 0, 1.40f);
+    }
+}
+
 } // namespace wp
