@@ -32,6 +32,7 @@ inline constexpr Key kKeys[] = {
 struct Revision { const char* when; const char* what; };
 // Newest first, one line per session of 2.0.0-r1.
 inline constexpr Revision kHistory[] = {
+    {"Session 19", "Christmas postcard app icon; Low fidelity auto-switch only below 24 fps"},
     {"Session 18", "Auto performance switch (Q, L/M/U), snow footsteps & floor reflections; Help (H) and quit card"},
     {"Session 17", "Santa's walk ~23% faster: chunked sets, per-draw light lists, actor level of detail"},
     {"Session 16", "Faster rendering, a still Glacier lake, snowflake crystals near the lens, upright walking"},

@@ -82,6 +82,7 @@ cp "${ROOT}"/textures/*.jpg "${STAGE_DIR}/textures/"
 cp "${ROOT}"/textures/backdrops/*.jpg "${STAGE_DIR}/textures/backdrops/"
 cp "${ROOT}"/textures/trees/*.jpg "${STAGE_DIR}/textures/trees/"
 cp "${ROOT}"/textures/signs/*.png "${STAGE_DIR}/textures/signs/"
+[ -f "${ROOT}/textures/icon.png" ] && cp "${ROOT}/textures/icon.png" "${STAGE_DIR}/icon.png"
 
 cat > "${STAGE_DIR}/README-Linux.txt" <<'EOF'
 Winter Postcards 2 — Linux (x86_64, OpenGL 4.5 + SDL2)

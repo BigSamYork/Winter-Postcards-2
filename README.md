@@ -128,6 +128,7 @@ and magnify it Z times (the card's own geometry and levels of detail, only large
 |---|---|
 | `tools\fetch-textures.ps1` | Downloads the CC0 scans from ambientCG into `textures\source` (not tracked) |
 | `tools\make-textures.ps1 [-Only a,b] [-Jobs n] [-PackOnly]` | Runs `tools\gimp\make_textures.py` in GIMP 3's batch mode and writes `textures\*.jpg` |
+| `python tools\make_icon.py` | Generates the multi-resolution Christmas postcard application icon (`src\icon.ico` and `textures\icon.png`) |
 
 ## Source layout
 
