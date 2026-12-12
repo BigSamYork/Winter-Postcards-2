@@ -2,6 +2,18 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 18: help and the quit question
+- **H (or F1) opens the help:** the version (`src/version.h`, also stamped into the executables' version resource),
+  build date, every key, and the upcoming transitions; H again shows a one-line-per-session revision history, H a
+  third time closes it. The content lives in one header, `src/show/help.hpp`, shared by the three players and the `/c`
+  box.
+- **Esc asks "Are you sure you want to quit?"** over the same help card: Y or Enter quits, N or Esc keeps watching, H
+  turns the page. Alt+F4 and the window's close button still quit at once, and screen-saver mode still ends on any key.
+  The help and the question close by themselves after a minute without a key.
+- macOS shows the help and the question in its caption (and gains F11 for full screen). Linux shows them in message
+  boxes: the show waits while one is open, and it doesn't close by itself (the GL port has no text overlay yet).
+- `tools/build.ps1` stops if `src/version.h` and `VERSION` disagree.
+
 ### Session 17
 - **The worst card, Santa's walk (plate 11), is ~23 % faster at the median and ~32 % at p95 in Storybook**
   (`docs/PERFORMANCE-IMPROVEMENT-PLAN.md`, "Session 17"):

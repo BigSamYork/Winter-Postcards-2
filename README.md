@@ -70,10 +70,15 @@ comparisons.
 | 1–9 | Hold each postcard 10–90 s; 0: 60–120 s; A: the original timing |
 | G | Garage framing |
 | F, F11, Alt+Enter | Full screen / window |
-| F1 | Key list |
+| H, F1 | Help: the version and these keys; press again for the revision history, again to close |
 | F2 | Frame rate, GPU time per postcard, render scale, card id |
 | F12 | Save a picture to `Pictures\Winter Postcards 2` |
-| Esc | Exit |
+| Esc | Asks "Are you sure you want to quit?" over the help: Y or Enter quits, N or Esc keeps watching, H turns the page |
+| Alt+F4 | Quit at once |
+
+The help and the quit question close by themselves after a minute without a key. In screen-saver mode (`/s`) any
+key, Esc included, still ends the show at once. The macOS player shows the same help in its caption. The Linux
+player shows it in a message box; the show waits while the box is open, and the box doesn't close by itself.
 
 The hold time and style are saved under `HKCU\Software\Winter Postcards 2` (`SceneHold`, `Style`). This is a
 different key from the original's, so the two players don't share settings.

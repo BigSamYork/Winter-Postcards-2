@@ -8,6 +8,7 @@
 
 #include "../core/image.hpp"
 #include "../render/renderer.hpp"
+#include "../show/help.hpp"
 #include "../show/show.hpp"
 #include "../world/world.hpp"
 
@@ -192,7 +193,9 @@ struct ShowEngine {
 
     Style style = Style::Storybook, targetStyle = Style::Storybook, fromStyle = Style::Storybook;
     bool garage = false, paused = false, started = false, outgoingFrozen = false;
-    bool showHelp = false, showStats = false, snapRequested = false;
+    bool showStats = false, snapRequested = false;
+    int helpPage = 0;       // 0 closed, 1 keys, 2 revision history
+    bool quitAsk = false;   // "Are you sure you want to quit?" (Esc), shown with the help
     bool pendingCue = false, pendingCut = false;
     double styleFade = -1.0, fps = 0.0;
     uint32_t frameIndex = 0;
@@ -323,6 +326,7 @@ struct ShowEngine {
         double dt = std::min(0.1, std::chrono::duration<double>(now - last).count());
         last = now;
         if (dt > 0) fps = fps <= 0 ? 1.0 / dt : fps + (1.0 / dt - fps) * .05;
+        if ((helpPage || quitAsk) && secondsSince(helpAt) > 60) closeCard();  // closes by itself after a minute without keys
 
         update(dt);
 
@@ -394,11 +398,20 @@ struct ShowEngine {
     }
 
     std::string hudString() const {
-        if (!started) return "Winter Postcards 2  •  preparing the first postcard…";
-        if (showHelp) {
-            return std::string("Winter Postcards 2  •  ") + styleName(style) +
-                   "\nS: Style   Space/→: Next Fade   N: Cut   P: Pause   B/Y: Bears/Yeti\n"
-                   "1–9/0/A: Hold Time   G: Garage   F: Fullscreen   F2: Stats   F12: Screenshot   Esc: Quit";
+        if (!started && !quitAsk) return "Winter Postcards 2  •  preparing the first postcard…";
+        if (helpPage) {
+            std::string s;
+            if (quitAsk) s += std::string(help::kQuitQuestion) + "\nY or Return: quit      N or Esc: keep watching\n\n";
+            s += helpPage == 1 ? std::string("Winter Postcards 2  •  ") + styleName(style) : std::string("Revision history");
+            s += std::string("\nVersion ") + help::kVersion + "\n\n";
+            if (helpPage == 1) {
+                for (auto& k : help::kKeys) s += std::string(k.keys) + "   " + k.what + "\n";
+                s += quitAsk ? "\nH: revision history" : "\nPage 1 of 2  •  H: revision history";
+            } else {
+                for (auto& r : help::kHistory) s += std::string(r.when) + "   " + r.what + "\n";
+                s += quitAsk ? "\nH: keys  •  The full history is CHANGELOG.md" : "\nPage 2 of 2  •  H: close  •  The full history is CHANGELOG.md";
+            }
+            return s;
         }
         if (showStats) {
             char buf[256]; auto& n = clock->now;
@@ -437,7 +450,9 @@ struct ShowEngine {
         else say("Hold " + std::to_string(sec) + " s");
     }
     void toggleGarage() { garage = !garage; say(garage ? "Garage framing" : "Standard framing"); }
-    void toggleHelp() { showHelp = !showHelp; helpAt = Clock::now(); }
+    void nextHelpPage() { helpPage = quitAsk ? (helpPage == 1 ? 2 : 1) : (helpPage + 1) % 3; helpAt = Clock::now(); }
+    void askQuit() { quitAsk = true; helpPage = 1; helpAt = Clock::now(); }
+    void closeCard() { quitAsk = false; helpPage = 0; }
     void toggleStats() { showStats = !showStats; }
     void requestSnap() { snapRequested = true; }
 };
@@ -460,12 +475,20 @@ struct ShowEngine {
     NSString* chars = [[event charactersIgnoringModifiers] lowercaseString];
     unichar ch = [chars length] > 0 ? [chars characterAtIndex:0] : 0;
 
-    if (kc == 53) { [NSApp terminate:nil]; return; }                  // Esc
+    if (self.engine->quitAsk) {                                       // the quit question takes every key
+        if (ch == 'y' || kc == 36 || kc == 76) { [NSApp terminate:nil]; return; }   // Y / Return / Enter
+        self.engine->helpAt = wp::Clock::now();
+        if (ch == 'n' || kc == 53) self.engine->closeCard();          // N / Esc
+        else if (ch == 'h' || ch == '?' || kc == 122) self.engine->nextHelpPage();
+        return;
+    }
+    if (kc == 53) { self.engine->askQuit(); return; }                // Esc
     if (kc == 124 || ch == ' ') { self.engine->nextFade(); return; }  // Right / Space
     if (kc == 121 || ch == 'n') { self.engine->nextCut(); return; }   // PageDown / N
-    if (kc == 122 || ch == 'h' || ch == '?') { self.engine->toggleHelp(); return; } // F1 / H
+    if (kc == 122 || ch == 'h' || ch == '?') { self.engine->nextHelpPage(); return; } // F1 / H
     if (kc == 120) { self.engine->toggleStats(); return; }            // F2
     if (kc == 111) { self.engine->requestSnap(); return; }            // F12
+    if (kc == 103) { [[self window] toggleFullScreen:nil]; return; }  // F11
 
     switch (ch) {
         case 's': self.engine->toggleStyle(); break;
@@ -523,7 +546,7 @@ struct ShowEngine {
 - (void)menuPause:(id)sender { (void)sender; if (self.engine) self.engine->togglePause(); }
 - (void)menuSnap:(id)sender { (void)sender; if (self.engine) self.engine->requestSnap(); }
 - (void)menuFullscreen:(id)sender { (void)sender; [self.window toggleFullScreen:nil]; }
-- (void)menuHelp:(id)sender { (void)sender; if (self.engine) self.engine->toggleHelp(); }
+- (void)menuHelp:(id)sender { (void)sender; if (self.engine) self.engine->nextHelpPage(); }
 
 - (void)applicationDidFinishLaunching:(NSNotification*)note {
     (void)note;
@@ -565,7 +588,7 @@ struct ShowEngine {
     hud.drawsBackground = YES;
     hud.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
     hud.lineBreakMode = NSLineBreakByWordWrapping;
-    hud.maximumNumberOfLines = 4;
+    hud.maximumNumberOfLines = 0;  // the help and revision history run to ~20 lines
     hud.hidden = YES;
     [self.view addSubview:hud];
     [NSLayoutConstraint activateConstraints:@[
