@@ -41,7 +41,9 @@ $hardenLink = @("/guard:cf", "/DYNAMICBASE", "/HIGHENTROPYVA", "/NXCOMPAT")
 # at run time takes about 40 s). An entry is recompiled only when its source changed; the compiles run in parallel.
 # Without fxc the executables compile the embedded sources at run time (src/render/gpu.cpp).
 $entries = @(
-    @("scene.hlsl", "VS_Mesh", "vs_5_0"), @("scene.hlsl", "PS_Mesh", "ps_5_0"), @("scene.hlsl", "PS_DepthClip", "ps_5_0"),
+    @("scene.hlsl", "VS_Mesh", "vs_5_0"), @("scene.hlsl", "PS_Mesh", "ps_5_0"),
+    @("scene.hlsl", "PS_MeshLow", "ps_5_0"), @("scene.hlsl", "PS_MeshHigh", "ps_5_0"),
+    @("scene.hlsl", "PS_DepthClip", "ps_5_0"),
     @("scene.hlsl", "VS_Shadow", "vs_5_0"), @("scene.hlsl", "VS_Sky", "vs_5_0"), @("scene.hlsl", "PS_Sky", "ps_5_0"),
     @("scene.hlsl", "VS_Snow", "vs_5_0"), @("scene.hlsl", "PS_Snow", "ps_5_0"), @("scene.hlsl", "VS_Part", "vs_5_0"),
     @("scene.hlsl", "PS_Part", "ps_5_0"), @("post.hlsl", "VS_Full", "vs_5_0"), @("post.hlsl", "PS_Prefilter", "ps_5_0"),

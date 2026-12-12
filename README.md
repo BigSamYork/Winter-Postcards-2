@@ -55,6 +55,7 @@ comparisons.
 | `/c` | About box |
 | `/p <hwnd>` | Screen-saver preview |
 | `/storybook`, `/miniature` | Start in that style |
+| `/low`, `/medium`, `/high`, `/auto` | Start in that graphics fidelity tier (`/auto` is the default: benchmarks on startup) |
 | `/seed <n>` | A fixed route |
 | `/card <story> <plate>` | Start on one card (development) |
 
@@ -63,6 +64,7 @@ comparisons.
 | Key | Action |
 |---|---|
 | **S** | Switch art style (0.8 s dissolve) |
+| **Q**, **L** / **M** / **U** | Cycle graphics fidelity, or switch directly to Low / Medium / High |
 | Right arrow, Space | Fade to the next postcard |
 | N, Page Down | Cut to the next postcard |
 | P, Pause | Pause / resume |
@@ -104,6 +106,9 @@ The motion, timing and routes are identical in both, and only the rendering diff
 | `study <out.md> [spacing or obstacles]` | The measured motion study (about 3 minutes): ground contact, spacing, planted feet, the glacier decorations, skate blades on the ice, and actors' own meshes against the set's trees and solid pieces. A section name runs only that section, plus ground contact |
 | `bench <story> <plate> [style w h msaa frames start csv]` | Preparation time, per-pass GPU time, draws and triangles each pass submits (and the emissive-bulb share), point lights per shaded triangle, the largest meshes, frame median / p95 / p99; optional per-frame CSV |
 | `bench-wipe <id or name> [style w h msaa frames csv]` | Frame time during a transition or 3D actor wipe: outgoing card, incoming card, wipe pass and blend apart (median / p95 / p99), GPU passes per card before and after 60 %; optional per-frame CSV |
+| `auto-bench [warp]` | Runs the startup Ribbon Rink (`15/13`) hardware test and prints the selected graphics tier (`Low`, `Medium` or `High`) |
+
+All `wp-tool` render and benchmark commands also accept `--low`, `--medium`, `--high` or `--quality low|medium|high` (or `WP_QUALITY=low|medium|high`).
 | `gait <out.md> [seconds]` | Walking study: stance and swing knee flexion, leg extension, pelvis height and trunk lean of every walking adult, child and elf ([studies/r1/s16/gait-study.md](studies/r1/s16/gait-study.md)) |
 | `backdrop-wait` | How long a request for a ready photo backdrop waits while another backdrop builds on a worker thread |
 | `route <seed> [count]` | Lists a seeded route's card transitions and checks the anti-repetition and weight rules |

@@ -14,6 +14,358 @@ namespace wp {
 
 bool gSetStudy = false;
 
+namespace {
+// Real-time deterministic 3D snow footsteps for High fidelity: tracks actual planted boot soles, Yeti feet,
+// polar-bear paws, and cloven hooves across snow-covered walkable terrain, with raised sunlit snow lips and
+// gradual snowfall fill-in.
+enum class FootKind : uint8_t { BootLeft = 0, BootRight = 1, YetiLeft = 2, YetiRight = 3, BearPaw = 4, Hoof = 5 };
+
+struct SnowPrint {
+    V3 pos{};
+    V3 nrm{0, 1, 0};
+    float yaw = 0.f;
+    float scale = 1.f;
+    float born = 0.f;
+    FootKind kind = FootKind::BootLeft;
+};
+
+struct LimbTrack {
+    V3 lastPos{};
+    V3 lastStamp{1e9f, 1e9f, 1e9f};
+    V3 lastRoot{};
+    bool valid = false;
+};
+
+bool isSnowWalkablePlate(int plate, int story) {
+    if (story == int(Story::Rink) || story == int(Story::ShoreSkate) || story == int(Story::SkiHill) || story == int(Story::Workshop))
+        return false;
+    switch (plate) {
+    case 2: case 4: case 10: case 11: case 22: case 23: case 24: case 25: case 26: case 28: case 29: case 30: case 31:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool isSnowPoint(int plate, int story, float x, float z, const Lens& lens) {
+    if (z > -1.1f || z < -46.f) return false;
+    if (plate == 11 || plate == 25) {
+        V3 vanish = lens.ground(611.f, std::max(lens.horizon + 8.f, 405.f));
+        float cx = vanish.x * (z / vanish.z);
+        float dx = std::fabs(x - cx);
+        if (plate == 11) return (dx >= 4.55f && dx <= 6.55f) || dx >= 9.55f;
+        return dx <= 6.45f || dx >= 9.55f;
+    }
+    if (plate == 22) {
+        float d = -z;
+        float px = 640.f + x * lens.focal / std::max(d, .5f);
+        float shore = mix(7.3f, 11.1f, smoothstep(0.f, 800.f, px));
+        return d < shore;
+    }
+    if (plate == 23) return -z < 16.5f && x < 12.f;
+    if (plate == 24) {
+        float trackZ = lens.ground(640.f, 456.f).z;
+        return std::fabs(z - trackZ) > 0.75f;
+    }
+    if (plate == 30) {
+        float dx = (x + .1f) / 5.35f, dz = (z + 7.6f) / 2.75f;
+        return dx * dx + dz * dz >= 1.f;
+    }
+    (void)story;
+    return true;
+}
+
+float snowGroundAt(int plate, int story, float x, float z, V3& outN) {
+    if (plate == 26 && story == int(Story::Sled)) {
+        outN = sledSlopeNormal(x, z);
+        return sledSlopeY(x, z);
+    }
+    outN = {0.f, 1.f, 0.f};
+    return 0.f;
+}
+
+void stampSnowOval(MeshData& m, V3 c, V3 fwd, V3 side, V3 gn, float rx, float rz, float fade, int segs, float waistPinch, float toeCurve) {
+    const V3 snow{0.93f, 0.95f, 0.98f};
+    const V3 cavity = mix(snow, snow * V3{.38f, .49f, .69f}, .92f * fade);
+    const V3 wall   = mix(snow, snow * V3{.46f, .56f, .74f}, .85f * fade);
+    const V3 lipCol = snow * (1.f + .07f * fade);
+
+    auto contour = [&](float ang, float radialScale, float& outX, float& outZ) {
+        float sa = std::sin(ang), ca = std::cos(ang); // ca > 0: toe (+fwd), ca < 0: heel (-fwd)
+        float pinch = 1.f - waistPinch * std::exp(-ca * ca * 4.5f);
+        float fore = ca > 0.f ? (1.f + .10f * ca) : (1.f - .08f * (-ca));
+        outX = (sa * rx * pinch * fore + toeCurve * rx * std::max(0.f, ca) * ca) * radialScale;
+        outZ = (ca * rz) * radialScale;
+    };
+
+    // Sit cleanly above sub-2 cm terrain grid triangle interpolation while remaining flush under soles/paws.
+    uint32_t ctr = m.add(c + gn * .016f, gn, {cavity, M_SNOW});
+    uint32_t r0 = uint32_t(m.v.size());
+    for (int k = 0; k < segs; k++) {
+        float a = TAU * float(k) / float(segs), lx, lz;
+        contour(a, 0.74f, lx, lz);
+        V3 outDir = normalize(side * std::sin(a) + fwd * std::cos(a));
+        V3 p = c + side * lx + fwd * lz + gn * .017f;
+        V3 n = normalize(gn - outDir * (.54f * fade));
+        m.add(p, n, {wall, M_SNOW});
+    }
+    uint32_t r1 = uint32_t(m.v.size());
+    for (int k = 0; k < segs; k++) {
+        float a = TAU * float(k) / float(segs), lx, lz;
+        contour(a, 1.08f, lx, lz);
+        V3 outDir = normalize(side * std::sin(a) + fwd * std::cos(a));
+        V3 p = c + side * lx + fwd * lz + gn * (.015f + .018f * fade);
+        V3 n = normalize(gn + outDir * (.52f * fade));
+        m.add(p, n, {lipCol, M_SNOW});
+    }
+    uint32_t r2 = uint32_t(m.v.size());
+    for (int k = 0; k < segs; k++) {
+        float a = TAU * float(k) / float(segs), lx, lz;
+        contour(a, 1.38f, lx, lz);
+        V3 p = c + side * lx + fwd * lz + gn * .009f;
+        m.add(p, gn, {snow, M_SNOW});
+    }
+    for (int k = 0; k < segs; k++) {
+        uint32_t k1 = uint32_t((k + 1) % segs);
+        uint32_t uk = uint32_t(k);
+        m.tri(ctr, r0 + uk, r0 + k1);
+        m.quad(r0 + uk, r1 + uk, r1 + k1, r0 + k1);
+        m.quad(r1 + uk, r2 + uk, r2 + k1, r1 + k1);
+    }
+}
+
+void buildFootprintMesh(MeshData& m, const std::vector<SnowPrint>& prints, float nowT, float maxAge) {
+    m.v.clear(); m.i.clear();
+    for (const auto& pr : prints) {
+        float age = nowT - pr.born;
+        if (age < -0.05f || age >= maxAge) continue;
+        float fade = (1.f - smoothstep(maxAge * .45f, maxAge, std::max(0.f, age)));
+        if (fade <= 0.02f) continue;
+        V3 gn = pr.nrm;
+        V3 rawF{std::sin(pr.yaw), 0.f, std::cos(pr.yaw)};
+        V3 fwd = normalize(rawF - gn * dot(rawF, gn) + V3{0.f, 0.f, 1e-6f});
+        V3 side = normalize(cross(gn, fwd));
+        float s = pr.scale * 1.12f;
+        switch (pr.kind) {
+        case FootKind::BootLeft:
+        case FootKind::BootRight: {
+            float curve = pr.kind == FootKind::BootLeft ? -.12f : .12f;
+            stampSnowOval(m, pr.pos, fwd, side, gn, .054f * s, .135f * s, fade, 10, .20f, curve);
+            break;
+        }
+        case FootKind::YetiLeft:
+        case FootKind::YetiRight: {
+            float sgn = pr.kind == FootKind::YetiLeft ? -1.f : 1.f;
+            stampSnowOval(m, pr.pos, fwd, side, gn, .092f * s, .195f * s, fade, 10, .16f, .08f * sgn);
+            for (int t = 0; t < 4; t++) {
+                float u = (float(t) / 3.f) * 2.f - 1.f;
+                V3 tp = pr.pos + fwd * ((.225f - .022f * u * u) * s) + side * (u * .072f * s);
+                stampSnowOval(m, tp, fwd, side, gn, .020f * s, .026f * s, fade * .9f, 6, 0.f, 0.f);
+            }
+            break;
+        }
+        case FootKind::BearPaw: {
+            stampSnowOval(m, pr.pos, fwd, side, gn, .090f * s, .082f * s, fade, 9, .05f, 0.f);
+            for (int t = 0; t < 4; t++) {
+                float u = (float(t) / 3.f) * 2.f - 1.f;
+                V3 tp = pr.pos + fwd * ((.112f - .018f * u * u) * s) + side * (u * .068f * s);
+                stampSnowOval(m, tp, fwd, side, gn, .021f * s, .028f * s, fade * .9f, 6, 0.f, 0.f);
+            }
+            break;
+        }
+        case FootKind::Hoof: {
+            for (float hs : {-1.f, 1.f}) {
+                V3 hp = pr.pos + side * (hs * .022f * s);
+                stampSnowOval(m, hp, fwd, side, gn, .018f * s, .048f * s, fade, 7, 0.f, hs * -.10f);
+            }
+            break;
+        }
+        }
+    }
+    if (!m.v.empty()) m.computeBounds();
+}
+} // namespace
+
+struct World::FootprintState {
+    struct Slot {
+        int story = -1, plate = -1;
+        uint32_t seed = 0;
+        int bearTag = -999, yetiTag = -999;
+        double simTime = -1e9;
+        uint64_t lastUse = 0;
+        int lastFadeTick = -999999;
+        size_t lastUploadedCount = 0;
+        std::map<uint64_t, LimbTrack> limbs;
+        std::vector<SnowPrint> prints;
+        GpuMesh mesh;
+        ~Slot() { mesh.release(); }
+    };
+    Slot slots[4];
+    uint64_t useClock = 0;
+    ChoreoOut scratch;
+
+    void stepChoreo(Slot& sl, const ChoreoOut& co, int plate, int story, double t, double dt) {
+        const Lens& lens = co.lens;
+        for (const auto& a : co.actors) {
+            if (a.opacity <= 0.05f || a.air > 0.02f) continue;
+            bool humanBiped = false, yetiBiped = false, quad = false;
+            if (a.group == ActorGroup::Cast) {
+                if (a.model <= 8 || (a.model >= 22 && a.model <= 24)) humanBiped = true;
+                else if (a.model == 13 || a.model == 31) quad = true;
+            } else if (a.group == ActorGroup::Village) {
+                if ((a.model >= 26 && a.model <= 29) || a.model == 34 || a.model == 35) humanBiped = true;
+            } else if (a.group == ActorGroup::Workshop) {
+                if (a.model <= 1 || a.model == 3) humanBiped = true;
+            } else if (a.group == ActorGroup::Wildlife) {
+                if (a.model == 4) yetiBiped = true;
+                else if (a.model <= 3) quad = true;
+            }
+            if (!humanBiped && !yetiBiped && !quad) continue;
+
+            V3 rootN; float rootGy = snowGroundAt(plate, story, a.world.x, a.world.z, rootN);
+            if (std::fabs(a.world.y - rootGy) > 0.35f) continue;
+
+            const auto& b = bindOf(a.group, a.model);
+            uint64_t baseKey = (uint64_t(int(a.group)) << 44) | (uint64_t(a.model) << 24) | (uint64_t(a.member) << 4);
+
+            auto processLimb = [&](int limbIdx, V3 soleW, float footYaw, FootKind kind, float footScale, float minStep) {
+                V3 gn; float gy = snowGroundAt(plate, story, soleW.x, soleW.z, gn);
+                float h = soleW.y - gy;
+                auto& tr = sl.limbs[baseKey | uint64_t(limbIdx)];
+                if (tr.valid && dt > 1e-4) {
+                    V3 dRoot = a.world - tr.lastRoot;
+                    V3 dFoot = soleW - tr.lastPos;
+                    float flatFoot = dist2D(soleW, tr.lastPos);
+                    float flatRoot = dist2D(a.world, tr.lastRoot);
+                    // Ignore carried passengers whose feet translate rigidly with root.
+                    bool carried = flatRoot > .005f && dist2D(dFoot, dRoot) < .0035f;
+                    float speed = flatFoot / float(dt);
+                    if (!carried && h < 0.032f * a.scale && h > -0.12f && speed < 0.42f &&
+                        dist2D(soleW, tr.lastStamp) > minStep && isSnowPoint(plate, story, soleW.x, soleW.z, lens)) {
+                        SnowPrint sp;
+                        sp.pos = {soleW.x, gy, soleW.z};
+                        sp.nrm = gn;
+                        sp.yaw = footYaw;
+                        sp.scale = footScale;
+                        sp.born = float(t);
+                        sp.kind = kind;
+                        sl.prints.push_back(sp);
+                        tr.lastStamp = soleW;
+                    }
+                }
+                tr.lastPos = soleW;
+                tr.lastRoot = a.world;
+                tr.valid = true;
+            };
+
+            if (humanBiped || yetiBiped) {
+                int rBone = yetiBiped ? 8 : 11;
+                V3 pL = a.point(b[17], 5), tL = a.point(b[17] + V3{0, 0, .08f}, 5);
+                V3 pR = a.point(b[18], rBone), tR = a.point(b[18] + V3{0, 0, .08f}, rBone);
+                float yawL = std::atan2(tL.x - pL.x, tL.z - pL.z);
+                float yawR = std::atan2(tR.x - pR.x, tR.z - pR.z);
+                float fScale = yetiBiped ? a.scale : a.scale * (b[2].y < 1.3f ? 0.74f : 1.0f);
+                float minStep = 0.16f * fScale;
+                processLimb(0, pL, yawL, yetiBiped ? FootKind::YetiLeft : FootKind::BootLeft, fScale, minStep);
+                processLimb(1, pR, yawR, yetiBiped ? FootKind::YetiRight : FootKind::BootRight, fScale, minStep);
+            } else if (quad) {
+                FootKind fk = (a.group == ActorGroup::Wildlife && a.model <= 1) ? FootKind::BearPaw : FootKind::Hoof;
+                float fScale = a.scale * ((a.group == ActorGroup::Cast && a.model == 13) ? 0.58f
+                             : (a.group == ActorGroup::Wildlife && a.model == 1) ? 0.68f : 1.0f);
+                float qYaw = (a.group == ActorGroup::Cast && a.model == 13) ? (a.yaw + PI * .5f) : a.yaw;
+                for (int k = 0; k < 4; k++) {
+                    int bn = 5 + k * 3;
+                    V3 bs{b[size_t(bn)].x, 0.f, b[size_t(bn)].z};
+                    V3 pw = a.point(bs, bn);
+                    processLimb(k, pw, qYaw, fk, fScale, 0.15f * fScale);
+                }
+            }
+        }
+    }
+
+    const GpuMesh* update(Gpu& gpu, const PostcardIn& in, double t, const ChoreoOut& liveCo, float snowfall) {
+        if (!isSnowWalkablePlate(in.plate, in.story)) return nullptr;
+        int bTag = in.bearStart < 0 ? -1 : int(std::lround(in.bearStart * 10.0));
+        int yTag = in.yetiStart < 0 ? -1 : int(std::lround(in.yetiStart * 10.0));
+        Slot* sl = nullptr;
+        for (auto& s : slots) {
+            if (s.story == in.story && s.plate == in.plate && s.seed == in.seed && s.bearTag == bTag && s.yetiTag == yTag) {
+                sl = &s; break;
+            }
+        }
+        if (!sl) {
+            sl = &slots[0];
+            for (auto& s : slots) if (s.lastUse < sl->lastUse) sl = &s;
+            sl->story = in.story; sl->plate = in.plate; sl->seed = in.seed;
+            sl->bearTag = bTag; sl->yetiTag = yTag;
+            sl->simTime = -1e9; sl->limbs.clear(); sl->prints.clear();
+            sl->lastFadeTick = -999999; sl->lastUploadedCount = 0;
+        }
+        sl->lastUse = ++useClock;
+
+        const float maxAge = mix(62.f, 32.f, sat(snowfall));
+        const double stepDt = 1.0 / 15.0;
+        bool changed = false;
+
+        if (t < sl->simTime - 0.25 || t - sl->simTime > 6.0) {
+            sl->limbs.clear(); sl->prints.clear();
+            double t0 = std::max(0.0, t - 26.0);
+            ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.seed = in.seed;
+            ci.bearStart = in.bearStart; ci.yetiStart = in.yetiStart;
+            double prev = t0;
+            for (double ts = t0; ts < t - 1e-4; ts += stepDt) {
+                ci.time = ts; choreograph(ci, scratch);
+                stepChoreo(*sl, scratch, in.plate, in.story, ts, ts > t0 ? (ts - prev) : stepDt);
+                prev = ts;
+            }
+            stepChoreo(*sl, liveCo, in.plate, in.story, t, std::max(1.0 / 60.0, t - prev));
+            sl->simTime = t;
+            changed = true;
+        } else if (t > sl->simTime + 0.03) {
+            double dt = t - sl->simTime;
+            if (dt > 0.14) {
+                ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.seed = in.seed;
+                ci.bearStart = in.bearStart; ci.yetiStart = in.yetiStart;
+                double prev = sl->simTime;
+                for (double ts = sl->simTime + stepDt; ts < t - 1e-4; ts += stepDt) {
+                    ci.time = ts; choreograph(ci, scratch);
+                    stepChoreo(*sl, scratch, in.plate, in.story, ts, ts - prev);
+                    prev = ts;
+                }
+                stepChoreo(*sl, liveCo, in.plate, in.story, t, std::max(1e-3, t - prev));
+            } else {
+                stepChoreo(*sl, liveCo, in.plate, in.story, t, dt);
+            }
+            sl->simTime = t;
+        }
+
+        // Prune expired prints and cap count so long holds stay bounded.
+        size_t before = sl->prints.size();
+        sl->prints.erase(std::remove_if(sl->prints.begin(), sl->prints.end(),
+            [&](const SnowPrint& p) { return float(t) - p.born >= maxAge; }), sl->prints.end());
+        if (sl->prints.size() > 360) {
+            sl->prints.erase(sl->prints.begin(), sl->prints.begin() + ptrdiff_t(sl->prints.size() - 360));
+        }
+        if (sl->prints.size() != before || sl->prints.size() != sl->lastUploadedCount) changed = true;
+
+        int fadeTick = int(std::floor(t * 3.0));
+        if (fadeTick != sl->lastFadeTick) { changed = true; sl->lastFadeTick = fadeTick; }
+
+        if (sl->prints.empty()) return nullptr;
+        if (changed || sl->mesh.count == 0) {
+            MeshData md;
+            buildFootprintMesh(md, sl->prints, float(t), maxAge);
+            sl->lastUploadedCount = sl->prints.size();
+            if (md.i.empty()) { sl->mesh.release(); return nullptr; }
+            sl->mesh.upload(gpu, md);
+        }
+        return sl->mesh.count ? &sl->mesh : nullptr;
+    }
+};
+
+World::World(Gpu& g, Library& l) : gpu(g), lib(l), footprints(std::make_unique<FootprintState>()) {}
+World::~World() = default;
+
 float weatherSnow(double evening, uint32_t key) {
     double position = evening / 72.; int64_t slot = int64_t(std::floor(position)); float f = ease(float(position - double(slot)));
     auto density = [&](int64_t k) { constexpr float v[] = {0, .13f, .33f, .61f, .95f, .43f}; return v[shuffleKey(uint32_t(k) + key) % 6]; };
@@ -37,9 +389,9 @@ const SetData& World::set(int plate, int story, Style s) {
 
 namespace {
 // Level of detail of an actor's mesh (Library::actor): the coarse build once a 1.7 m figure at the actor's scale is
-// under 100 picture pixels tall, where its 2.2x cells (2-3 cm on a person) are under two pixels. Bodies and the
-// garments drawn over them share position and scale, so they always switch together.
-unsigned actorLod(const ActorDraw& a, const Lens& lens) {
+// under 100 picture pixels tall on Medium (always coarse on Low; kept hero-detailed down to 52 px on High).
+unsigned actorLod(const ActorDraw& a, const Lens& lens, Quality q = Quality::Medium) {
+    if (q == Quality::Low) return 1u;
     V3 eye = lens.pos + V3{0, lens.eye, 0};
     float px = 1.7f * a.scale * lens.focal / std::max(length(a.world - eye), .1f);
     return px < 100.f ? 1u : 0u;
@@ -104,7 +456,7 @@ bool World::prepare(const PostcardIn& in, double from, double to, const std::ato
             ci.time = t; choreograph(ci, co);
             const Lens lens = setLens(co, sd);
             forEachMeshActor(co, in.seed, [&](const ActorDraw& a, const MeshRef& r) {
-                unsigned lod = actorLod(a, lens);
+                unsigned lod = actorLod(a, lens, in.quality);
                 if (keys.insert({int(r.g), r.model, r.variant, r.body, lod}).second) lib.prewarmActor(r.g, r.model, in.style, r.variant, r.body, lod);
             });
         }
@@ -123,29 +475,36 @@ V3 fireWorld(const Lens& l, V3 fire, float& width) {
     width = fire.z * 244.f * depth / l.focal;  // the original hearth print is 244 px wide at scale 1
     return p;
 }
-void addFire(FrameDesc& f, V3 p, float width, float t, uint32_t seed, const GpuMesh* pit, bool mini) {
+void addFire(FrameDesc& f, V3 p, float width, float t, uint32_t seed, const GpuMesh* pit, bool mini, Quality q) {
     float k = width / .85f;
     Instance i; i.world = M4::trs(p, Q::ry(hash01(seed) * 6), {k, k, k}); i.variation = .4f; f.add(pit, i);
     float flick = .53f * std::sin(7.17f * t + .35f * std::sin(1.37f * t)) + .30f * std::sin(10.83f * t + 1.3f) + .17f * std::sin(16.7f * t);
     f.lights.push_back({p + V3{0, .45f * k, 0}, 9 * k + 4, V3{2.6f, 1.2f, .35f} * (1.f + .18f * flick), .5f});
+    if (q == Quality::High) {
+        // Warm low snow-skirt bounce halo around the hearthstones.
+        f.lights.push_back({p + V3{0, .18f * k, .35f * k}, 4.5f * k + 2.5f, V3{1.35f, .58f, .16f} * (1.f + .22f * flick), .4f});
+    }
     // Flame sheets as layered glowing particles; embers and smoke above.
+    const int nFlame = q == Quality::Low ? 10 : 26;
+    const int nEmber = q == Quality::Low ? 2 : (q == Quality::High ? 12 : 6);
+    const int nSmoke = q == Quality::Low ? 3 : 8;
     Rng r(seed);
-    for (int n = 0; n < 26; n++) {
+    for (int n = 0; n < nFlame; n++) {
         float u = fract(t * (.9f + .4f * r.uni()) + r.uni());
         float x = r.range(-.18f, .18f) * k * (1 - u * .7f), z = r.range(-.12f, .12f) * k;
         float h = u * .55f * k * (1 + .2f * flick);
-        Particle q; q.pos = p + V3{x + .05f * std::sin(t * 3 + n) * u * k, .05f * k + h, z};
-        q.size = (.11f - .07f * u) * k * (mini ? 1.2f : 1.f); q.kind = 2;
-        q.color = mix(V3{2.4f, 1.6f, .55f}, V3{1.8f, .35f, .05f}, u) * 1.4f; q.alpha = (1 - u) * .9f;
-        f.particles.push_back(q);
+        Particle qp; qp.pos = p + V3{x + .05f * std::sin(t * 3 + n) * u * k, .05f * k + h, z};
+        qp.size = (.11f - .07f * u) * k * (mini ? 1.2f : 1.f); qp.kind = 2;
+        qp.color = mix(V3{2.4f, 1.6f, .55f}, V3{1.8f, .35f, .05f}, u) * 1.4f; qp.alpha = (1 - u) * .9f;
+        f.particles.push_back(qp);
     }
-    for (int n = 0; n < 6; n++) {
-        float u = fract(t * .37f + n / 6.f);
+    for (int n = 0; n < nEmber; n++) {
+        float u = fract(t * .37f + n / float(nEmber));
         Particle e; e.pos = p + V3{std::sin(n * 2.3f + t) * .2f * k, .3f * k + u * 1.4f * k, std::cos(n * 1.7f) * .15f * k};
         e.size = .012f * k + .004f; e.kind = 1; e.color = V3{3.f, 1.f, .2f}; e.alpha = (1 - u); f.particles.push_back(e);
     }
-    for (int n = 0; n < 8; n++) {
-        float u = fract(t * .12f + n / 8.f);
+    for (int n = 0; n < nSmoke; n++) {
+        float u = fract(t * .12f + n / float(nSmoke));
         Particle s; s.pos = p + V3{.3f * u * k + .1f * std::sin(t + n), .7f * k + u * 2.4f * k, 0};
         s.size = (.15f + .5f * u) * k; s.kind = 3; s.color = V3{.35f, .33f, .32f}; s.alpha = .22f * (1 - u) * smooth(u * 5);
         f.particles.push_back(s);
@@ -161,14 +520,21 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.time = t; ci.seed = in.seed; ci.bearStart = in.bearStart; ci.yetiStart = in.yetiStart;
     ChoreoOut& co = lastChoreo; choreograph(ci, co);
 
-    f.lens = co.lens; f.style = in.style; f.time = t; f.stepTime = float(t); f.fluidTime = float(in.time);
+    f.lens = co.lens; f.style = in.style; f.quality = in.quality; f.time = t; f.stepTime = float(t); f.fluidTime = float(in.time);
     if (S.camPitch != 0 || S.camPos.y != 0) { f.lens.pitch = S.camPitch; f.lens.pos = S.camPos; }
     const SetEnv& E = S.env;
     f.sky = E.sky; f.fog = E.fog; f.sunDir = normalize(E.sunDir); f.sunColor = E.sunColor; f.skyAmbient = E.skyAmb; f.groundAmbient = E.groundAmb;
-    f.rimColor = E.rim; f.reflections = E.reflections; f.waterLevel = E.waterLevel; f.backdrop = E.backdrop;
+    f.rimColor = E.rim;
+    f.reflections = E.reflections || (in.quality == Quality::High && E.highReflections);
+    f.waterLevel = (E.reflections || in.quality != Quality::High || !E.highReflections) ? E.waterLevel : E.highWaterLevel;
+    if (in.quality == Quality::Low) f.reflections = false;
+    f.backdrop = E.backdrop;
     f.backdrop.focal = f.lens.focal; f.backdrop.horizon = f.lens.horizon;
     f.lights.clear();
     for (auto& l : S.lights) f.lights.push_back({l.pos, l.radius, l.color, l.flicker});
+    if (in.quality == Quality::High) {
+        for (auto& l : S.highLights) f.lights.push_back({l.pos, l.radius, l.color, l.flicker});
+    }
 
     // Weather.
     float snow = weatherSnow(in.evening, in.showKey) * E.climate;
@@ -218,9 +584,15 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     // Static set.
     Instance si; si.variation = 0;
     for (const GpuMesh* m : S.statChunks) f.add(m, si);
-    for (const GpuMesh* m : S.lampChunks) f.add(m, si, false);
+    for (const GpuMesh* m : S.lampChunks) {
+        if (in.quality == Quality::Low && m && m->hi.z < -22.f) continue;
+        f.add(m, si, false);
+    }
     for (const GpuMesh* m : S.waterChunks) { Instance w; w.emissive = E.waterGlow; f.add(m, w, false); }
-    for (auto& p : S.inst) { Instance i; i.world = p.m; i.tint = p.tint; i.variation = p.var; f.add(p.mesh, i, p.shadow); }
+    for (auto& p : S.inst) {
+        if (in.quality == Quality::Low && !p.shadow && p.m.m[2][3] < -22.f) continue;
+        Instance i; i.world = p.m; i.tint = p.tint; i.variation = p.var; f.add(p.mesh, i, p.shadow);
+    }
 
     // Campfires (visits + permanent canyon fires).
     const GpuMesh* pit = firePit(lib, in.plate, in.style);
@@ -228,13 +600,14 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     if (co.fire.z > 0) {
         float w; V3 p = fireWorld(f.lens, co.fire, w);
         if (in.plate == 26 && in.story == int(Story::Sled)) p.y = sledSlopeY(p.x, p.z);
-        addFire(f, p, w, tf, in.seed, pit, mini);
+        addFire(f, p, w, tf, in.seed, pit, mini, in.quality);
     }
-    for (auto& fi : S.fires) addFire(f, fi.pos, fi.width, tf + .413f * in.plate, 77u + uint32_t(in.plate), pit, mini);
+    for (auto& fi : S.fires) addFire(f, fi.pos, fi.width, tf + .413f * in.plate, 77u + uint32_t(in.plate), pit, mini, in.quality);
 
     // Chimney smoke and waterfall spray.
-    for (size_t c = 0; c < S.chimneys.size(); c++) for (int n = 0; n < 10; n++) {
-        float u = fract(tf * .09f + n / 10.f + c * .37f);
+    const int nChimney = in.quality == Quality::Low ? 4 : 10;
+    for (size_t c = 0; c < S.chimneys.size(); c++) for (int n = 0; n < nChimney; n++) {
+        float u = fract(tf * .09f + n / float(nChimney) + c * .37f);
         Particle s; s.pos = S.chimneys[c] + V3{u * 1.6f + .2f * std::sin(tf * .7f + n), u * 3.2f, -u * .4f};
         s.size = .25f + u * 1.1f; s.kind = 3; s.color = mini ? V3{.82f, .82f, .86f} : V3{.62f, .62f, .66f}; s.alpha = .28f * (1 - u) * smooth(u * 6);
         f.particles.push_back(s);
@@ -254,19 +627,22 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
             f.particles.push_back(s);
         };
         Rng r(4127);
-        for (int n = 0; n < 34; n++) {   // the cloud at the foot: churning in place
+        const int nFoot = in.quality == Quality::Low ? 14 : 34;
+        const int nBillow = in.quality == Quality::Low ? 10 : 26;
+        const int nVeil = in.quality == Quality::Low ? 5 : 12;
+        for (int n = 0; n < nFoot; n++) {   // the cloud at the foot: churning in place
             float x0 = r.range(-.55f, .55f) * W, ph = r.uni(), rate = r.range(.04f, .08f), u = fract(tf * rate + ph), sz = r.range(.8f, 1.2f);
             float y = Hs * (.06f + .22f * u * r.range(.6f, 1.f)) + .03f * W * std::sin(tf * .7f + n);
             puff({x0 * (1 + .25f * u), y, W * (r.range(-.1f, .25f) + .3f * u)}, W * (.2f + .16f * u) * sz,
                  .6f * std::pow(std::sin(PI * u), .6f), 1.05f + .55f * smoothstep(0, .4f * Hs, y));
         }
-        for (int n = 0; n < 26; n++) {   // billows rising out of it and drifting downstream
+        for (int n = 0; n < nBillow; n++) {   // billows rising out of it and drifting downstream
             float x0 = r.range(-.5f, .5f) * W, ph = r.uni(), u = fract(tf * r.range(.035f, .055f) + ph), sz = r.range(.8f, 1.25f);
             float y = Hs * (.12f + .45f * std::pow(u, .8f) * r.range(.6f, 1.f));
             puff({x0 * (1 + .9f * u), y, W * (.15f + 1.3f * u)}, W * (.24f + .4f * u) * sz,
                  .42f * std::pow(1 - u, 1.4f) * smooth(u * 6), 1.25f + .55f * smoothstep(0, .5f * Hs, y));
         }
-        for (int n = 0; n < 12; n++) {   // the low veil over the pool and the rapids below it
+        for (int n = 0; n < nVeil; n++) {   // the low veil over the pool and the rapids below it
             float ph = r.uni(), u = fract(tf * .02f + ph);
             puff({r.range(-.8f, .8f) * W, Hs * r.range(.03f, .08f), W * (.1f + 1.6f * u)}, W * r.range(.45f, .6f),
                  .32f * std::sin(PI * u), 1.f);
@@ -297,13 +673,31 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
         }
         unsigned variant = meshVariant(a, in.seed);
         unsigned body = (a.group == ActorGroup::Cast && a.model >= 200) ? lastBody : 0;
-        const GpuMesh* m = lib.actor(a.group, a.model, in.style, variant, body, actorLod(a, f.lens));
+        const GpuMesh* m = lib.actor(a.group, a.model, in.style, variant, body, actorLod(a, f.lens, in.quality));
         if (!m) continue;
         int off = int(f.bones.size());
         M4 root = a.root();
         for (int b = 0; b < 17; b++) f.bones.push_back(root * a.bones[size_t(b)]);
         Instance inst; inst.boneOffset = off; inst.alpha = a.opacity;
         inst.variation = float((int(a.group) * 37 + int(a.model) * 11 + int(a.member) * 5) % 97) / 97.f + .01f;
+        if (in.quality == Quality::High) {
+            // Dynamic actor-carried point lights for High fidelity: carried candle lanterns, sleigh/cutter brass lamps,
+            // market lit planter trees, and Evergreen Express steam locomotive headlamp, firebox & parlor-car windows.
+            if (a.group == ActorGroup::Cast && a.model == 10) {
+                f.lights.push_back({a.point({0, -.14f, 0}, 0), 6.8f * a.scale, V3{2.35f, 1.42f, .52f} * a.opacity, .32f});
+            } else if (a.group == ActorGroup::Cast && a.model == 15) {
+                f.lights.push_back({a.point({0, .85f, .45f}, 0), 9.5f * a.scale, V3{2.4f, 1.62f, .66f} * a.opacity, .15f});
+            } else if (a.group == ActorGroup::Cast && a.model == 21) {
+                f.lights.push_back({a.world + V3{0, 1.1f * a.scale, 0}, 5.5f * a.scale, V3{1.55f, 1.02f, .45f} * a.opacity, .20f});
+            } else if (a.group == ActorGroup::Village && a.model == 0) {
+                f.lights.push_back({a.point({2.85f, 1.85f, 0}, 0), 16.5f * a.scale, V3{3.1f, 2.30f, 1.12f} * a.opacity, .05f});
+                f.lights.push_back({a.point({-1.10f, 1.50f, 0}, 0), 5.8f * a.scale, V3{2.25f, .92f, .28f} * a.opacity, .45f});
+            } else if (a.group == ActorGroup::Village && a.model == 7) {
+                f.lights.push_back({a.point({0, 1.45f, 0}, 0), 8.5f * a.scale, V3{1.85f, 1.22f, .54f} * a.opacity, .08f});
+            } else if (a.group == ActorGroup::Village && a.model == 10) {
+                f.lights.push_back({a.point({.35f, .95f, 0}, 0), 7.8f * a.scale, V3{2.15f, 1.35f, .52f} * a.opacity, .24f});
+            }
+        }
         // Seated Yeti tree stars light up and slowly glow & fade with warm golden starlight (Item 4.5)!
         if (a.group == ActorGroup::Wildlife && a.model == 8) {
             static constexpr double kForestSeated[2] = {10.7, 24.8};
@@ -445,17 +839,28 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
         V3 sp = C + u * -2.05f + nrm * .304f; sp.y = .14f;
         Instance si2; si2.world = M4::trs(sp, Q::ry(std::atan2(nrm.x, nrm.z))); f.add(sm, si2, false);
     }
+    // Real-time 3D snow footsteps for High fidelity: boots, Yeti toes, polar-bear paws and cloven hooves.
+    if (in.quality == Quality::High && footprints) {
+        if (const GpuMesh* fm = footprints->update(gpu, in, t, co, f.snowfall)) {
+            Instance fi{};
+            DrawItem di{fm, fi, false, false};
+            f.draws.push_back(di);
+        }
+    }
     float spread = 0; for (auto& a : co.actors) if (a.world.z < -1 && a.world.z > -60) spread = std::max(spread, dist2D(a.world, focus));
     f.shadowFocus = {focus.x, count ? 0.f : focus.y, focus.z}; f.shadowRadius = count ? clamp(spread + 5, 7, 26) : S.quietShadowRadius;
     f.shadowFarFocus = S.shadowFarFocus; f.shadowFarRadius = S.shadowFarRadius;
-    // The renderer shades with at most kMaxLights point lights: keep the ones that matter most near the action.
-    if (f.lights.size() > size_t(kMaxLights)) {
+    // Cap active point lights per fidelity tier (12 Low, 48 Medium, 80 High), keeping those that matter most near the action.
+    const size_t lightCap = in.quality == Quality::Low ? size_t(kLowLights)
+                          : in.quality == Quality::High ? size_t(kMaxLights)
+                                                        : size_t(kMedLights);
+    if (f.lights.size() > lightCap) {
         auto score = [&](const PointLight& l) {
             float lum = std::max(l.color.x, std::max(l.color.y, l.color.z));
             return lum * std::min(l.radius, 30.f) / (3 + .5f * dist2D(l.pos, focus) + 2 * std::max(0.f, l.pos.z));
         };
         std::stable_sort(f.lights.begin(), f.lights.end(), [&](const PointLight& a, const PointLight& b) { return score(a) > score(b); });
-        f.lights.resize(size_t(kMaxLights));
+        f.lights.resize(lightCap);
     }
 
     // Grade per style.

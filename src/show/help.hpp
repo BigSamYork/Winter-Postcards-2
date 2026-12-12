@@ -16,6 +16,7 @@ struct Key {
 inline constexpr Key kKeys[] = {
     {"H, F1", "Help: these keys, then the revision history"},
     {"S", "Switch style: Storybook 3D / Stop-Motion Miniature"},
+    {"Q, L / M / U", "Graphics fidelity: cycle, Low, Medium, High"},
     {"Right, Space", "Fade to the next postcard"},
     {"N, Page Down", "Cut to the next postcard"},
     {"P, Pause", "Pause / resume"},
@@ -31,7 +32,7 @@ inline constexpr Key kKeys[] = {
 struct Revision { const char* when; const char* what; };
 // Newest first, one line per session of 2.0.0-r1.
 inline constexpr Revision kHistory[] = {
-    {"Session 18", "Help (H) with the version, keys and this history; Esc asks before quitting"},
+    {"Session 18", "Auto performance switch (Q, L/M/U), snow footsteps & floor reflections; Help (H) and quit card"},
     {"Session 17", "Santa's walk ~23% faster: chunked sets, per-draw light lists, actor level of detail"},
     {"Session 16", "Faster rendering, a still Glacier lake, snowflake crystals near the lens, upright walking"},
     {"Session 15", "Anatomy fixes, a larger Nativity, Banff street walkers, elf-decorated hero trees"},

@@ -192,6 +192,7 @@ struct ShowEngine {
     std::unique_ptr<MacPreparer> prep;
 
     Style style = Style::Storybook, targetStyle = Style::Storybook, fromStyle = Style::Storybook;
+    Quality quality = Quality::Medium;
     bool garage = false, paused = false, started = false, outgoingFrozen = false;
     bool showStats = false, snapRequested = false;
     int helpPage = 0;       // 0 closed, 1 keys, 2 revision history
@@ -229,7 +230,7 @@ struct ShowEngine {
         PostcardIn in;
         in.story = int(p.card.story); in.plate = p.card.plate; in.time = p.clock; in.seed = p.card.seed;
         in.bearStart = p.bearStart; in.yetiStart = p.yetiStart; in.evening = clock->weather; in.showKey = clock->key;
-        in.style = s; in.frameIndex = frameIndex;
+        in.style = s; in.quality = quality; in.frameIndex = frameIndex;
         return in;
     }
     PrepJob job(const Playing& p, Style s) const {
@@ -438,6 +439,14 @@ struct ShowEngine {
     void toggleStyle() {
         targetStyle = (targetStyle == Style::Storybook) ? Style::Miniature : Style::Storybook;
     }
+    void selectQuality(Quality q) {
+        quality = q;
+        renderer->setQuality(q);
+        plannedKeys.clear();
+        outgoingFrozen = false;
+        say(std::string("Graphics: ") + qualityName(q));
+    }
+    void cycleQuality() { selectQuality(Quality((int(quality) + 1) % 3)); }
     void nextFade() { pendingCue = true; }
     void nextCut() { pendingCut = true; }
     void togglePause() { paused = !paused; say(paused ? "Paused" : "Resumed"); }
@@ -492,6 +501,10 @@ struct ShowEngine {
 
     switch (ch) {
         case 's': self.engine->toggleStyle(); break;
+        case 'q': self.engine->cycleQuality(); break;
+        case 'l': self.engine->selectQuality(wp::Quality::Low); break;
+        case 'm': self.engine->selectQuality(wp::Quality::Medium); break;
+        case 'u': self.engine->selectQuality(wp::Quality::High); break;
         case 'p': self.engine->togglePause(); break;
         case 'b': self.engine->callBears(); break;
         case 'y': self.engine->callYeti(); break;

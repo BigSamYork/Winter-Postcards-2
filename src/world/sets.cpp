@@ -1248,6 +1248,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             k.add(heroChristmasTree(s, 2525u, 5.5f, &k.lights, &treeM, .24f), treeM);
             k.add(presentPile(s, 2526u, 1.35f, 14), M4::translate(tp));
             out->chimneys.push_back(k.G(693, 478) + V3{-1.14f, 2.98f, -1.15f});
+            e.highReflections = true; e.highWaterLevel = .0f;
+            out->highLights.push_back({tp + V3{0, 1.4f, 1.8f}, V3{1.8f, 1.15f, .52f} * 1.4f, 8.5f, .12f});
         } else {
             for (int n = 0; n < 3; n++) {
                 float z = -14.f - n * 9, cx = vanish.x * (z / streetZ);
@@ -1258,6 +1260,14 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 float dx = std::fabs(x - vanish.x * (z / streetZ));
                 return dx < 4.3f ? Paint{rgb(0x1e1e24), M_ICE} : Paint{rgb(0xb8bcc8), M_SNOW};
             });
+        }
+        // High-quality warm boutique storefront window-spill snow pools along both sides of Banff Avenue / Market.
+        for (const auto& sh : shops) {
+            if (sh.zFront < -48.f || sh.zFront > -8.f) continue;
+            float zMid = sh.zFront - sh.width * .5f;
+            float cx = vanish.x * (zMid / streetZ);
+            V3 spill{cx + float(sh.side) * 7.2f, .85f, zMid};
+            out->highLights.push_back({spill, V3{1.75f, 1.08f, .48f} * 1.25f, 6.8f, .04f});
         }
         for (auto& l : k.lights) l.color = l.color * 1.4f;
         out->actionCenter = k.G(611, 520);
@@ -1285,6 +1295,9 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         k.forest(-70, 70, -110, -28, 90, 9, 18, 319);
         e.backdrop = {13, 0, -20, .625f, .42f, {.66f, .74f, 1.0f}, 0, .55f};
         for (auto& l : k.lights) l.color = l.color * 1.4f;
+        out->highLights.push_back({homeA + V3{-1.2f, 1.1f, -3.2f}, V3{1.85f, 1.12f, .48f} * 1.35f, 8.5f, .06f});
+        out->highLights.push_back({homeB + V3{1.5f, 1.1f, -3.6f}, V3{1.85f, 1.12f, .48f} * 1.35f, 8.5f, .06f});
+        out->highLights.push_back({meet + V3{0, .9f, -1.5f}, V3{1.55f, 1.02f, .46f} * .95f, 7.5f, .08f});
         out->actionCenter = k.G(916, 562);
         break;
     }
@@ -1341,6 +1354,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         k.forestSnow = 1.25f; k.forestTint = {.78f, .88f, 1.05f}; k.forest(-80, 80, -90, trackZ - 8, 130, 9, 20, 242, [](V3 p) { return dist2D(p, {-.9f, 0, -22.6f}) > 9; });
         k.forest(-70, 70, trackZ + 4, -8, 10, 5, 9, 243, [&](V3 p) { return std::fabs(p.x) > 14; });
         e.backdrop = {11, -90, -125, .67f, .76f, {.96f, .86f, .88f}, 0, .78f};
+        out->highLights.push_back({{-3.2f, 1.4f, -19.2f}, V3{1.85f, 1.15f, .50f} * 1.55f, 9.5f, .05f});
+        out->highLights.push_back({{ 1.8f, 1.4f, -19.8f}, V3{1.85f, 1.15f, .50f} * 1.55f, 9.5f, .05f});
         out->actionCenter = {0, 0, trackZ};
         break;
     }
@@ -1555,6 +1570,8 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             k.add(bareTree(s, 1030u + uint32_t(n), r.range(6, 11), .2f), M4::translate(p));
         }
         e.backdrop = {13, 0, plate == 10 ? -205.f : -242.f, .625f, .52f, {.74f, .80f, 1.0f}, 0, .65f};
+        out->highLights.push_back({dc + V3{1.4f, .65f, 1.4f}, V3{1.7f, 1.0f, .44f} * 1.3f, 7.5f, .06f});
+        out->highLights.push_back({planter + V3{0, .85f, .6f}, V3{1.35f, .85f, .42f} * .85f, 5.5f, .04f});
         out->actionCenter = sill;
         break;
     }
@@ -1873,6 +1890,11 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             k.add(bareTree(s, 2130u + uint32_t(n), r.range(7, 11), .3f), M4::translate(p));
         }
         for (auto& l : k.lights) l.color = l.color * 1.3f;
+        e.highReflections = true; e.highWaterLevel = street;
+        for (int b = 0; b < 4; b++) {
+            V3 wp = C + u * (-3.5f + b * 4.8f) + nrm * 1.35f + V3{0, street + 1.35f, 0};
+            out->highLights.push_back({wp, V3{1.75f, 1.10f, .48f} * 1.25f, 7.2f, .05f});
+        }
         out->actionCenter = {2.5f, 0, -10};
         break;
     }
@@ -3010,6 +3032,13 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         M4 treeM = M4::translate(treeP);
         k.add(heroChristmasTree(s, 3350u, 3.55f, &k.lights, &treeM, 0.f), treeM);
         k.add(presentPile(s, 3351u, 1.05f, 12), treeM);
+        e.highReflections = true; e.highWaterLevel = 0.f;
+        // High-quality mantel candlestick glow, low hearth floor bounce, and warm workbench craft pools.
+        out->highLights.push_back({{-4.83f, 1.94f, -8.58f}, V3{2.1f, 1.32f, .48f} * 1.15f, 4.2f, .28f});
+        out->highLights.push_back({{-4.83f, 1.94f, -6.62f}, V3{2.1f, 1.32f, .48f} * 1.15f, 4.2f, .28f});
+        out->highLights.push_back({{-3.85f, .42f, -7.55f}, V3{2.0f, .88f, .30f} * 1.35f, 6.2f, .24f});
+        out->highLights.push_back({{-2.05f, 1.38f, -5.75f}, V3{1.65f, 1.18f, .62f} * .95f, 4.5f, .04f});
+        out->highLights.push_back({{ 2.00f, 1.38f, -6.00f}, V3{1.65f, 1.18f, .62f} * .95f, 4.5f, .04f});
         out->actionCenter = {0, 1.1f, -6.2f};
         out->shadowFarFocus = {0, 1.5f, -6.5f}; out->shadowFarRadius = 14.f;
         break;

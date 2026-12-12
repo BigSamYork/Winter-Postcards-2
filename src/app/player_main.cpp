@@ -3,6 +3,8 @@
 #include "player.hpp"
 #include "../core/image.hpp"
 #include "../show/help.hpp"
+#include <d3d11_4.h>
+#include <dxgi1_3.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <chrono>
@@ -25,13 +27,18 @@ std::wstring aboutText() {
         L"Storybook 3D and Stop-Motion Miniature. The original choreography drives every character.\n\n";
     for (auto& k : help::kKeys) t += widen(k.keys) + L": " + widen(k.what) + L"\n";
     t += L"\nCommand line: /w window, /garage, /s screen saver, /c about, /p <hwnd> preview,\n"
-         L"/storybook or /miniature (start style), /seed <n>, /card <story> <plate>.";
+         L"/storybook or /miniature (start style), /low /medium /high /auto (graphics), /seed <n>, /card <story> <plate>.";
     return t;
 }
 
 enum class Mode { Show, Window, Saver, Preview, Config };
-constexpr float kScales[] = {1.f, .85f, .72f, .6f, .5f};
-constexpr int kLevels = int(std::size(kScales));
+constexpr int kLevels = 5;
+constexpr float kScalesLow[kLevels]  = {.68f, .58f, .50f, .42f, .35f};
+constexpr float kScalesMed[kLevels]  = {1.f,  .85f, .72f, .60f, .50f};
+constexpr float kScalesHigh[kLevels] = {1.f,  .90f, .80f, .72f, .65f};
+const float* scalesFor(Quality q) {
+    return q == Quality::Low ? kScalesLow : (q == Quality::High ? kScalesHigh : kScalesMed);
+}
 
 // A different route each run. The shuffle needs variety, not secrecy, so the clocks and ids are mixed.
 uint32_t routeSeed() {
@@ -47,7 +54,7 @@ uint32_t routeSeed() {
 
 struct Options {
     Mode mode = Mode::Show; bool garage = false; HWND parent = nullptr;
-    int style = -1; bool seeded = false; uint32_t seed = 0; int cardStory = -1, cardPlate = 0;
+    int style = -1, quality = -1; bool seeded = false; uint32_t seed = 0; int cardStory = -1, cardPlate = 0;
 };
 
 class App {
@@ -88,6 +95,17 @@ public:
         HDC dc = GetDC(hwnd); int hz = GetDeviceCaps(dc, VREFRESH); ReleaseDC(hwnd, dc);
         budgetMs = 1000.0 / std::clamp(hz > 1 ? hz : 60, 30, 60) * .85;
 
+        if (mode == Mode::Preview) {
+            applyQuality(Quality::Low, false, 0.0, false);
+            benchDone = true;
+        } else if (opt.quality >= 0) {
+            applyQuality(Quality(opt.quality), false, 0.0, false);
+            benchDone = true;
+        } else if (gpu.softwareAdapter) {
+            applyQuality(Quality::Low, true, 999.0, false);
+            benchDone = true;
+        }
+
         ShowWindow(hwnd, SW_SHOW);
         if (mode != Mode::Preview) SetForegroundWindow(hwnd);
         GetCursorPos(&mouse0); start = last = Clock::now();
@@ -124,6 +142,9 @@ private:
     Overlay overlay; GpuTimer timer;
     std::unique_ptr<JourneyClock> clock;
     Style style = Style::Storybook, targetStyle = Style::Storybook, fromStyle = Style::Storybook;
+    Quality quality = Quality::Medium, targetQuality = Quality::Medium;
+    bool benchDone = false, benchSplashShown = false, autoSelected = false, announceAutoOnStart = false;
+    double autoBenchMs = 0.0;
     double styleFade = -1;  // seconds into a style dissolve, <0 none
     bool started = false, pendingCue = false, pendingCut = false, snapRequested = false;
     std::string plannedKeys; std::wstring titleShown;
@@ -165,11 +186,19 @@ private:
         ComPtr<IDXGIAdapter> adapter; check(dxdev->GetAdapter(&adapter), "adapter");
         ComPtr<IDXGIFactory2> factory; check(adapter->GetParent(IID_PPV_ARGS(&factory)), "DXGI factory");
         DXGI_SWAP_CHAIN_DESC1 d{}; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1;
-        d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; d.BufferCount = 2; d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; d.Scaling = DXGI_SCALING_STRETCH;
+        d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; d.BufferCount = 2; d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        d.Scaling = DXGI_SCALING_STRETCH; d.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         if (FAILED(factory->CreateSwapChainForHwnd(gpu.dev.Get(), hwnd, &d, nullptr, nullptr, &swap))) {
-            d.BufferCount = 1; d.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
-            check(factory->CreateSwapChainForHwnd(gpu.dev.Get(), hwnd, &d, nullptr, nullptr, &swap), "swap chain");
+            d.Flags = 0;
+            if (FAILED(factory->CreateSwapChainForHwnd(gpu.dev.Get(), hwnd, &d, nullptr, nullptr, &swap))) {
+                d.BufferCount = 1; d.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+                check(factory->CreateSwapChainForHwnd(gpu.dev.Get(), hwnd, &d, nullptr, nullptr, &swap), "swap chain");
+            }
         }
+        ComPtr<IDXGISwapChain2> swap2;
+        if (SUCCEEDED(swap.As(&swap2))) swap2->SetMaximumFrameLatency(1);
+        ComPtr<IDXGIDevice1> dxdev1;
+        if (SUCCEEDED(gpu.dev.As(&dxdev1))) dxdev1->SetMaximumFrameLatency(1);
         factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
         bindBackBuffer();
     }
@@ -198,28 +227,147 @@ private:
         int w, h;
         if (mode == Mode::Preview) { w = 640; h = 300; }
         else {
-            float s = kScales[level];
-            w = std::clamp(int((pic.right - pic.left) * s) & ~1, 640, 3840);
+            float s = scalesFor(quality)[level];
+            int minW = quality == Quality::Low ? 448 : 640;
+            w = std::clamp(int((pic.right - pic.left) * s) & ~1, minW, 3840);
             h = int(std::lround(w * 600.0 / 1280.0));
         }
         if (w != renderer->width() || h != renderer->height()) renderer->resize(w, h);
     }
 
-    // ------------------------------------------------------------ show
-    static std::string cardKey(const Playing& p, Style s) {
-        return std::to_string(int(p.card.story)) + "/" + std::to_string(p.card.plate) + "/" + std::to_string(p.card.seed) + "/" + std::to_string(int(s));
+    void applyQuality(Quality q, bool isAuto, double measuredMs, bool notify) {
+        quality = targetQuality = q;
+        autoSelected = isAuto;
+        autoBenchMs = measuredMs;
+        level = (q == Quality::Low && gpu.softwareAdapter) ? 2 : 0;
+        overSince = underSince = cardMs = -1;
+        outgoingFrozen = false;
+        plannedKeys.clear();
+        renderer->setQuality(q);
+        titleShown.clear();
+        last = Clock::now();
+        if (notify) {
+            say(L"Graphics: " + widen(qualityName(q)));
+        } else if (isAuto) {
+            announceAutoOnStart = true;
+        }
     }
-    PostcardIn postcard(const Playing& p, Style s) const {
+
+    // Quick offscreen hardware test on Ribbon Rink (Story::Rink = 15, Plate 13) at canonical 1280x600 Medium settings:
+    //   <= 11.0 ms (>= 90 fps) -> High fidelity
+    //   11.0..28.5 ms (35..90 fps) -> Medium fidelity
+    //   > 28.5 ms (< 35 fps) -> Low fidelity
+    void runStartupBenchmark() {
+        if (gpu.softwareAdapter) {
+            applyQuality(Quality::Low, true, 999.0, false);
+            benchDone = true;
+            return;
+        }
+        renderer->setQuality(Quality::Medium);
+        if (renderer->width() != 1280 || renderer->height() != 600) renderer->resize(1280, 600);
+
+        auto* d = gpu.dev.Get();
+        auto* c = gpu.ctx.Get();
+        ComPtr<ID3D11Device5> d5; ComPtr<ID3D11DeviceContext4> c4; ComPtr<ID3D11Fence> fence;
+        HANDLE fenceEv = nullptr; UINT64 fenceVal = 0;
+        if (SUCCEEDED(gpu.dev.As(&d5)) && SUCCEEDED(gpu.ctx.As(&c4)) && SUCCEEDED(d5->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
+            fenceEv = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        ComPtr<ID3D11Query> qEv, qDj, qA, qB;
+        if (!fenceEv) { D3D11_QUERY_DESC qd{D3D11_QUERY_EVENT, 0}; d->CreateQuery(&qd, &qEv); }
+        { D3D11_QUERY_DESC qd{D3D11_QUERY_TIMESTAMP_DISJOINT, 0}; d->CreateQuery(&qd, &qDj); }
+        { D3D11_QUERY_DESC qd{D3D11_QUERY_TIMESTAMP, 0}; d->CreateQuery(&qd, &qA); d->CreateQuery(&qd, &qB); }
+
+        auto waitGpu = [&]() {
+            if (fenceEv) {
+                c4->Signal(fence.Get(), ++fenceVal);
+                fence->SetEventOnCompletion(fenceVal, fenceEv);
+                c4->Flush();
+                WaitForSingleObject(fenceEv, 2000);
+            } else if (qEv) {
+                c->End(qEv.Get()); c->Flush();
+                BOOL ok = FALSE;
+                while (c->GetData(qEv.Get(), &ok, sizeof ok, 0) != S_OK) Sleep(0);
+            }
+        };
+
+        PostcardIn bin; bin.story = int(Story::Rink); bin.plate = 13; bin.time = 10.0; bin.seed = 12345u;
+        bin.evening = 300.0; bin.showKey = 7u; bin.style = Style::Storybook; bin.quality = Quality::Medium;
+        TransitionParams btr; btr.id = -1; btr.progress = 0.f; btr.style = Style::Storybook; btr.quality = Quality::Medium;
+
+        // Warm up set, skaters, shader driver state, and GPU clocks (3 frames, with very-slow-hardware early exit).
+        bool slowEarlyOut = false;
+        for (int w = 0; w < 3; ++w) {
+            bin.time = 10.0 + w / 60.0; bin.frameIndex = uint32_t(w);
+            auto tw0 = Clock::now();
+            FrameDesc bf; world->compose(bf, bin);
+            renderer->render(bf, 0, uint32_t(w));
+            renderer->presentOffscreen(btr);
+            waitGpu();
+            double wms = std::chrono::duration<double, std::milli>(Clock::now() - tw0).count();
+            if (w == 2 && wms > 85.0) { slowEarlyOut = true; break; }
+        }
+
+        double medMs = 90.0;
+        if (!slowEarlyOut) {
+            std::vector<double> samplesMs;
+            auto loopStart = Clock::now();
+            for (int k = 0; k < 8; ++k) {
+                bin.time = 10.1 + k / 60.0; bin.frameIndex = uint32_t(10 + k);
+                FrameDesc bf; world->compose(bf, bin);
+                auto t0 = Clock::now();
+                if (qDj && qA && qB) { c->Begin(qDj.Get()); c->End(qA.Get()); }
+                renderer->render(bf, 0, uint32_t(10 + k));
+                renderer->presentOffscreen(btr);
+                if (qDj && qA && qB) { c->End(qB.Get()); c->End(qDj.Get()); }
+                waitGpu();
+                double wallMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+                double gpuMs = wallMs;
+                if (qDj && qA && qB) {
+                    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{}; UINT64 a = 0, b = 0;
+                    if (c->GetData(qDj.Get(), &dj, sizeof dj, 0) == S_OK && !dj.Disjoint && dj.Frequency > 0 &&
+                        c->GetData(qA.Get(), &a, sizeof a, 0) == S_OK && c->GetData(qB.Get(), &b, sizeof b, 0) == S_OK && b >= a) {
+                        gpuMs = double(b - a) * 1e3 / double(dj.Frequency);
+                    }
+                }
+                samplesMs.push_back(gpuMs);
+                if (std::chrono::duration<double>(Clock::now() - loopStart).count() > 0.65 && samplesMs.size() >= 4) break;
+            }
+            if (!samplesMs.empty()) {
+                // Use the settled second half if >= 4 frames so transient driver JIT on early frames never misclassifies.
+                size_t startIdx = samplesMs.size() >= 4 ? samplesMs.size() / 2 : 0;
+                std::vector<double> settled(samplesMs.begin() + ptrdiff_t(startIdx), samplesMs.end());
+                std::sort(settled.begin(), settled.end());
+                medMs = settled[settled.size() / 2];
+            }
+        }
+        if (fenceEv) CloseHandle(fenceEv);
+
+        Quality chosen = medMs <= 11.0 ? Quality::High : (medMs <= 28.5 ? Quality::Medium : Quality::Low);
+        renderer->warmQualityShaders();
+        applyQuality(chosen, true, medMs, false);
+        benchDone = true;
+    }
+
+    // ------------------------------------------------------------ show
+    static std::string cardKey(const Playing& p, Style s, Quality q) {
+        // Medium and High share the exact same set and actor LOD meshes; only Low uses all-coarse actor LOD.
+        int meshTier = (q == Quality::Low) ? 0 : 1;
+        return std::to_string(int(p.card.story)) + "/" + std::to_string(p.card.plate) + "/" + std::to_string(p.card.seed)
+             + "/" + std::to_string(int(s)) + "/m" + std::to_string(meshTier);
+    }
+    PostcardIn postcard(const Playing& p, Style s, Quality q) const {
         PostcardIn in; in.story = int(p.card.story); in.plate = p.card.plate; in.time = p.clock; in.seed = p.card.seed;
         in.bearStart = p.bearStart; in.yetiStart = p.yetiStart; in.evening = clock->weather; in.showKey = clock->key;
-        in.style = s; in.frameIndex = frameIndex;
+        in.style = s; in.quality = q; in.frameIndex = frameIndex;
         return in;
     }
-    PrepJob job(const Playing& p, Style s) const {
-        PrepJob j; j.key = cardKey(p, s); j.in = postcard(p, s); j.from = p.clock;
+    PostcardIn postcard(const Playing& p, Style s) const { return postcard(p, s, quality); }
+    PrepJob job(const Playing& p, Style s, Quality q) const {
+        PrepJob j; j.key = cardKey(p, s, q); j.in = postcard(p, s, q); j.from = p.clock;
         j.to = p.card.story == Story::Elves ? std::max(p.clock, kElfFarewell) + 5 : p.clock + 135;
         return j;
     }
+    PrepJob job(const Playing& p, Style s) const { return job(p, s, targetQuality); }
     static std::string wipeKey(const FadePlan& fp, Style s) {
         return "wipe/" + std::to_string(int(fp.id)) + "/" + std::to_string(fp.seed) + "/" + std::to_string(int(s));
     }
@@ -258,17 +406,37 @@ private:
         std::string keys; for (auto& j : jobs) keys += j.key + ";";
         if (keys != plannedKeys) { prep->want(jobs); plannedKeys = keys; }
     }
-    bool cardReady(const Playing& p, Style s) { return prep->ready(cardKey(p, s)); }
+    bool cardReady(const Playing& p, Style s, Quality q) { return prep->ready(cardKey(p, s, q)); }
+    bool cardReady(const Playing& p, Style s) { return cardReady(p, s, quality); }
     bool wipeReady(const FadePlan& fp, Style s) { return !isActorWipe(fp.id) || prep->ready(wipeKey(fp, s)); }
 
     void update(double dt) {
+        if (!benchDone) {
+            if (!benchSplashShown) return; // let Frame 0 draw the splash message before running the hardware test
+            runStartupBenchmark();
+            last = Clock::now();
+        }
         NextCue next = peekNext();
         plan(next);
         auto err = prep->error();
         if (!err.empty()) throw std::runtime_error(err);
         if (!started) {
-            if (!cardReady(clock->now, style)) return;
-            started = true; last = Clock::now();
+            if (!cardReady(clock->now, style, targetQuality)) return;
+            if (targetQuality != quality) applyQuality(targetQuality, autoSelected, autoBenchMs, false);
+            started = true; last = Clock::now(); start = last;
+            if (announceAutoOnStart && mode != Mode::Preview && mode != Mode::Saver) {
+                announceAutoOnStart = false;
+                if (gpu.softwareAdapter) say(L"Graphics: Low fidelity (auto \u2022 software renderer)");
+                else {
+                    wchar_t msg[128];
+                    swprintf(msg, 128, L"Graphics: %hs (auto \u2022 %.0f fps test)", qualityName(quality), 1000.0 / std::max(autoBenchMs, 0.1));
+                    say(msg);
+                }
+            }
+        }
+        if (targetQuality != quality && cardReady(clock->now, style, targetQuality) &&
+            (!clock->fading || cardReady(clock->incoming, style, targetQuality))) {
+            applyQuality(targetQuality, false, 0.0, true);
         }
         bool nextReady = cardReady(next.incoming, style) && wipeReady(next.fade, style);
         if (pendingCut && (clock->fading || nextReady)) { clock->cut(); pendingCut = false; styleFade = -1; }
@@ -306,6 +474,7 @@ private:
         TransitionParams tr;
         tr.id = -1;
         tr.style = style;
+        tr.quality = quality;
         tr.time = float(std::fmod(clock->weather, 3600.0));
         if (started) {
             timer.begin(c);
@@ -347,26 +516,33 @@ private:
             if (snapRequested) { snapRequested = false; snapshot(pic); }
         }
         Overlay::Content oc;
-        if (!started) oc.splash = L"Winter Postcards 2  \u2022  preparing the first postcard\u2026";
+        if (!started) {
+            oc.splash = !benchDone
+                ? L"Winter Postcards 2  \u2022  measuring graphics performance\u2026"
+                : L"Winter Postcards 2  \u2022  preparing the first postcard\u2026";
+        }
         if (mode != Mode::Preview && mode != Mode::Saver) {
             double age = seconds(labelAt);
             if (paused && label.empty()) { oc.label = L"Paused"; oc.labelAlpha = 1; }
             else if (!label.empty() && age < 3.0) { oc.label = label; oc.labelAlpha = float(std::min(1.0, std::min(age / .15, (3.0 - age) / .6))); }
             if (targetStyle != style) { oc.label = L"Preparing " + widen(styleName(targetStyle)) + L"\u2026"; oc.labelAlpha = 1; }
+            else if (targetQuality != quality) { oc.label = L"Preparing " + widen(qualityName(targetQuality)) + L"\u2026"; oc.labelAlpha = 1; }
             else if ((pendingCue || pendingCut) && started) { oc.label = L"Preparing the next postcard\u2026"; oc.labelAlpha = 1; }
             helpCard(oc);
             if (showStats) {
-                wchar_t s[320]; auto& n = clock->now;
+                wchar_t s[360]; auto& n = clock->now;
                 std::wstring trInfo = clock->fading ? (L"  \u2022  fade: " + widen(transitionName(clock->fade.id))) : L"";
-                swprintf(s, 320, L"%.0f fps  \u2022  GPU %.1f ms per postcard  \u2022  %dx%d (%d%%)  \u2022  story %d plate %d seed %u  t %.1f s  hold %.0f/%.0f s%ls",
-                         fps, gpuCardMs, renderer->width(), renderer->height(), int(kScales[level] * 100), int(n.card.story), n.card.plate, n.card.seed,
+                swprintf(s, 360, L"%.0f fps  \u2022  GPU %.1f ms/card  \u2022  %hs (%dx AA)  \u2022  %dx%d (%d%%)  \u2022  story %d plate %d seed %u  t %.1f s  hold %.0f/%.0f s%ls",
+                         fps, gpuCardMs, qualityShort(quality), renderer->sampleCount(), renderer->width(), renderer->height(),
+                         int(std::lround(scalesFor(quality)[level] * 100.f)), int(n.card.story), n.card.plate, n.card.seed,
                          n.clock, n.holdAge, clock->hold(), trInfo.c_str());
                 oc.stats = s;
             }
         }
-        if (dt > 0) fps = fps <= 0 ? 1 / dt : fps + (1 / dt - fps) * .05;
+        if (dt > 0 && started) fps = fps <= 0 ? 1 / dt : fps + (1 / dt - fps) * .05;
         overlay.draw(pic, oc);
         HRESULT hr = swap->Present(1, 0);
+        if (!benchDone) benchSplashShown = true;
         if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
             if (mode == Mode::Saver || mode == Mode::Preview) { done = true; return; }
             throw std::runtime_error("The graphics device was removed");
@@ -422,7 +598,7 @@ private:
             oc.helpPromptKeys = L"Y or Enter: quit        N or Esc: keep watching";
         }
         if (helpPage == 1) {
-            oc.helpTitle = L"Winter Postcards 2  \u2022  " + widen(styleName(style));
+            oc.helpTitle = L"Winter Postcards 2  \u2022  " + widen(styleName(style)) + L"  \u2022  " + widen(qualityName(quality));
             for (auto& k : help::kKeys) oc.helpRows.emplace_back(widen(k.keys), widen(k.what));
             oc.helpFooter = upcomingTransitions() + L"\n" + (quitAsk ? L"H: revision history" : L"Page 1 of 2  \u2022  H: revision history");
         } else {
@@ -436,6 +612,7 @@ private:
     // Dynamic resolution: one postcard must fit the 60 Hz budget (crossfades, which draw two, may run
     // nearer 30 fps). A capable GPU stays at 100 %; weaker ones trade resolution for smoothness.
     void adapt() {
+        const float* scales = scalesFor(quality);
         double ms; int cards;
         while (timer.poll(gpu.ctx.Get(), ms, cards)) {
             if (cards > 0) gpuCardMs = ms / cards;
@@ -445,7 +622,7 @@ private:
             double worst = cardMs, t = seconds(start);
             if (worst > budgetMs && level < kLevels - 1) { if (overSince < 0) overSince = t; } else overSince = -1;
             if (overSince >= 0 && t - overSince > 1.5) { level++; overSince = underSince = cardMs = -1; return; }
-            float s0 = kScales[level], s1 = level ? kScales[level - 1] : s0;
+            float s0 = scales[level], s1 = level ? scales[level - 1] : s0;
             if (level > 0 && worst * (s1 * s1) / (s0 * s0) < budgetMs * .8) { if (underSince < 0) underSince = t; } else underSince = -1;
             if (underSince >= 0 && t - underSince > 8) { level--; overSince = underSince = cardMs = -1; return; }
         }
@@ -453,7 +630,8 @@ private:
 
     void updateTitle() {
         if (fullscreen || mode == Mode::Preview) return;
-        std::wstring t = std::wstring(kCaption) + L" - " + widen(title(clock->now.card.story)) + L" [" + widen(styleName(style)) + L"]";
+        std::wstring t = std::wstring(kCaption) + L" - " + widen(title(clock->now.card.story)) + L" [" + widen(styleName(style))
+                       + L", " + widen(qualityShort(quality)) + L"]";
         if (clock->fading) t += L" (" + widen(transitionName(clock->fade.id)) + L")";
         if (!label.empty() && seconds(labelAt) < 3) t += L" - " + label;
         if (paused) t += L" (paused)";
@@ -513,13 +691,30 @@ private:
     // Returns true if the key is a show key (handled); false for other keys.
     bool showKey(WPARAM key, bool repeat) {
         bool digit = (key >= '0' && key <= '9') || (key >= VK_NUMPAD0 && key <= VK_NUMPAD9);
+        bool qualKey = key == 'Q' || key == 'L' || key == 'M' || key == 'U';
         bool known = key == 'P' || key == VK_PAUSE || key == VK_RIGHT || key == VK_SPACE || key == 'N' || key == VK_NEXT || key == 'B' || key == 'Y' ||
-                     key == 'A' || digit || key == 'G' || key == 'S';
+                     key == 'A' || digit || key == 'G' || key == 'S' || qualKey;
         if (!known) return false;
         if (repeat || !clock) return true;
         if (key == 'P' || key == VK_PAUSE) { paused = !paused; if (!paused) last = Clock::now(); label.clear(); return true; }
         if (key == 'G') { garage = !garage; return true; }
         if (key == 'S') { targetStyle = targetStyle == Style::Storybook ? Style::Miniature : Style::Storybook; if (targetStyle == style) say(widen(styleName(style))); return true; }
+        if (qualKey) {
+            Quality nextQ = key == 'L' ? Quality::Low
+                          : key == 'M' ? Quality::Medium
+                          : key == 'U' ? Quality::High
+                                       : Quality((int(targetQuality) + 1) % 3);
+            if (!started) {
+                targetQuality = nextQ;
+                plannedKeys.clear();
+            } else if (cardReady(clock->now, style, nextQ) && (!clock->fading || cardReady(clock->incoming, style, nextQ))) {
+                applyQuality(nextQ, false, 0.0, true);
+            } else {
+                targetQuality = nextQ;
+                plannedKeys.clear();
+            }
+            return true;
+        }
         if (!started) return true;
         if (key == VK_RIGHT || key == VK_SPACE) { if (!clock->fading) pendingCue = true; return true; }
         if (key == 'N' || key == VK_NEXT) { pendingCut = true; pendingCue = false; return true; }
@@ -596,6 +791,10 @@ Options parse() {
         }
         else if (a == L"/storybook") o.style = 0;
         else if (a == L"/miniature") o.style = 1;
+        else if (a == L"/low" || a == L"--low") o.quality = 0;
+        else if (a == L"/medium" || a == L"--medium") o.quality = 1;
+        else if (a == L"/high" || a == L"--high") o.quality = 2;
+        else if (a == L"/auto" || a == L"--auto") o.quality = -1;
         else if (a == L"/seed") { o.seed = uint32_t(wcstoul(next().c_str(), nullptr, 0)); o.seeded = true; }
         else if (a == L"/card") { o.cardStory = _wtoi(next().c_str()); o.cardPlate = _wtoi(next().c_str()); }
         else throw std::runtime_error("Use /w for a window, /garage for garage framing, /s for screen saver mode or /c for the key list.");
