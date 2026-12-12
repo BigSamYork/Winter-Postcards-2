@@ -32,6 +32,15 @@ cbuffer Scene : register(b0) {
     float4 backdropB;   // rgb gain on the inverse-tonemapped photo, sun over it
     float4 backdropC;   // the card's lens: focal, horizon (close-ups turn the camera; the photograph stays on the card); saturation
 };
+#ifndef __spirv__
+// The point lights whose sphere reaches this draw's bounds (src/render/renderer.cpp setDrawLights; D3D11 only):
+// drawLightCount.x lights listed in drawLight[i].x, or 0xffffffff for every light. The SPIR-V builds (macOS, Linux)
+// loop over every light.
+cbuffer DrawLights : register(b2) {
+    uint4 drawLightCount;
+    uint4 drawLight[48];
+};
+#endif
 
 StructuredBuffer<float4> bones : register(t0);
 Texture2DArray<float> shadowMap : register(t1);
@@ -328,9 +337,20 @@ float3 lightSurface(Surf s, float3 wp, float3 V, float sh) {
     col += s.albedo * amb;
     // Rim light (feature-animation edge light, stronger in storybook style).
     col += rimColor.rgb * s.rim * pow(1 - nv, 4) * (STYLE > .5 ? .35 : 1.0) * (0.4 + 0.6 * up);
-    // Point lights.
+    // Point lights (D3D11: only the ones listed for this draw; the index stays uniform across the draw).
     int nlights = (int)counts.x;
-    for (int i = 0; i < nlights; i++) {
+#ifndef __spirv__
+    const bool listed = drawLightCount.x != 0xffffffffu;
+    int nloop = listed ? min((int)drawLightCount.x, nlights) : nlights;
+#else
+    int nloop = nlights;
+#endif
+    for (int j = 0; j < nloop; j++) {
+#ifndef __spirv__
+        int i = listed ? (int)drawLight[j].x : j;
+#else
+        int i = j;
+#endif
         float3 d = lightPos[i].xyz - wp; float dist = length(d); float r = lightPos[i].w;
         if (dist > r) continue;
         float3 l = d / dist;

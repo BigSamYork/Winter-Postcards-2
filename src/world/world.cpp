@@ -36,6 +36,19 @@ const SetData& World::set(int plate, int story, Style s) {
 }
 
 namespace {
+// Level of detail of an actor's mesh (Library::actor): the coarse build once a 1.7 m figure at the actor's scale is
+// under 100 picture pixels tall, where its 2.2x cells (2-3 cm on a person) are under two pixels. Bodies and the
+// garments drawn over them share position and scale, so they always switch together.
+unsigned actorLod(const ActorDraw& a, const Lens& lens) {
+    V3 eye = lens.pos + V3{0, lens.eye, 0};
+    float px = 1.7f * a.scale * lens.focal / std::max(length(a.world - eye), .1f);
+    return px < 100.f ? 1u : 0u;
+}
+Lens setLens(const ChoreoOut& co, const SetData& S) {
+    Lens l = co.lens;
+    if (S.camPitch != 0 || S.camPos.y != 0) { l.pitch = S.camPitch; l.pos = S.camPos; }
+    return l;
+}
 // Resolves the mesh each choreographed actor is drawn with (shared by compose and prepare): wildlife members are their
 // own meshes, and Claudia's streak colour is chosen per visit (claudiaStreak).
 struct MeshRef { ActorGroup g; unsigned model, variant, body; };
@@ -78,7 +91,7 @@ bool World::prepare(const PostcardIn& in, double from, double to, const std::ato
         // Prewarmed lazily on compose (fast tiny ribbon mesh).
     }
     if (in.plate == 20 || in.plate == 22 || in.plate == 24 || in.plate == 4 || in.plate == 26 || in.plate == 29) prewarmElfTree(lib, in.style);
-    struct Key { int g; unsigned m, v, b; bool operator<(const Key& o) const { return std::tie(g, m, v, b) < std::tie(o.g, o.m, o.v, o.b); } };
+    struct Key { int g; unsigned m, v, b, lod; bool operator<(const Key& o) const { return std::tie(g, m, v, b, lod) < std::tie(o.g, o.m, o.v, o.b, o.lod); } };
     std::set<Key> keys;
     ChoreoOut co; ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.seed = in.seed;
     double span = std::max(0.0, to - from), step = std::max(.25, span / 600.);
@@ -89,14 +102,16 @@ bool World::prepare(const PostcardIn& in, double from, double to, const std::ato
         for (double t = from; t <= to + 1e-9; t += step) {
             if (cancelled()) return false;
             ci.time = t; choreograph(ci, co);
-            forEachMeshActor(co, in.seed, [&](const ActorDraw&, const MeshRef& r) {
-                if (keys.insert({int(r.g), r.model, r.variant, r.body}).second) lib.prewarmActor(r.g, r.model, in.style, r.variant, r.body);
+            const Lens lens = setLens(co, sd);
+            forEachMeshActor(co, in.seed, [&](const ActorDraw& a, const MeshRef& r) {
+                unsigned lod = actorLod(a, lens);
+                if (keys.insert({int(r.g), r.model, r.variant, r.body, lod}).second) lib.prewarmActor(r.g, r.model, in.style, r.variant, r.body, lod);
             });
         }
     }
     for (auto& k : keys) {
         if (cancelled()) return false;
-        lib.actor(ActorGroup(k.g), k.m, in.style, k.v, k.b);
+        lib.actor(ActorGroup(k.g), k.m, in.style, k.v, k.b, k.lod);
     }
     return true;
 }
@@ -202,9 +217,9 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
 
     // Static set.
     Instance si; si.variation = 0;
-    if (S.stat) f.add(S.stat, si);
-    if (S.statLamps) f.add(S.statLamps, si, false);
-    if (S.water) { Instance w; w.emissive = E.waterGlow; f.add(S.water, w, false); }
+    for (const GpuMesh* m : S.statChunks) f.add(m, si);
+    for (const GpuMesh* m : S.lampChunks) f.add(m, si, false);
+    for (const GpuMesh* m : S.waterChunks) { Instance w; w.emissive = E.waterGlow; f.add(m, w, false); }
     for (auto& p : S.inst) { Instance i; i.world = p.m; i.tint = p.tint; i.variation = p.var; f.add(p.mesh, i, p.shadow); }
 
     // Campfires (visits + permanent canyon fires).
@@ -282,7 +297,7 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
         }
         unsigned variant = meshVariant(a, in.seed);
         unsigned body = (a.group == ActorGroup::Cast && a.model >= 200) ? lastBody : 0;
-        const GpuMesh* m = lib.actor(a.group, a.model, in.style, variant, body);
+        const GpuMesh* m = lib.actor(a.group, a.model, in.style, variant, body, actorLod(a, f.lens));
         if (!m) continue;
         int off = int(f.bones.size());
         M4 root = a.root();

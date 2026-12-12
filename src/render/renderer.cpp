@@ -92,6 +92,8 @@ void Renderer::init(Gpu& g, int width, int height, int msaa) {
 
     sceneCB = g.buffer(sizeof(SceneCB), D3D11_BIND_CONSTANT_BUFFER, nullptr, true);
     postCB = g.buffer(sizeof(PostCB), D3D11_BIND_CONSTANT_BUFFER, nullptr, true);
+    drawLightsCB = g.buffer(sizeof(drawLightsSent) * 4, D3D11_BIND_CONSTANT_BUFFER, nullptr, true);
+    drawLightsKnown = false;
 
     D3D11_SAMPLER_DESC sd{}; sd.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT; sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_BORDER;
     sd.BorderColor[0] = sd.BorderColor[1] = sd.BorderColor[2] = sd.BorderColor[3] = 1; sd.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL; sd.MaxLOD = D3D11_FLOAT32_MAX;
@@ -180,7 +182,34 @@ void Renderer::ensureBones(size_t n) {
     boneSRV.Reset(); check(gpu->dev->CreateShaderResourceView(boneBuf.Get(), &sv, &boneSRV), "bone srv");
 }
 
-void Renderer::drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis, PassStat* stat) {
+void Renderer::setDrawLights(const FrameDesc& f, const std::vector<int>& order, size_t start, size_t end, bool everyLight) {
+    uint32_t list[49] = {};
+    if (everyLight) list[0] = 0xffffffffu;
+    else {
+        const size_t nl = std::min<size_t>(f.lights.size(), size_t(kMaxLights));
+        uint32_t n = 0;
+        for (size_t q = start; q < end && !everyLight; q++) if (drawBound[q * 4 + 3] < 0) everyLight = true;
+        if (everyLight) list[0] = 0xffffffffu;
+        else for (size_t i = 0; i < nl; i++) {
+            const PointLight& L = f.lights[i];
+            for (size_t q = start; q < end; q++) {
+                const float* s = &drawBound[q * 4];
+                float dx = L.pos.x - s[0], dy = L.pos.y - s[1], dz = L.pos.z - s[2], r = L.radius + s[3];
+                if (dx * dx + dy * dy + dz * dz <= r * r) { list[1 + n++] = uint32_t(i); break; }
+            }
+        }
+        if (!everyLight) list[0] = n;
+    }
+    const size_t used = list[0] == 0xffffffffu ? 1 : 1 + list[0];
+    if (drawLightsKnown && memcmp(list, drawLightsSent, used * sizeof(uint32_t)) == 0) return;
+    uint32_t rows[49][4] = {};
+    for (int r = 0; r < 49; r++) rows[r][0] = list[r];
+    gpu->upload(drawLightsCB.Get(), rows, sizeof rows);
+    memcpy(drawLightsSent, list, sizeof list);
+    drawLightsKnown = true;
+}
+
+void Renderer::drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis, PassStat* stat, bool lightLists) {
     auto* c = gpu->ctx.Get();
     c->IASetInputLayout(meshLayout.Get()); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     c->VSSetShader(vsMesh.Get(), nullptr, 0);
@@ -193,11 +222,21 @@ void Renderer::drawMeshes(const FrameDesc& f, const std::vector<int>& order, boo
         const DrawItem& d0 = f.draws[size_t(order[k])]; const GpuMesh* m = d0.mesh; bool dither = d0.inst.alpha < .999f; size_t start = k;
         while (k < order.size() && shown(k) && f.draws[size_t(order[k])].mesh == m && (f.draws[size_t(order[k])].inst.alpha < .999f) == dither) k++;
         c->PSSetShader(depthOnly ? (dither || m->cutout ? psDepthClip.Get() : nullptr) : psMesh.Get(), nullptr, 0);
+        if (!depthOnly) {
+            setDrawLights(f, order, start, k, !lightLists);
+            c->PSSetConstantBuffers(2, 1, drawLightsCB.GetAddressOf());
+        }
         ID3D11Buffer* vbs[2] = {m->vb, instanceVB.Get()};
         c->IASetVertexBuffers(0, 2, vbs, stride, off);
         c->IASetIndexBuffer(m->ib, DXGI_FORMAT_R32_UINT, 0);
         c->DrawIndexedInstanced(m->count, UINT(k - start), 0, 0, UINT(start));
-        if (stat) { stat->draws++; stat->tris += size_t(m->count / 3) * (k - start); stat->lampTris += size_t(m->lampCount / 3) * (k - start); }
+        if (stat) {
+            stat->draws++; stat->tris += size_t(m->count / 3) * (k - start); stat->lampTris += size_t(m->lampCount / 3) * (k - start);
+            if (!depthOnly) {
+                double nl = drawLightsSent[0] == 0xffffffffu ? double(std::min<size_t>(f.lights.size(), size_t(kMaxLights))) : double(drawLightsSent[0]);
+                stat->lightTris += nl * double(m->count / 3) * double(k - start);
+            }
+        }
     }
 }
 
@@ -273,14 +312,33 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
     if (useFrozenShadow) { svp[0] = frozenSvp[0]; svp[1] = frozenSvp[1]; }
 
     // Culling: a world-space bounding sphere per instance (in upload order) tested against each pass's frustum.
-    // Skinned actors are never culled - their bones, not the instance matrix, place them.
+    // A skinned actor's vertex is a weighted blend of its bind position carried by up to four of its 17 bones, so it
+    // lies inside the box around the mesh's bind box carried by each bone in turn (padded for byte-rounded weights).
     struct Sphere { V3 c; float r; };
     std::vector<Sphere> bound(order.size());
     for (size_t k = 0; k < order.size(); k++) {
         const DrawItem& d = f.draws[size_t(order[k])]; const M4& w = d.inst.world;
-        if (d.inst.boneOffset >= 0) { bound[k] = {{}, -1}; continue; }
+        if (d.inst.boneOffset >= 0) {
+            const size_t off = size_t(d.inst.boneOffset);
+            if (off + 17 > f.bones.size()) { bound[k] = {{}, -1}; continue; }
+            V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+            for (size_t b = 0; b < 17; b++) for (int q = 0; q < 8; q++) {
+                V3 p = w.point(f.bones[off + b].point({q & 1 ? d.mesh->hi.x : d.mesh->lo.x, q & 2 ? d.mesh->hi.y : d.mesh->lo.y, q & 4 ? d.mesh->hi.z : d.mesh->lo.z}));
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)}; hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            }
+            V3 mid = (lo + hi) * .5f;
+            bound[k] = {mid, length(hi - lo) * .5f + .1f + .01f * length(mid)};
+            continue;
+        }
         float sx = length(V3{w.m[0][0], w.m[1][0], w.m[2][0]}), sy = length(V3{w.m[0][1], w.m[1][1], w.m[2][1]}), sz = length(V3{w.m[0][2], w.m[1][2], w.m[2][2]});
         bound[k] = {w.point((d.mesh->lo + d.mesh->hi) * .5f), length(d.mesh->hi - d.mesh->lo) * .5f * std::max(sx, std::max(sy, sz))};
+    }
+    drawBound.resize(order.size() * 4);
+    for (size_t k = 0; k < order.size(); k++) {
+        // Padded for vertex-shader displacement (ocean and river swells on water meshes, the miniature boil).
+        const float pad = f.draws[size_t(order[k])].mesh->reflective ? 3.f : .5f;
+        drawBound[k * 4] = bound[k].c.x; drawBound[k * 4 + 1] = bound[k].c.y; drawBound[k * 4 + 2] = bound[k].c.z;
+        drawBound[k * 4 + 3] = bound[k].r < 0 ? -1.f : bound[k].r + pad;
     }
     auto cullMask = [&](const M4& m, std::vector<char>& vis) {
         float pl[6][4]; const float sg[6] = {1, -1, 1, -1, 0, -1}; const int ax[6] = {0, 0, 1, 1, 2, 2};
@@ -629,7 +687,7 @@ void Renderer::renderWipe(const FrameDesc& f, uint32_t frameIndex) {
     c->OMSetRenderTargets(1, hdrMS.rtv.GetAddressOf(), depthMS.dsv.Get()); c->OMSetDepthStencilState(dsRead.Get(), 0);
     ID3D11ShaderResourceView* srv[3] = {nullptr, shadow.srv.Get(), nullptr};
     c->PSSetShaderResources(0, 3, srv);
-    drawMeshes(f, order, false);
+    drawMeshes(f, order, false, nullptr, nullptr, false);
     c->PSSetShaderResources(0, 3, nullSRV);
     c->OMSetRenderTargets(0, nullptr, nullptr);
     c->ResolveSubresource(hdr.tex.Get(), 0, hdrMS.tex.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);

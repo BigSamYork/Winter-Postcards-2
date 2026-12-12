@@ -3,8 +3,9 @@
 
 namespace wp {
 
-std::string actorKey(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel) {
-    return "A" + std::to_string(int(g)) + "/" + std::to_string(model) + "/" + std::to_string(int(s)) + "/" + std::to_string(variant) + "/" + std::to_string(bodyModel);
+std::string actorKey(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel, unsigned lod) {
+    return "A" + std::to_string(int(g)) + "/" + std::to_string(model) + "/" + std::to_string(int(s)) + "/" + std::to_string(variant) + "/" + std::to_string(bodyModel) +
+           (lod ? "/L" + std::to_string(lod) : "");
 }
 
 Library::Library(Gpu& g) : gpu(g) {
@@ -68,14 +69,14 @@ const GpuMesh* Library::get(const std::shared_ptr<Entry>& e) {
     return e->future.get();
 }
 
-const GpuMesh* Library::actor(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel) {
-    return get(find(actorKey(g, model, s, variant, bodyModel), [=] { return buildActorMesh(g, model, s, variant, bodyModel); }, false));
+const GpuMesh* Library::actor(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel, unsigned lod) {
+    return get(find(actorKey(g, model, s, variant, bodyModel, lod), [=] { return buildActorMesh(g, model, s, variant, bodyModel, lod); }, false));
 }
 const GpuMesh* Library::mesh(const std::string& key, Style s, std::function<MeshData(Style)> build) {
     return get(find("M" + key + "/" + std::to_string(int(s)), [=] { return build(s); }, false));
 }
-void Library::prewarmActor(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel) {
-    find(actorKey(g, model, s, variant, bodyModel), [=] { return buildActorMesh(g, model, s, variant, bodyModel); }, true);
+void Library::prewarmActor(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel, unsigned lod) {
+    find(actorKey(g, model, s, variant, bodyModel, lod), [=] { return buildActorMesh(g, model, s, variant, bodyModel, lod); }, true);
 }
 void Library::prewarmMesh(const std::string& key, Style s, std::function<MeshData(Style)> build) {
     find("M" + key + "/" + std::to_string(int(s)), [=] { return build(s); }, true);

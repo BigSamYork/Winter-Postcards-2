@@ -44,6 +44,9 @@ struct SdfModel {
 
 // Polygonises the model in bind space and returns a skinned mesh (bone indices < 255).
 MeshData polygonize(const SdfModel& m);
+// Level-of-detail builds (src/art/actors.cpp, Library::actor lod > 0) coarsen every polygonize on this thread by this
+// factor (1: the cell each model asks for).
+extern thread_local float gSdfCellScale;
 
 // The model's signed distance at p (bind space), for placing accessories on its surface.
 float sdfEval(const SdfModel& m, V3 p);

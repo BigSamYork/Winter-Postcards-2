@@ -1140,7 +1140,7 @@ bool isParticleActor(ActorGroup g, unsigned model) {
     return (g == ActorGroup::Village && model == 25) || (g == ActorGroup::Cast && model == 18);
 }
 
-MeshData buildActorMesh(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel) {
+static MeshData buildActorMeshAt(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel) {
     switch (g) {
     case ActorGroup::Cast: {
         bool person = model <= 8 || (model >= 22 && model <= 24) || (model >= 36 && model <= 38);
@@ -1155,6 +1155,12 @@ MeshData buildActorMesh(ActorGroup g, unsigned model, Style s, unsigned variant,
     case ActorGroup::Rink: return rinkSkater(model, s);
     default: return {};
     }
+}
+
+MeshData buildActorMesh(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel, unsigned lod) {
+    struct Scale { float old; explicit Scale(float k) : old(gSdfCellScale) { gSdfCellScale = k; } ~Scale() { gSdfCellScale = old; } };
+    Scale scale(lod ? kActorLodCell : 1.f);
+    return buildActorMeshAt(g, model, s, variant, bodyModel);
 }
 
 } // namespace wp

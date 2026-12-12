@@ -286,6 +286,7 @@ static int bench(int argc, wchar_t** argv) {
     std::vector<double> cpu, total;
     std::map<std::string, double> passes; size_t tris = 0, draws = 0, meshes = 0;
     double sub[Renderer::SP_Count][3] = {};
+    double lightTris = 0; size_t lightCount = 0; std::vector<std::pair<double, float>> biggest;
     s.r->profiling = true;
     for (int i = 0; i < frames + 5; i++) {
         in.time = start + i / 60.0; in.frameIndex = uint32_t(i);
@@ -299,6 +300,8 @@ static int bench(int argc, wchar_t** argv) {
                 sub[p][0] += double(s.r->passStats[p].draws) / frames; sub[p][1] += double(s.r->passStats[p].tris) / frames;
                 sub[p][2] += double(s.r->passStats[p].lampTris) / frames;
             }
+            lightTris += s.r->passStats[Renderer::SP_MainColor].lightTris;
+            lightCount = std::min<size_t>(f.lights.size(), size_t(kMaxLights));
             if (csv) {
                 if (i == 5) { fprintf(csv, "frame,time,compose_ms,total_ms"); for (auto& [n, ms] : s.r->timings) fprintf(csv, ",%s", n); fprintf(csv, "\n"); }
                 fprintf(csv, "%d,%.4f,%.3f,%.3f", i - 5, in.time, cpu.back(), total.back());
@@ -308,8 +311,13 @@ static int bench(int argc, wchar_t** argv) {
         }
         if (i == 0) {
             std::set<const GpuMesh*> u; draws = f.draws.size();
-            for (auto& d : f.draws) { tris += d.mesh->count / 3; u.insert(d.mesh); }
+            std::map<const GpuMesh*, std::pair<double, int>> perMesh; std::set<const GpuMesh*> skinned;
+            for (auto& d : f.draws) {
+                tris += d.mesh->count / 3; u.insert(d.mesh); perMesh[d.mesh].first += d.mesh->count / 3; perMesh[d.mesh].second++;
+                if (d.inst.boneOffset >= 0) skinned.insert(d.mesh);
+            }
             meshes = u.size();
+            for (auto& [m, t] : perMesh) biggest.push_back({t.first, float(t.second) + (skinned.count(m) ? .5f : 0.f)});
         }
     }
     if (csv) fclose(csv);
@@ -317,6 +325,12 @@ static int bench(int argc, wchar_t** argv) {
     printf("submitted per pass (frame mean): draws, triangles, emissive-bulb share\n");
     for (int p = 0; p < Renderer::SP_Count; p++)
         printf("  %-12s %5.0f draws %7.3f M tris  bulbs %4.1f %%\n", Renderer::statName(p), sub[p][0], sub[p][1] / 1e6, sub[p][1] > 0 ? 100 * sub[p][2] / sub[p][1] : 0.);
+    printf("point lights per shaded triangle (main colour, triangle-weighted): %.1f of %zu\n", lightTris / std::max(sub[Renderer::SP_MainColor][1] * frames, 1.), lightCount);
+    std::sort(biggest.begin(), biggest.end(), [](auto& a, auto& b) { return a.first > b.first; });
+    printf("largest meshes (frame 0; triangles over all instances, instances, s = skinned):");
+    for (size_t q = 0; q < std::min<size_t>(biggest.size(), 8); q++)
+        printf("  %.0fk x%d%s", biggest[q].first / 1e3, int(biggest[q].second), biggest[q].second - std::floor(biggest[q].second) > .25f ? "s" : "");
+    printf("\n");
     for (auto& [n, ms] : passes) printf("  %-15s %6.2f ms\n", n.c_str(), ms);
     double avgCpu = mean(cpu), avg = mean(total);
     printf("compose %.2f ms; frame (compose+render+GPU) avg %.2f ms, median %.2f, p95 %.2f, p99 %.2f  => %.1f fps single, %.1f fps during fades\n",

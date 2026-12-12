@@ -48,7 +48,7 @@ public:
     void readTimings();
     // Draw calls and triangles submitted per pass by the last render(), after culling (D3D11; for wp-tool bench).
     enum StatPass { SP_Shadow0, SP_Shadow1, SP_ReflDepth, SP_ReflColor, SP_MainDepth, SP_MainColor, SP_Count };
-    struct PassStat { size_t draws = 0, tris = 0, lampTris = 0; };
+    struct PassStat { size_t draws = 0, tris = 0, lampTris = 0; double lightTris = 0; };
     PassStat passStats[SP_Count];
     static const char* statName(int i) {
         static const char* n[SP_Count] = {"shadow near", "shadow far", "refl depth", "refl colour", "main depth", "main colour"};
@@ -82,7 +82,14 @@ private:
     void createTargets();
     void ensureInstances(size_t n);
     void ensureBones(size_t n);
-    void drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis = nullptr, PassStat* stat = nullptr);
+    // Per-draw point-light lists (cbuffer DrawLights, b2; D3D11 only): the lights whose sphere reaches a draw's bounds,
+    // so a set chunk is shaded with the few lights near it instead of all of them.
+    ComPtr<ID3D11Buffer> drawLightsCB;
+    std::vector<float> drawBound;           // world bounding sphere per sorted draw (x, y, z, r; r < 0: unbounded)
+    uint32_t drawLightsSent[49] = {};       // the list last uploaded ([0] count, 0xffffffff: every light)
+    bool drawLightsKnown = false;
+    void setDrawLights(const FrameDesc& f, const std::vector<int>& order, size_t start, size_t end, bool everyLight);
+    void drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis = nullptr, PassStat* stat = nullptr, bool lightLists = true);
     void fullscreen(ID3D11PixelShader* ps, Target& dst, ID3D11ShaderResourceView* const* srvs, int nsrv, bool additive = false);
 #else
     struct Impl;
