@@ -33,6 +33,7 @@ struct SdfModel {
     std::function<Paint(V3, V3, const Paint&)> painter;
     // Convenience builders
     SdfPrim& capsule(V3 a, V3 b, float ra, float rb, int bone, Paint p, float blend = .02f, int bone2 = -1);
+    SdfPrim& cone(V3 a, V3 b, float ra, float rb, int bone, Paint p, float blend = .02f, int bone2 = -1, float round = .008f);
     SdfPrim& ellipsoid(V3 c, V3 r, int bone, Paint p, float blend = .02f, Q rot = {});
     SdfPrim& box(V3 c, V3 half, float round, int bone, Paint p, float blend = .01f, Q rot = {});
     SdfPrim& torus(V3 c, float R, float r, int bone, Paint p, float blend = .01f, Q rot = {});

@@ -32,12 +32,14 @@ BACKDROPS = {
     # The Lower Falls from Lookout Point in winter: the whole card but the spur in front (photo-first, like the
     # original's plates). The falls and the river are animated by the sky shader.
     'yellowstone': dict(src='yellowstone_lookout.jpg', crop=(0, 0, 3840, 1800), width=2560, sky=False,
-                        falls=[[(1930, 896), (2068, 892), (2062, 1080), (2054, 1300), (2040, 1410),
-                                (1862, 1410), (1868, 1240), (1884, 1060), (1910, 945)],
-                               [(1965, 864), (2125, 858), (2118, 896), (1945, 902)]],
-                        river=[[(1885, 1412), (1955, 1425), (1905, 1478), (1880, 1545), (1842, 1630),
-                                (1802, 1715), (1742, 1795), (1580, 1798), (1618, 1705), (1638, 1605),
-                                (1655, 1525), (1745, 1482), (1830, 1440)]]),
+                        # Tight active falling-water curtain strictly below the rock lip (y>=909 in 3840x1800) & inside ice walls
+                        falls=[[(1980, 909), (2064, 912), (2067, 990), (2061, 1080), (2052, 1260), (2031, 1380),
+                                (1869, 1380), (1869, 1230), (1882, 1080), (1920, 1012), (1956, 954)]],
+                        # Exact S-bend open-water river channel hugging only dark water & rapids (clear of snowbanks/shore ice)
+                        river=[[(1947, 1388), (1893, 1443), (1857, 1476), (1890, 1508), (1852, 1563),
+                                (1822, 1623), (1794, 1688), (1762, 1752), (1743, 1800),
+                                (1632, 1800), (1665, 1748), (1702, 1713), (1680, 1665), (1632, 1617),
+                                (1641, 1563), (1692, 1518), (1767, 1485), (1845, 1464), (1878, 1434), (1893, 1388)]]),
     # Session 10 backdrops (public domain / CC0):
     # 6  plate 5 (canyon overlook at night): Zion canyon walls in snow, moonlit against pure black night sky
     'zion_overlook': dict(src='zion_towers.jpg', crop=(0, 120, 3688, 1340), width=2048,

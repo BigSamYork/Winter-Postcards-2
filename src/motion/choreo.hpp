@@ -48,6 +48,15 @@ struct ElfTree {
     std::vector<ElfPiece> moving;   // pieces in an elf's hands this frame, with their current frames
 };
 
+struct DepotDecor {
+    bool active = false;
+    float eaveProgress = 0.f;      // 0..1 progressive full-length front roof eave lights & garland
+    float leftWinProgress = 0.f;   // 0..1 progressive 4-sided left window perimeter lights
+    float doorProgress = 0.f;      // 0..1 progressive doorway perimeter lights
+    float rightWinProgress = 0.f;  // 0..1 progressive 4-sided right window perimeter lights
+    float lampClock = 0.f;
+};
+
 struct ChoreoOut {
     Lens lens;
     std::vector<ActorDraw> actors;
@@ -59,6 +68,7 @@ struct ChoreoOut {
     V3 ladderFoot{}, ladderTop{}; bool ladderVisible = false;
     std::vector<ElfTree> elfTrees;
     std::vector<V3> yetiStars;   // seated stars (world) on Yeti cards
+    DepotDecor depotDecor;       // Plate 24 Evergreen Station progressive eave & window perimeter lights
 };
 
 void choreograph(const ChoreoIn& in, ChoreoOut& out);

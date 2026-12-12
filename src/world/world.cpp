@@ -77,7 +77,7 @@ bool World::prepare(const PostcardIn& in, double from, double to, const std::ato
     if (in.plate == 26 && (in.story == int(Story::Cutter) || in.story == int(Story::Sled))) {
         // Prewarmed lazily on compose (fast tiny ribbon mesh).
     }
-    if (in.plate == 20 || in.plate == 22 || in.plate == 4 || in.plate == 26 || in.plate == 29) prewarmElfTree(lib, in.style);
+    if (in.plate == 20 || in.plate == 22 || in.plate == 24 || in.plate == 4 || in.plate == 26 || in.plate == 29) prewarmElfTree(lib, in.style);
     struct Key { int g; unsigned m, v, b; bool operator<(const Key& o) const { return std::tie(g, m, v, b) < std::tie(o.g, o.m, o.v, o.b); } };
     std::set<Key> keys;
     ChoreoOut co; ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.seed = in.seed;
@@ -319,6 +319,8 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     V3 focus = count ? sum / float(count) : S.actionCenter;
     // The elves' fir and its decorations (Glacier card and visiting crews).
     for (auto& et : co.elfTrees) addElfTree(f, lib, in.style, et);
+    // Plate 24 Evergreen Station progressive eave & full window-perimeter elf decorations (Session 15 Item 5.1).
+    if (co.depotDecor.active) addDepotDecor(f, lib, in.style, co.depotDecor);
     // The Arctic Shore whale surfaces in the open lead behind the bears.
     if (in.plate == 23) addWhale(f, lib.mesh("whale", in.style, buildWhale), t, in.seed, E.waterLevel, mini);
     // Plate 26 snow tracks (docs/spec/scenes.md §4.10): cutter runners & horse hooves along the cutter road

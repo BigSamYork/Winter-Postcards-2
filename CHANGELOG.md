@@ -2,6 +2,25 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 15
+- **Character Anatomy & Glacier Lake (`docs/SESSION-15-PLAN.md` Items 1.1–1.3):**
+  - **Realistic Elf & Adult Butts/Hips ("Full Diaper" Fix):** Implemented flat-capped truncated cones (`SdfPrim::Cone` / `cappedCone`) in `src/art/sdf.hpp` & `src/art/sdf.cpp`; replaced hemispherical-bottom `capsule` hems with flat-bottomed `cone` (+ open-underside hollow cones) for Elf tunics, knit sweater overhangs, and long coats/robes/dresses/skirts, and tightened adult abdomen/pelvis/gluteal contours in `src/art/characters.cpp` to match the natural proportions of the children.
+  - **Smaller Glacier Elves Lake Waves (Plate 22):** Reduced Lake McDonald swell weight (`0.44 -> 0.24`) in `src/world/sets.cpp` and wired `lakeScale` directly to `v.bw.z` / `i.flow.z` with gentler chop/whitecap thresholds in `shaders/scene.hlsl`.
+  - **Yeti Arm Over-the-Top Tree Clearance (Plates 22, 4, 29):** Upgraded `polishYetiStarPlacement()` (`src/motion/choreo.cpp`, `studies/r1/s14/yeti-arm-motion-study.md`) with standing radial clearance, natural overhead torso stretch (`+0.20 m`), high upward-and-outward crane elbow pole, multi-point segment verification on upper arm & forearm, and over-the-top placement/withdrawal arcs.
+- **Nativity Scale & Banff Pedestrian Motion Study (Items 2.1–2.2):**
+  - **Larger Plate 4 Nativity:** Uniformly rescaled the Plate 4 Nativity tableau (`1.28x`, `+0.88 m` forward) around its shelter anchor (`src/motion/choreo.cpp`) so the stable, Holy Family, Magi, sheep, and walking donkey fill the foreground snow clearing cleanly.
+  - **Banff Avenue Street Walkers (`studies/r1/s15/banff-pedestrian-motion-study.md`):** Rewrote `addTownShoppers()` (`src/motion/choreo.cpp`) with strictly $C^1$-continuous closed-loop trajectories (stationary hidden-vestibule wrap buffers, zero-endpoint weave, smooth semicircular U-turns, and eased doorway pivots), eliminating all teleports and yaw snaps on Plates 11 & 25.
+- **Unified Elf-Decorated Hero Trees (Items 3.1–3.2):**
+  - Built reusable `elfDecoratedTree()` in `src/world/glacier.cpp` / `glacier.hpp` (fishbone needle-spray fir, slim crimson ribbon swags, 3D red & gold velvet bows, striped candy canes, glass baubles, golden bells, twinkling/blinking fairy lights, and glowing 5-point star) and applied it to **Grand Canyon (Plate 16)** and **Santa's Sleigh (Plate 5)** in `src/world/sets.cpp`.
+- **Sled Hill, Evergreen Station, Workshop & Yellowstone (Items 4.1, 5.1, 6.1, 7.1):**
+  - **Sled Hill Slope Pitch (Plate 26):** Fixed `Group::Village` / `village_art::Toboggan` identification in `src/motion/choreo.cpp`, pitched both toboggans flush along `sledSlopeY` (`rz(atan(dy))`), and aligned seated riders and tow cords to the sloped deck.
+  - **Evergreen Express Train Station Decorating (Plate 24):** Added `performExpressDepot()` (`src/motion/choreo.cpp`) and `addDepotDecor()` (`src/world/glacier.cpp`, `src/world/world.cpp`): elves climb and reposition the wooden ladder across 3 stations to string festive garland, velvet bows, and twinkling lights along the full front roof eave and the full 4-sided perimeters of both front windows and doorway.
+  - **Santa's Workshop Physical Toy Handoffs (Plate 33):** Replaced instant toy teleports in `performWorkshop()` with continuous physical two-elf handoffs (lift, reach, shared-contact transfer, smooth pull-in and turn-in-place) for both the Wooden Train and Rocking Horse.
+  - **Yellowstone Waterfall & S-Bend River (Plate 1):** Tightened the `falls` mask strictly below the narrow active whitewater brink and tightened the `river` mask to the dark open-water channel (`tools/make_backdrops.py`, `textures/backdrops/yellowstone_m.jpg`), and added a piecewise-cubic S-bend centerline spline (`ysRiverCenterX`) with curved RK2 advection and curvilinear currents in `shaders/scene.hlsl`.
+- **Snowy Owl Flight Motion Study & Anatomy (Item 8.1):**
+  - Completed `studies/r1/s15/owl-flight-motion-study.md`; placed prominent golden-amber eyes (dark eye-rings, glossy pupils, catchlights) and a sculpted curved hooked dark beak proud of the Owl head ellipsoid (`src/art/characters.cpp`).
+  - Overhauled Owl flight on Plate 14, sky crossings, and `WipeKind::Owl` (`src/motion/choreo.cpp`) with slow `1.25 Hz` asymmetric rowing wingbeat bursts alternating with `65%` silent outstretched shallow-dihedral glides, carpal wrist tuck on recovery upstroke, torso heave, gyro-stabilized level head, and realistic forward cruise speed.
+
 ### Session 14
 - **Critical Visual Bugs, Masking & Yellowstone (`docs/REMAINING-FIXES.md` Items 2.1–2.5):**
   - **Plate 2 Campfire & Global Audit:** Relocated Plate 2's visiting campfire from `(716, 581)` under `photoTree(731, 556)` into the open snowy clearing at `(455, 495)` (`src/show/show.cpp`, `src/motion/choreo.cpp`); audited all other campfires.

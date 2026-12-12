@@ -842,55 +842,57 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
     if (K.story) { chestR.x *= 1.04f; chestR.z *= 1.06f; }
     if (body == Body::AdultM && o.beard) { chestR.z *= 1.25f; chestR.x *= 1.08f; } // Santa's round belly
     m.ellipsoid(chestC, chestR, CHEST, coat, .05f * hs * bl).noiseAmp = K.clay;
-    float bellyR = (o.beard ? .19f : .145f) * hs * g * (o.sweater ? 1.09f : 1.0f);
-    auto& ab = m.capsule(j[PELVIS] + V3{0, .06f * hs, .01f * hs}, j[CHEST] + V3{0, .02f * hs, 0}, bellyR, bellyR * .96f, PELVIS, coat, .06f * hs * bl, CHEST);
+    float bellyR = (o.beard ? .19f : .136f) * hs * g * (o.sweater ? 1.06f : 1.0f);
+    // Keep abdomen capsule bottom high enough that its endcap stays above the crotch (prevents low bulbous rear on adults).
+    auto& ab = m.capsule(j[PELVIS] + V3{0, .095f * hs, .01f * hs}, j[CHEST] + V3{0, .02f * hs, 0}, bellyR, bellyR * .96f, PELVIS, coat, .055f * hs * bl, CHEST);
     ab.noiseAmp = K.clay;
     if (o.beard) m.ellipsoid(j[PELVIS] + V3{0, .16f * hs, .06f * hs}, V3{.21f, .2f, .2f} * hs, PELVIS, coat, .08f * hs);
-    float hipW = std::fabs(j[LHIP].x) + .056f * hs;
-    // Realistic anatomical pelvis & rear contour (eliminates the low-hanging bulbous "full diaper" bulge — Item 5.1):
-    // tighter waist-to-hip taper, raised crotch cutoff, and subtle paired left/right gluteal contours over LHIP/RHIP.
+    float hipW = std::fabs(j[LHIP].x) + .052f * hs;
+    // Realistic anatomical pelvis & rear contour (Session 15 Item 1.1): compact hip/pelvis with subtle paired left/right
+    // gluteal contours matching the clean proportions of the child models, never bulging downward like a diaper.
     Paint pelvP = (o.coatLong || isElf || o.lower == Lower::Robe || o.lower == Lower::Dress) ? coat : (o.sweater ? trousers : coat);
-    m.ellipsoid(j[PELVIS] + V3{0, .025f * hs, .004f * hs}, V3{hipW * g * (female ? 1.03f : .98f), .074f * hs, .086f * hs * g}, PELVIS, pelvP, .034f * hs * bl);
+    m.ellipsoid(j[PELVIS] + V3{0, .030f * hs, .005f * hs}, V3{hipW * g * (female ? 1.02f : .96f), .064f * hs, .076f * hs * g}, PELVIS, pelvP, .030f * hs * bl);
     for (int sd = -1; sd <= 1; sd += 2) {
         int hbone = sd < 0 ? LHIP : RHIP;
-        V3 gluteC{j[hbone].x * .86f, j[PELVIS].y + .005f * hs, j[PELVIS].z - .022f * hs};
-        m.ellipsoid(gluteC, V3{.066f * (female ? 1.08f : .96f), .068f, .064f * (female ? 1.06f : .95f)} * hs * g, hbone, pelvP, .026f * hs * bl);
+        V3 gluteC{j[hbone].x * .86f, j[PELVIS].y + .012f * hs, j[PELVIS].z - .018f * hs};
+        m.ellipsoid(gluteC, V3{.060f * (female ? 1.07f : .95f), .058f, .054f * (female ? 1.06f : .94f)} * hs * g, hbone, pelvP, .024f * hs * bl);
     }
-    // Naturally draping knit sweater overhang & ribbed waist hem stepping physically proud over the trousers (Item 5.1).
+    // Naturally draping knit sweater overhang using a FLAT-BOTTOMED truncated cone (zero bulbous dome below the ribbed hem!).
     if (o.sweater && !o.coatLong && o.lower != Lower::Robe && o.lower != Lower::Dress) {
-        float hemY = j[PELVIS].y - .058f * hs;
-        float topR = bellyR * 1.02f, botR = (hipW * 1.08f + .018f * hs) * g;
-        auto& drape = m.capsule({0, j[CHEST].y - .02f * hs, j[PELVIS].z + .004f * hs}, {0, hemY + .022f * hs, j[PELVIS].z + .004f * hs},
-                                topR, botR, PELVIS, coat, .035f * hs, CHEST);
-        drape.priority = .003f; drape.noiseAmp = K.clay + .002f * hs;
-        // Ribbed knit waist hem cuff draping naturally over the hip crest
-        auto& rib = m.torus({0, hemY + .014f * hs, j[PELVIS].z + .004f * hs}, botR * .96f, .020f * hs * g, PELVIS, coat, .009f * hs);
-        rib.priority = .0045f; rib.noiseAmp = .0015f * hs;
+        float hemY = j[PELVIS].y - .052f * hs;
+        float topR = bellyR * 1.01f, botR = (hipW * 1.04f + .014f * hs) * g;
+        auto& drape = m.cone({0, j[CHEST].y - .02f * hs, j[PELVIS].z + .004f * hs}, {0, hemY + .008f * hs, j[PELVIS].z + .004f * hs},
+                             topR, botR, PELVIS, coat, .026f * hs, CHEST, .008f * hs);
+        drape.priority = .003f; drape.noiseAmp = K.clay + .0015f * hs;
+        // Ribbed knit waist hem cuff forming the clean bottom border of the sweater
+        auto& rib = m.torus({0, hemY + .014f * hs, j[PELVIS].z + .004f * hs}, botR * .95f, .018f * hs * g, PELVIS, coat, .008f * hs);
+        rib.priority = .0045f; rib.noiseAmp = .0012f * hs;
     }
     // Shoulder caps.
     for (int s = 0; s < 2; s++) m.ellipsoid(j[s ? RSHOULDER : LSHOULDER] + V3{0, -.005f * hs, -.005f * hs}, V3{.062f, .06f, .062f} * hs * g * (o.sweater ? 1.08f : 1.0f), s ? RSHOULDER : LSHOULDER, coat, .045f * hs * bl);
-    // Decorative flared hanging elf tunic coat skirt, scalloped collar & brass bells (Item 4.3)!
+    // Decorative flared hanging elf tunic coat skirt: FLAT-BOTTOMED truncated cone + open interior underside so the hem
+    // hangs crisp & tailored above the thighs with ZERO bulbous dome below the fur trim (Session 15 Item 1.1)!
     if (isElf && !o.coatLong && o.lower != Lower::Robe && o.lower != Lower::Dress) {
-        float bottom = mix(j[LKNEE].y, j[LHIP].y, .28f);
-        float rTop = hipW * 1.04f * g, rBot = hipW * 1.48f * g;
-        auto& tunic = m.capsule({0, j[PELVIS].y + .03f * hs, j[PELVIS].z + .005f * hs}, {0, bottom + .02f * hs, j[PELVIS].z + .005f * hs},
-                                rTop, rBot, PELVIS, coat, .032f * hs);
+        float bottom = mix(j[LKNEE].y, j[LHIP].y, .30f);
+        float rTop = hipW * 1.02f * g, rBot = hipW * 1.38f * g;
+        auto& tunic = m.cone({0, j[PELVIS].y + .04f * hs, j[PELVIS].z + .005f * hs}, {0, bottom, j[PELVIS].z + .005f * hs},
+                             rTop, rBot, PELVIS, coat, .024f * hs, -1, .008f * hs);
         tunic.exclusive = true; tunic.priority = .003f; tunic.noiseAmp = K.clay;
-        // Hollow out interior underside gently so the flared elf coat visibly hangs free off the thighs without detaching hem!
-        auto& hollow = m.capsule({0, bottom - .015f * hs, j[PELVIS].z + .005f * hs}, {0, j[PELVIS].y - .05f * hs, j[PELVIS].z + .005f * hs},
-                                 rBot * .64f, rTop * .60f, PELVIS, coat, .010f * hs);
+        // Hollow out interior underside cleanly so the flared elf coat visibly hangs free off the thighs!
+        auto& hollow = m.cone({0, j[PELVIS].y - .03f * hs, j[PELVIS].z + .005f * hs}, {0, bottom - .04f * hs, j[PELVIS].z + .005f * hs},
+                              rTop * .60f, rBot * .76f, PELVIS, coat, .008f * hs, -1, .006f * hs);
         hollow.subtract = true;
         // Festive scalloped cream/gold trim along the flared elf coat hem with tiny golden jingle bells!
         V3 trimCol = o.coatTrim.x > 0 ? o.coatTrim : rgb(0xf4ead2);
-        auto& hemTrim = m.torus({0, bottom + .022f * hs, j[PELVIS].z + .005f * hs}, rBot * .98f, .022f * hs, PELVIS, P(trimCol, M_COTTON), .008f * hs);
+        auto& hemTrim = m.torus({0, bottom + .012f * hs, j[PELVIS].z + .005f * hs}, rBot * .96f, .020f * hs, PELVIS, P(trimCol, M_COTTON), .007f * hs);
         hemTrim.exclusive = true; hemTrim.priority = .005f;
         const int nPts = 8;
         for (int k = 0; k < nPts; k++) {
             float ang = TAU * k / nPts + .22f;
-            V3 tip{std::sin(ang) * rBot * 1.02f, bottom - .018f * hs, j[PELVIS].z + .005f * hs + std::cos(ang) * rBot * 1.02f};
-            auto& sc = m.ellipsoid(tip + V3{0, .024f * hs, 0}, V3{.032f, .036f, .024f} * hs, PELVIS, P(trimCol, M_FELT), .008f * hs);
+            V3 tip{std::sin(ang) * rBot * 1.00f, bottom - .016f * hs, j[PELVIS].z + .005f * hs + std::cos(ang) * rBot * 1.00f};
+            auto& sc = m.ellipsoid(tip + V3{0, .020f * hs, 0}, V3{.028f, .030f, .020f} * hs, PELVIS, P(trimCol, M_FELT), .007f * hs);
             sc.exclusive = true; sc.priority = .0055f;
-            auto& bll = m.ellipsoid(tip, V3{.014f, .014f, .014f} * hs, PELVIS, P(rgb(0xe8be46), M_GOLD), .004f * hs);
+            auto& bll = m.ellipsoid(tip, V3{.013f, .013f, .013f} * hs, PELVIS, P(rgb(0xe8be46), M_GOLD), .004f * hs);
             bll.exclusive = true; bll.priority = .0065f;
         }
         // Decorative scalloped jester-elf collar draped over the shoulders with tiny golden jingle bells!
@@ -913,19 +915,25 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
             cf.priority = .0055f;
         }
     }
-    // Coat skirt / robe / dress (skinned to the pelvis only).
+    // Coat skirt / robe / dress (skinned to the pelvis only) — FLAT-BOTTOMED truncated cone so hems end cleanly with ZERO
+    // protruding spherical bulge underneath (Session 15 Item 1.1)!
     if (o.coatLong || o.lower == Lower::Robe || o.lower == Lower::Dress || o.lower == Lower::Skirt) {
         bool full = o.lower == Lower::Robe || o.lower == Lower::Dress;
-        // Santa's coat (coatLong) ends at mid-thigh, so the knees show in profile: the skirt is rigid to the pelvis and a
-        // hem at the knee hid them, which read as a crouch.
-        float bottom = full ? j[LANKLE].y + .07f * hs : (o.lower == Lower::Skirt ? mix(j[LKNEE].y, j[LHIP].y, .12f) : mix(j[LKNEE].y, j[LHIP].y, o.coatLong ? .45f : .25f));
-        float rTop = hipW * .98f, rBot = full ? .27f * hs : .22f * hs;
+        float bottom = full ? j[LANKLE].y + .07f * hs : (o.lower == Lower::Skirt ? mix(j[LKNEE].y, j[LHIP].y, .12f) : mix(j[LKNEE].y, j[LHIP].y, o.coatLong ? .42f : .25f));
+        float rTop = hipW * .98f, rBot = full ? .255f * hs : .200f * hs;
         Paint pp = (o.lower == Lower::Skirt && !o.coatLong) ? trousers : coat;
         if (o.lower == Lower::Dress || o.lower == Lower::Robe) pp = coat;
-        auto& sk = m.capsule({0, j[PELVIS].y + .02f * hs, j[PELVIS].z + .02f * hs}, {0, bottom, j[PELVIS].z + .03f * hs}, rTop * g, rBot * g, PELVIS, pp, .05f * hs);
+        auto& sk = m.cone({0, j[PELVIS].y + .03f * hs, j[PELVIS].z + .012f * hs}, {0, bottom, j[PELVIS].z + .018f * hs},
+                          rTop * g, rBot * g, PELVIS, pp, .028f * hs, -1, .009f * hs);
         sk.exclusive = true; sk.noiseAmp = K.clay;
-        if (o.coatLong && o.coatTrim.x > 0) {  // fur hem (Santa)
-            auto& hem = m.torus({0, bottom + .015f * hs, j[PELVIS].z + .03f * hs}, rBot * g * .98f, .028f * hs, PELVIS, P(o.coatTrim, M_COTTON), .01f * hs);
+        if (!full) {
+            // Hollow underside so adult overcoats & skirts hang naturally open above the legs
+            auto& skHollow = m.cone({0, j[PELVIS].y - .03f * hs, j[PELVIS].z + .012f * hs}, {0, bottom - .04f * hs, j[PELVIS].z + .018f * hs},
+                                    rTop * g * .62f, rBot * g * .74f, PELVIS, pp, .008f * hs, -1, .006f * hs);
+            skHollow.subtract = true;
+        }
+        if (o.coatLong && o.coatTrim.x > 0) {  // fur hem (Santa / trimmed winter coats)
+            auto& hem = m.torus({0, bottom + .012f * hs, j[PELVIS].z + .018f * hs}, rBot * g * .96f, .024f * hs, PELVIS, P(o.coatTrim, M_COTTON), .008f * hs);
             hem.exclusive = true; hem.priority = .004f;
         }
     }
@@ -1841,19 +1849,27 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
     case Beast::Owl: {
         m.cell = .006f; m.weightSharpness = 1.f / .012f;
         Paint w = P(rgb(0xf4f2ec), M_FEATHER);
-        m.ellipsoid({0, -.01f, .02f}, {.11f, .15f, .12f}, 0, w, .04f * bl);
-        m.ellipsoid(j[2] + V3{0, .01f, -.02f}, V3{.085f, .08f, .08f} * (K.story ? 1.15f : 1.f), 2, w, .04f * bl);
-        m.ellipsoid({0, -.04f, -.16f}, {.06f, .015f, .09f}, 16, w, .02f);
+        const float hk = K.story ? 1.15f : 1.04f;
+        const V3 hc = j[2] + V3{0, .01f, -.02f};
+        const V3 hr = V3{.086f, .080f, .082f} * hk;
+        m.ellipsoid({0, -.01f, .02f}, {.11f, .145f, .12f}, 0, w, .04f * bl);
+        m.ellipsoid(hc, hr, 2, w, .035f * bl);
+        // Sculpted owl facial disc brow arches & subtle dark-edged orbital feathering
+        for (int sd = -1; sd <= 1; sd += 2) {
+            auto& disc = m.ellipsoid(hc + V3{sd * .034f * hk, .008f * hk, hr.z * .84f},
+                                     V3{.036f, .034f, .016f} * hk, 2, P(rgb(0xfaf8f2), M_FEATHER), .012f * bl);
+            disc.priority = .004f;
+        }
+        m.ellipsoid({0, -.04f, -.16f}, {.068f, .015f, .098f}, 16, w, .02f);
         for (int k = 0; k < 2; k++) {
             int a = 3 + k * 3;
             auto& up = m.capsule(j[a], j[a + 1], .045f, .035f, a, w, .03f, a + 1);
             up.noiseAmp = .002f;
             m.capsule(j[a + 1], j[a + 2] + (j[a + 2] - j[a + 1]) * .3f, .035f, .012f, a + 1, w, .02f, a + 2);
-            // Flight feathers: flattened slabs behind the wing bones.
+            // Flight feathers: broad owl wing slab with dark barring & dusky primary tips.
             V3 dir = normalize(j[a + 2] - j[a]);
-            auto& vane = m.box(mix(j[a], j[a + 2], .55f) + V3{0, -.005f, -.06f}, {.27f, .008f, .07f}, .006f, a + 1, w, .02f, fromTo({1, 0, 0}, dir * (k ? -1.f : 1.f)));
+            auto& vane = m.box(mix(j[a], j[a + 2], .55f) + V3{0, -.005f, -.06f}, {.27f, .008f, .072f}, .006f, a + 1, w, .02f, fromTo({1, 0, 0}, dir * (k ? -1.f : 1.f)));
             vane.bone2 = -1;
-            // Dark bars.
             for (int b = 0; b < 4; b++) {
                 auto& bar = m.box(mix(j[a], j[a + 2], .3f + b * .2f) + V3{0, 0, -.06f}, {.012f, .04f, .08f}, .004f, a + 1, P(rgb(0x4a4440), M_FEATHER), 0);
                 bar.paintOnly = true; bar.priority = .01f;
@@ -1863,14 +1879,31 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
             auto& sp = m.ellipsoid({(b % 3 - 1) * .05f, .05f - (b / 3) * .07f, -.1f}, {.012f, .008f, .02f}, 0, P(rgb(0x55504a), M_FEATHER), 0);
             sp.paintOnly = true; sp.priority = .01f;
         }
-        MeshData eyes; V3 hc = j[2] + V3{0, .01f, -.02f};
+        // Prominent golden-amber Snowy Owl eyes & curved hooked raptor beak placed cleanly PROUD of the scaled head surface (Session 15 Item 8.1)!
+        MeshData face;
         for (int sd = -1; sd <= 1; sd += 2) {
-            V3 c = hc + V3{sd * .032f, .01f, .07f}; float r = .015f;
-            eyes.sphere(M4::trs(c, {}, {r, r, r * .6f}), P(rgb(0xf2c230), M_EYE), 10, 8);
-            eyes.sphere(M4::trs(c + V3{0, 0, r * .45f}, {}, {r * .5f, r * .5f, r * .3f}), P(rgb(0x0b0b0b), M_EYE), 8, 6);
+            V3 c = hc + V3{sd * .033f * hk, .012f * hk, hr.z * .98f};
+            float r = .021f * hk;
+            // Charcoal feather eye-ring rim framing the vivid amber iris
+            face.sphere(M4::trs(c + V3{0, 0, -.003f * hk}, {}, {r * 1.18f, r * 1.15f, r * .62f}), P(rgb(0x1c1816), M_FEATHER), 12, 8);
+            // Bright golden-yellow owl iris
+            face.sphere(M4::trs(c, {}, {r, r, r * .72f}), P(rgb(0xf6c424), M_EYE), 14, 10);
+            // Glossy black pupil protruding slightly at front
+            face.sphere(M4::trs(c + V3{0, 0, r * .55f}, {}, {r * .56f, r * .56f, r * .36f}), P(rgb(0x090909), M_EYE), 10, 8);
+            // Crisp specular eye catchlight
+            face.sphere(M4::trs(c + V3{-.004f * hk, .005f * hk, r * .88f}, {}, V3{1, 1, 1} * (.0042f * hk)), P({3.f, 3.f, 3.f}, M_LAMP), 6, 4);
         }
-        eyes.cone(M4::trs(hc + V3{0, -.01f, .075f}, Q::rx(1.9f)), .01f, .02f, P(rgb(0x2a2420), M_GLOSSY), 8);
-        rigidParts[2].append(eyes, M4{});
+        // Curved hooked dark raptor beak (upper bill curving cleanly forward & down between the eyes, plus lower mandible)
+        const Paint beakP = P(rgb(0x1e1a18), M_GLOSSY);
+        std::vector<V3> upperBill = {
+            hc + V3{0, -.003f * hk, hr.z * .88f},
+            hc + V3{0, -.007f * hk, hr.z * 1.14f},
+            hc + V3{0, -.020f * hk, hr.z * 1.32f},
+            hc + V3{0, -.036f * hk, hr.z * 1.35f},
+        };
+        face.tube(upperBill, {.016f * hk, .013f * hk, .008f * hk, .0025f * hk}, beakP, 8);
+        face.cone(M4::trs(hc + V3{0, -.016f * hk, hr.z * .98f}, Q::rx(1.68f)), .011f * hk, .024f * hk, P(rgb(0x2e2824), M_GLOSSY), 8);
+        rigidParts[2].append(face, M4{});
         break;
     }
     case Beast::Lamb: {

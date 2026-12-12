@@ -217,11 +217,11 @@ PSIn VS_Mesh(VSIn v) {
     if (rigid && v.bi.y == 3 && fogParams.w < .5) {
         float shoreD = v.bw.x * 25.0;
         bool isLake = v.bw.z > 0.01;
-        float lakeScale = isLake ? 0.68 : 1.0;
-        float shoreAtt = smoothstep(0.0, isLake ? 1.4 : 5.5, shoreD) * lakeScale;
+        float lakeScale = isLake ? v.bw.z : 1.0;
+        float shoreAtt = smoothstep(0.0, isLake ? 1.6 : 5.5, shoreD) * lakeScale;
         float farAtt = smoothstep(2600.0, 260.0, -wp.z);
         float2 sl;
-        float4 wv = oceanWaves(wp.xz * (isLake ? 1.55 : 1.0), FTIME, shoreAtt, farAtt, 0, sl);
+        float4 wv = oceanWaves(wp.xz * (isLake ? 1.85 : 1.0), FTIME, shoreAtt, farAtt, 0, sl);
         wp += wv.xyz;
         wn = normalize(float3(-sl.x, 1.0, -sl.y));
     }
@@ -731,27 +731,27 @@ Surf material(PSIn i, float3 V) {
             float shoreD = i.flow.x * 25.0;
             float floeMask = saturate(i.flow.y);
             bool isLake = i.flow.z > 0.01;
-            float lakeScale = isLake ? 0.68 : 1.0;
-            float shoreAtt = smoothstep(0.0, isLake ? 1.4 : 5.5, shoreD) * lakeScale;
+            float lakeScale = isLake ? i.flow.z : 1.0;
+            float shoreAtt = smoothstep(0.0, isLake ? 1.6 : 5.5, shoreD) * lakeScale;
             float farAtt = smoothstep(2600.0, 260.0, -wp.z);
             float2 sl;
-            float4 wv = oceanWaves(wp.xz * (isLake ? 1.55 : 1.0), ft, shoreAtt, farAtt, fp, sl);
+            float4 wv = oceanWaves(wp.xz * (isLake ? 1.85 : 1.0), ft, shoreAtt, farAtt, fp, sl);
             float sc = mini ? 1.4 : 1.0;
             float chopFade = saturate(1.8 / (fp * 5.0) - 0.35);
             float foamTex = 0.5;
             if (tex) {
-                float tile1 = (isLake ? 1.6 : 2.4) * sc, tile2 = (isLake ? 4.2 : 6.5) * sc;
+                float tile1 = (isLake ? 1.4 : 2.4) * sc, tile2 = (isLake ? 3.8 : 6.5) * sc;
                 float2 u0 = wp.xz / float2(tile1 * 1.4, tile1) + float2(0.025, -0.09) * ft;
                 float2 u1 = wp.xz / float2(tile2, tile2 * 1.3) + float2(-0.018, -0.055) * ft + 0.41;
                 float2 dx0 = gWdx.xz / float2(tile1 * 1.4, tile1), dy0 = gWdy.xz / float2(tile1 * 1.4, tile1);
                 float2 dx1 = gWdx.xz / float2(tile2, tile2 * 1.3), dy1 = gWdy.xz / float2(tile2, tile2 * 1.3);
                 float4 t0 = matSurf.SampleGrad(wrapAniso, float3(u0, T_WATER), dx0, dy0);
                 float4 t1 = matSurf.SampleGrad(wrapAniso, float3(u1, T_WATER), dx1, dy1);
-                sl += ((t0.xy * 2 - 1) * (isLake ? 0.14 : 0.095) + (t1.xy * 2 - 1) * (isLake ? 0.10 : 0.072)) * chopFade;
+                sl += ((t0.xy * 2 - 1) * (isLake ? 0.085 : 0.095) + (t1.xy * 2 - 1) * (isLake ? 0.060 : 0.072)) * chopFade;
                 foamTex = t0.z * 0.6 + t1.z * 0.4;
             } else {
                 float4 g = vnoiseD(float3(wp.x * 0.7 + ft * 0.4, ft * 0.5, wp.z * 1.3 - ft * 1.1));
-                sl += g.xz * 0.08 * chopFade;
+                sl += g.xz * (isLake ? 0.05 : 0.08) * chopFade;
                 foamTex = g.w;
             }
             s.n = normalize(float3(-sl.x, 1.0, -sl.y));
@@ -759,15 +759,15 @@ Surf material(PSIn i, float3 V) {
             float crest = smoothstep(0.48, 0.88, wv.w) * farAtt;
             float3 deepSea = i.col.rgb * (isLake ? float3(1.25, 1.55, 1.85) : float3(0.55, 0.78, 0.92));
             float3 crestCol = isLake ? float3(0.16, 0.38, 0.48) : float3(0.09, 0.24, 0.28);
-            s.albedo = lerp(deepSea, crestCol, crest * 0.82);
+            s.albedo = lerp(deepSea, crestCol, crest * (isLake ? 0.58 : 0.82));
             // Windblown whitecaps on steeper swells + animated lapping surge & brash foam at the snow/ice shore.
             float slopeMag = length(sl);
-            float whitecap = smoothstep(isLake ? 0.15 : 0.24, isLake ? 0.34 : 0.48, slopeMag + crest * 0.24 + (foamTex - 0.5) * 0.36) * shoreAtt * smoothstep(900, 120, -wp.z);
+            float whitecap = smoothstep(isLake ? 0.20 : 0.24, isLake ? 0.40 : 0.48, slopeMag + crest * 0.20 + (foamTex - 0.5) * 0.32) * shoreAtt * smoothstep(900, 120, -wp.z);
             float lapWave = 0.5 + 0.5 * sin(shoreD * 3.4 - ft * 2.5 + vnoise(wp * 0.65) * 4.5);
-            float shoreBand = (1.0 - smoothstep(0.0, isLake ? 1.45 : 2.6, shoreD));
-            float shoreFoam = saturate(shoreBand * (0.60 + 0.65 * lapWave) * (0.50 + 0.85 * foamTex) + (1.0 - smoothstep(0.0, isLake ? 0.35 : 0.45, shoreD)) * 0.82);
+            float shoreBand = (1.0 - smoothstep(0.0, isLake ? 1.15 : 2.6, shoreD));
+            float shoreFoam = saturate(shoreBand * (0.52 + 0.55 * lapWave) * (0.50 + 0.85 * foamTex) + (1.0 - smoothstep(0.0, isLake ? 0.28 : 0.45, shoreD)) * 0.75);
             float floeLap = floeMask * (0.45 + 0.55 * foamTex) * (0.65 + 0.35 * sin(ft * 2.1 + wp.x * 1.4));
-            float foam = saturate(max(whitecap * 0.80, max(shoreFoam, floeLap)));
+            float foam = saturate(max(whitecap * (isLake ? 0.55 : 0.80), max(shoreFoam, floeLap)));
             s.foam = foam;
             s.albedo = lerp(s.albedo, float3(0.84, 0.89, 0.94), foam);
             s.n = normalize(lerp(s.n, float3(0, 1, 0), foam * 0.55));
@@ -1387,6 +1387,45 @@ float3 invAces(float3 y) {
     return (-b - sqrt(max(b * b - 4 * a * c, 0))) / (2 * a);
 }
 
+// Yellowstone Lower Falls river S-bend centerline x_c(uv.y) fitted directly to yellowstone_c.jpg (2560x1200):
+// Bend 1: plunge pool SW -> sharp WSW hook around upper snow spit -> Bend 2: wide left basin -> SE curve around
+// lower-left snowbank -> Bend 3: SW exit down the bottom whitewater rapids (Session 15 Item 7.1).
+float ysRiverCenterX(float y) {
+    // Smooth piecewise-cubic Hermite blend across 7 measured channel-center knots in uv.y in [0.76..1.00]
+    static const float ky[7] = { 0.768, 0.800, 0.826, 0.865, 0.896, 0.935, 0.996 };
+    static const float kx[7] = { 0.499, 0.490, 0.471, 0.451, 0.446, 0.456, 0.440 };
+    if (y <= ky[0]) return kx[0];
+    [unroll] for (int k = 0; k < 6; k++) {
+        if (y <= ky[k + 1]) {
+            float u = saturate((y - ky[k]) / (ky[k + 1] - ky[k]));
+            float s = u * u * (3.0 - 2.0 * u);
+            return lerp(kx[k], kx[k + 1], s);
+        }
+    }
+    return kx[6];
+}
+
+// Curved 3-phase Hann advection following the exact S-bend river tangent (2-step RK2 backtrack along centerline!)
+float3 backdropFlowRiver(float2 uv, float lenPx, float rate, float2 texel, float2 dx, float2 dy, float t) {
+    float c = t * rate;
+    float3 acc = 0;
+    float asp = texel.y / max(texel.x, 1e-6); // W / H (~2.133)
+    [unroll] for (int k = 0; k < 3; k++) {
+        float p = frac(c + k * 0.33333333);
+        float w = 0.5 - 0.5 * cos(6.2831853 * p);
+        float stepPx = lenPx * (p - 0.5);
+        // Step 1: local tangent at uv.y
+        float d1 = (ysRiverCenterX(uv.y + 0.004) - ysRiverCenterX(uv.y - 0.004)) / 0.008;
+        float2 t1 = normalize(float2(d1 * asp, 1.0)) * texel;
+        float2 mid = uv - t1 * (stepPx * 0.5);
+        // Step 2: midpoint tangent (RK2) so advected sample curves smoothly around each S-bend!
+        float d2 = (ysRiverCenterX(mid.y + 0.004) - ysRiverCenterX(mid.y - 0.004)) / 0.008;
+        float2 t2 = normalize(float2(d2 * asp, 1.0)) * texel;
+        acc += backdropTex.SampleGrad(linearClamp, uv - t2 * stepPx, dx, dy).rgb * w;
+    }
+    return acc * 0.66666667;
+}
+
 // Smooth 3-phase Hann-windowed photograph advection: 3 phases 120 deg apart with C1 cosine weights (constant sum = 1.5,
 // zero derivative at wrap boundaries) completely eliminate the periodic pulsing/jumping of 2-phase triangle blends.
 float3 backdropFlow3(float2 uv, float2 dir, float len, float rate, float2 dx, float2 dy, float t) {
@@ -1418,64 +1457,69 @@ float4 PS_Sky(SkyOut i) : SV_Target {
             if (an.x + an.y > .004) {
                 float t = FTIME, cardPx = 1 / backdropA.z;
                 float2 cuv = card / float2(1280, 600);
-                // River: curved tangent following the Yellowstone gorge bend + crisp downstream currents, sunlit glints & foam trails.
+                // River: curvilinear S-bend coordinates & RK2 tangent advection so every current, ripple & foam ribbon
+                // visibly curves around the snow spit, wide basin bend, lower snowbank hook, and rapids (Session 15 Item 7.1)!
                 if (an.x > .004) {
-                    float bendX = lerp(-0.62, -0.24, smoothstep(0.75, 0.99, cuv.y));
-                    float2 rDir = normalize(float2(bendX, 1.0)) * texel;
-                    float2 perp = float2(-rDir.y, rDir.x);
-                    float alongR = cuv.y * 1.15 - cuv.x * 0.45;
-                    float acrossR = cuv.x * 1.15 + cuv.y * 0.45;
-                    float2 rip = float2(0.85 * sin(2.1 * t + 210 * alongR + 1.8 * sin(34 * acrossR)),
-                                        0.38 * cos(1.65 * t + 42 * acrossR + 165 * alongR));
-                    float2 ruv = uv + rip * cardPx * texel * an.x * 0.95;
-                    float3 rFine = backdropFlow3(ruv, rDir, 15.0, 0.95, dx, dy, t);
-                    float3 rBroad = backdropFlow3(ruv, rDir, 28.0, 0.52, dx, dy, t + 0.19);
+                    float asp = W / max(H, 1.0);
+                    float xc = ysRiverCenterX(uv.y);
+                    float dxdy = (ysRiverCenterX(uv.y + 0.005) - ysRiverCenterX(uv.y - 0.005)) / 0.010;
+                    float2 tang = normalize(float2(dxdy * asp, 1.0));
+                    float2 norm = float2(-tang.y, tang.x);
+                    // Curvilinear channel coordinates: acrossR perpendicular to bent channel, alongR true arc-length downstream
+                    float acrossR = (uv.x - xc) * asp * tang.y;
+                    float alongR = (uv.y - 0.768) * (1.0 + 0.32 * abs(dxdy * asp)) + (uv.x - xc) * asp * tang.x * 0.35;
+                    float2 ripVec = norm * (0.75 * sin(2.1 * t + 195.0 * alongR + 1.8 * sin(48.0 * acrossR)))
+                                  + tang * (0.35 * cos(1.65 * t + 52.0 * acrossR + 155.0 * alongR));
+                    float2 ruv = uv + ripVec * cardPx * texel * an.x * 0.90;
+                    float3 rFine = backdropFlowRiver(ruv, 15.0, 0.95, texel, dx, dy, t);
+                    float3 rBroad = backdropFlowRiver(ruv, 26.0, 0.54, texel, dx, dy, t + 0.19);
                     float3 river = lerp(rFine, rBroad, 0.45);
-                    // Monotonic downstream ripples, aerated whitewater foam veins, and crisp cold-water glints.
-                    float n1 = fbm2(float2(acrossR * 72.0, alongR * 22.0 - t * 2.15));
-                    float n2 = fbm2(float2(acrossR * 135.0 + 3.7, alongR * 36.0 - t * 3.10));
-                    float foamVein = smoothstep(0.56, 0.80, n1 * 0.62 + n2 * 0.38);
-                    float plungeFoam = smoothstep(0.86, 0.72, cuv.y) * smoothstep(0.38, 0.72, n1);
+                    // Monotonic downstream ripples, aerated whitewater foam veins, and crisp cold-water glints following bends
+                    float n1 = fbm2(float2(acrossR * 76.0, alongR * 26.0 - t * 2.25));
+                    float n2 = fbm2(float2(acrossR * 140.0 + 3.7, alongR * 42.0 - t * 3.20));
+                    float foamVein = smoothstep(0.57, 0.80, n1 * 0.62 + n2 * 0.38);
+                    float plungeFoam = smoothstep(0.84, 0.77, uv.y) * smoothstep(0.38, 0.72, n1);
+                    float rapidsBoost = smoothstep(0.93, 0.99, uv.y) * smoothstep(0.45, 0.75, n2) * 0.28;
                     float glint = pow(saturate(n2 * 1.25 - 0.18), 5.0) * smoothstep(0.45, 0.78, n1);
                     if (TEX_ON) {
-                        float2 wuv = float2(acrossR * 28.0, alongR * 18.0 - t * 1.25);
-                        float wDetail = matSurf.SampleGrad(wrapAniso, float3(wuv, T_WATER), dx * 28, dy * 18).z;
-                        float wDetail2 = matSurf.SampleGrad(wrapAniso, float3(wuv * 1.9 + float2(0.31, -t * 0.65), T_WATER), dx * 50, dy * 34).z;
+                        float2 wuv = float2(acrossR * 30.0, alongR * 22.0 - t * 1.35);
+                        float wDetail = matSurf.SampleGrad(wrapAniso, float3(wuv, T_WATER), dx * 30, dy * 22).z;
+                        float wDetail2 = matSurf.SampleGrad(wrapAniso, float3(wuv * 1.9 + float2(0.31, -t * 0.70), T_WATER), dx * 52, dy * 38).z;
                         float shimmer = (wDetail * 0.6 + wDetail2 * 0.4 - 0.46) * 0.32;
                         river = saturate(river + shimmer * (0.28 + river));
                     }
-                    // Subtle cold steel-blue ripple modulation + bright aerated foam ribbons flowing downstream
                     river = saturate(river + float3(0.08, 0.11, 0.14) * (n1 - 0.48) * 0.55);
-                    river = lerp(river, float3(0.76, 0.82, 0.88), saturate(foamVein * 0.34 + plungeFoam * 0.42));
-                    river = saturate(river + float3(0.85, 0.90, 0.96) * glint * 0.45);
+                    river = lerp(river, float3(0.76, 0.82, 0.88), saturate(foamVein * 0.32 + plungeFoam * 0.42 + rapidsBoost));
+                    river = saturate(river + float3(0.85, 0.90, 0.96) * glint * 0.44);
                     ph.rgb = lerp(ph.rgb, river, an.x);
                 }
-                // Waterfall: gravity-accelerated 3-phase Hann cascade + crisp falling whitewater chutes + rising plunge mist.
+                // Waterfall: tightly bounded below the narrow brink lip (uv.y >= 0.505) with smooth brink ramp + gravity acceleration.
                 if (an.y > .004) {
-                    float dropFrac = saturate((cuv.y - 0.48) / 0.30);
-                    float gravBoost = 0.82 + 0.75 * sqrt(dropFrac + 0.08);
+                    float brinkRamp = smoothstep(0.504, 0.530, uv.y);
+                    float dropFrac = saturate((uv.y - 0.504) / 0.265);
+                    float gravBoost = (0.55 + 0.45 * brinkRamp) * (0.78 + 0.78 * sqrt(dropFrac + 0.06));
                     float2 fDir = float2(0, 1) * texel;
-                    float3 fFine = backdropFlow3(uv, fDir, 22.0 * gravBoost, 1.55, dx, dy, t);
-                    float3 fCoarse = backdropFlow3(uv, fDir, 38.0 * gravBoost, 0.88, dx, dy, t + 0.23);
+                    float3 fFine = backdropFlow3(uv, fDir, 20.0 * gravBoost, 1.55, dx, dy, t);
+                    float3 fCoarse = backdropFlow3(uv, fDir, 34.0 * gravBoost, 0.88, dx, dy, t + 0.23);
                     float3 falls = lerp(fFine, fCoarse, 0.46);
                     // High-contrast vertical surging water filaments & billowing aerated plumes (monotonic downward, zero loop jump)
-                    float chuteA = fbm2(float2(cuv.x * 165.0, cuv.y * 16.0 - t * 3.4 * gravBoost));
-                    float chuteB = fbm2(float2(cuv.x * 290.0 + 4.3, cuv.y * 26.0 - t * 4.8 * gravBoost));
+                    float chuteA = fbm2(float2(uv.x * 180.0, uv.y * 18.0 - t * 3.4 * gravBoost));
+                    float chuteB = fbm2(float2(uv.x * 310.0 + 4.3, uv.y * 28.0 - t * 4.8 * gravBoost));
                     float surge = (chuteA * 0.60 + chuteB * 0.40 - 0.46);
                     if (TEX_ON) {
-                        float2 s1 = float2(cuv.x * 58.0, cuv.y * 13.0 - t * (1.85 * gravBoost));
-                        float2 s2 = float2(cuv.x * 102.0 + 0.37, cuv.y * 22.0 - t * (2.65 * gravBoost));
-                        float st1 = matSurf.SampleGrad(wrapAniso, float3(s1, T_FALLS), dx * 58, dy * 13).z;
-                        float st2 = matSurf.SampleGrad(wrapAniso, float3(s2, T_FALLS), dx * 102, dy * 22).z;
+                        float2 s1 = float2(uv.x * 64.0, uv.y * 15.0 - t * (1.85 * gravBoost));
+                        float2 s2 = float2(uv.x * 112.0 + 0.37, uv.y * 24.0 - t * (2.65 * gravBoost));
+                        float st1 = matSurf.SampleGrad(wrapAniso, float3(s1, T_FALLS), dx * 64, dy * 15).z;
+                        float st2 = matSurf.SampleGrad(wrapAniso, float3(s2, T_FALLS), dx * 112, dy * 24).z;
                         surge = surge * 0.55 + (st1 * 0.58 + st2 * 0.42 - 0.47) * 0.65;
                     }
                     float lum = dot(falls, float3(0.299, 0.587, 0.114));
-                    falls = saturate(falls + surge * 0.42 * smoothstep(0.14, 0.68, lum));
+                    falls = saturate(falls + surge * 0.40 * smoothstep(0.14, 0.68, lum) * (0.45 + 0.55 * brinkRamp));
                     // Dynamic plunge-pool spray & billowing aerated white mist near the bottom of the drop
-                    float plunge = smoothstep(0.66, 0.77, cuv.y);
-                    float mist = fbm2(float2(cuv.x * 46.0 + t * 0.18, cuv.y * 28.0 + t * 0.55));
-                    falls = lerp(falls, float3(0.90, 0.93, 0.96), plunge * smoothstep(0.35, 0.78, mist) * 0.38);
-                    ph.rgb = lerp(ph.rgb, falls, an.y);
+                    float plunge = smoothstep(0.68, 0.77, uv.y);
+                    float mist = fbm2(float2(uv.x * 46.0 + t * 0.18, uv.y * 28.0 + t * 0.55));
+                    falls = lerp(falls, float3(0.90, 0.93, 0.96), plunge * smoothstep(0.35, 0.78, mist) * 0.36);
+                    ph.rgb = lerp(ph.rgb, falls, an.y * (0.30 + 0.70 * brinkRamp));
                 }
             }
             float3 photo = invAces(ph.rgb);
