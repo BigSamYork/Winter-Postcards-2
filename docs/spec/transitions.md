@@ -151,6 +151,10 @@ To keep actor wipes crisp, reliable, and free of awkward "peek-through" gaps (su
 
 ### 4.3 Santa's Sled Sweep Reveal
 
+> **Retired from the show's rotation in session 16** (`pickTransition`, `src/show/transitions.cpp`): measured on
+> Intel Iris Xe at 1920 x 900, its wipe pass and blend cost about 15 ms per fade frame, about 4 ms more than any
+> other actor wipe. It still renders in `wp-tool bench-wipe santa`, `transition` and `transition-batch wipes`.
+
 - **Visual Choreography:** Santa's sleigh—loaded with toys and pulled by reindeer—glides across the frame on a slight upward or sweeping diagonal arc (high-energy holiday showpiece). A sparkling golden stardust and snow-ribbon trail streams off the runners, acting as the feathered reveal edge for `src1`.
 - **Timing (3.2 s):**
 
@@ -227,7 +231,7 @@ Category | Target Share | Transitions Included
 
 **Gentle Atmospheric & Light** | ~50% | Whiteout Snowfall Surge, Frost Wipe, Christmas Bokeh Defocus, Candlelight Ember Dissolve, Classic Crossfade
 
-**3D Actor Wipes** | ~25% | Horse & Sleigh, Santa's Sled, Claudia Walk-Past, Screen-Sized Animals
+**3D Actor Wipes** | ~25% | Horse & Sleigh, Claudia Walk-Past, Screen-Sized Animals (Santa's Sled retired in session 16, §4.3)
 
 **Match-Cut & Tactile Postcard** | ~25% | Match-Cut Object Zoom (when anchors match), Postcard Slide-In, Storybook Page Turn, Golden Starburst, Snow Globe Shake, Gift-Wrap Ribbon
 

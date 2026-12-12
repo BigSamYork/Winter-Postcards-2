@@ -59,19 +59,19 @@ inline GaitProfile gaitProfileFor(int group, unsigned model, uint32_t seed, floa
     switch (pick) {
     case 0: // Brisk strider
         g.kind = GaitArchetype::Brisk;
-        g.counterYaw = 0.095f + 0.025f * r0; g.pelvicRoll = 0.034f; g.trunkLean = 0.042f;
+        g.counterYaw = 0.095f + 0.025f * r0; g.pelvicRoll = 0.034f; g.trunkLean = 0.022f;
         g.headScan = 0.11f; g.heelPitch = 0.28f; g.toePitch = 0.38f; break;
     case 1: // Leisurely stroller
         g.kind = GaitArchetype::Stroller;
-        g.counterYaw = 0.065f; g.pelvicRoll = 0.040f; g.trunkLean = 0.008f;
+        g.counterYaw = 0.065f; g.pelvicRoll = 0.040f; g.trunkLean = 0.0f;
         g.headScan = 0.24f + 0.08f * r1; g.heelPitch = 0.18f; g.toePitch = 0.24f; break;
     case 2: // Bundled snow-trudger
         g.kind = GaitArchetype::Trudger;
-        g.counterYaw = 0.075f; g.pelvicRoll = 0.046f; g.trunkLean = 0.030f;
+        g.counterYaw = 0.075f; g.pelvicRoll = 0.046f; g.trunkLean = 0.018f;
         g.headScan = 0.12f; g.heelPitch = 0.20f; g.toePitch = 0.30f; break;
     default: // Loaded / careful walker
         g.kind = GaitArchetype::Loaded;
-        g.counterYaw = 0.050f; g.pelvicRoll = 0.026f; g.trunkLean = 0.018f;
+        g.counterYaw = 0.050f; g.pelvicRoll = 0.026f; g.trunkLean = 0.010f;
         g.headScan = 0.09f; g.heelPitch = 0.16f; g.toePitch = 0.22f; break;
     }
     return g;

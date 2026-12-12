@@ -50,6 +50,7 @@ extern bool gSetStudy;
 struct SetSpray { V3 foot; float width = 10, height = 20; V3 drift{0, 0, 1}; float opacity = 1.f; };
 struct SetData {
     const GpuMesh* stat = nullptr;          // merged static geometry
+    const GpuMesh* statLamps = nullptr;     // its emissive bulbs (M_LAMP / M_BLINKLAMP), drawn without casting shadows
     const GpuMesh* water = nullptr;         // animated water/ice surface (optional)
     std::vector<SetInst> inst;
     std::vector<LightOut> lights;

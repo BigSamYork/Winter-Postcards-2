@@ -19,14 +19,21 @@ struct Rig{
     void begin(V left,V right,float squat,float lean,float twist,float look,float nod,float sway,float walking=0){
         auto& j=joints[id];auto& b=pose.bones;
         V hip=(j[3]+j[9])*.5f;
+        // Winter Postcards 2 (3D), session 16 (studies/r1/s16/gait-study.md): adults (head above 1.3 m, as
+        // walkStyle) stand and walk upright. The original's carriage crouch (squat up to 6 cm, plus 2.5 % of the
+        // hip height while walking) kept their stance knee bent ~38 deg through every step; a quarter of it is kept
+        // (stance knee ~15 deg). The reduction fades out by a 12 cm squat, so deliberate dips, sitting and
+        // crouching are unchanged, and the leg reach keeps ~16 deg of knee bend so a stance leg never locks.
+        const bool adult=j[2].y>=1.3f;
+        if(adult){float r=squat<=.06f?.75f*squat:.045f*sat(1-(squat-.06f)/.06f);squat-=r;}
         // A raised swing foot does not carry the pelvis. Leave some knee
         // flexion in reserve for the planted leg during weight transfer.
-        squat+=walking*.025f*(hip.y-j[17].y);
+        squat+=walking*(adult?.00625f:.025f)*(hip.y-j[17].y);
         V root{.014f*sway,hip.y-j[17].y-squat+mix(.5f,.12f,walking)*(left.y+right.y),-.12f*squat};
         Rot pelvis=ry(twist*.32f)*rz(.022f*sway)*rx(lean*.25f);
         const V feet[]={left,right};
         for(int k=0;k<2;k++){int f=3+6*k;V ankle=feet[k]-(j[17+k]-j[f+2]);V d=pelvis(j[f]-hip);
-            float x=root.x+d.x-ankle.x,z=root.z+d.z-ankle.z,leg=(len(j[f+1]-j[f])+len(j[f+2]-j[f+1]))*.996f;
+            float x=root.x+d.x-ankle.x,z=root.z+d.z-ankle.z,leg=(len(j[f+1]-j[f])+len(j[f+2]-j[f+1]))*(adult?.990f:.996f);
             root.y=std::min(root.y,ankle.y-d.y+std::sqrt(std::max(.0001f,leg*leg-x*x-z*z)));}
         b[0]=attach(hip,root,pelvis);b[1]=attach(j[1],b[0](j[1]),ry(twist)*rx(lean)*rz(sway*.017f));
         V neck=j[2]+V{0,-.04f,0};b[2]=attach(neck,b[1](neck),ry(look)*rx(nod));

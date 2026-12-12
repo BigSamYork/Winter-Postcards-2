@@ -106,6 +106,7 @@ void Renderer::init(Gpu& g, int width, int height, int msaa) {
 
     D3D11_RASTERIZER_DESC rd{}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE; rd.MultisampleEnable = TRUE;
     check(d.CreateRasterizerState(&rd, &rsSolid), "raster");
+    rd.ScissorEnable = TRUE; check(d.CreateRasterizerState(&rd, &rsScissor), "scissor raster"); rd.ScissorEnable = FALSE;
     rd.DepthBias = 800; rd.SlopeScaledDepthBias = 2.0f; rd.DepthBiasClamp = 0.01f; rd.MultisampleEnable = FALSE;
     check(d.CreateRasterizerState(&rd, &rsShadow), "shadow raster");
 
@@ -179,7 +180,7 @@ void Renderer::ensureBones(size_t n) {
     boneSRV.Reset(); check(gpu->dev->CreateShaderResourceView(boneBuf.Get(), &sv, &boneSRV), "bone srv");
 }
 
-void Renderer::drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis) {
+void Renderer::drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis, PassStat* stat) {
     auto* c = gpu->ctx.Get();
     c->IASetInputLayout(meshLayout.Get()); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     c->VSSetShader(vsMesh.Get(), nullptr, 0);
@@ -196,6 +197,7 @@ void Renderer::drawMeshes(const FrameDesc& f, const std::vector<int>& order, boo
         c->IASetVertexBuffers(0, 2, vbs, stride, off);
         c->IASetIndexBuffer(m->ib, DXGI_FORMAT_R32_UINT, 0);
         c->DrawIndexedInstanced(m->count, UINT(k - start), 0, 0, UINT(start));
+        if (stat) { stat->draws++; stat->tris += size_t(m->count / 3) * (k - start); stat->lampTris += size_t(m->lampCount / 3) * (k - start); }
     }
 }
 
@@ -226,6 +228,7 @@ void Renderer::stamp(int i) {
 void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderReuse reuse) {
     auto* c = gpu->ctx.Get();
     if (profiling) { stamp(0); c->Begin(qDisjoint.Get()); stamp(0); }
+    for (auto& ps : passStats) ps = {};
     // Sort draws by (dither, mesh) so instanced runs share state; shadow casters are picked via instance order.
     std::vector<int> order(f.draws.size());
     for (size_t i = 0; i < order.size(); i++) order[i] = int(i);
@@ -282,14 +285,19 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
     auto cullMask = [&](const M4& m, std::vector<char>& vis) {
         float pl[6][4]; const float sg[6] = {1, -1, 1, -1, 0, -1}; const int ax[6] = {0, 0, 1, 1, 2, 2};
         for (int p = 0; p < 6; p++) for (int q = 0; q < 4; q++) pl[p][q] = (p == 4 ? 0.f : m.m[3][q]) + sg[p] * m.m[ax[p]][q] + (p == 4 ? m.m[2][q] : 0.f);
+        // Normalize each plane once; drop degenerate ones (the infinite reversed-z projection has no far plane).
+        int np = 0;
+        for (int p = 0; p < 6; p++) {
+            float n = std::sqrt(pl[p][0] * pl[p][0] + pl[p][1] * pl[p][1] + pl[p][2] * pl[p][2]);
+            if (n < 1e-6f) continue;
+            for (int q = 0; q < 4; q++) pl[np][q] = pl[p][q] / n;
+            np++;
+        }
         vis.assign(order.size(), 1);
         for (size_t k = 0; k < order.size(); k++) {
             const Sphere& s = bound[k]; if (s.r < 0) continue;
-            for (int p = 0; p < 6; p++) {
-                float n = std::sqrt(pl[p][0] * pl[p][0] + pl[p][1] * pl[p][1] + pl[p][2] * pl[p][2]);
-                if (n < 1e-6f) continue;  // degenerate plane (the infinite reversed-z projection has no far plane)
-                if ((pl[p][0] * s.c.x + pl[p][1] * s.c.y + pl[p][2] * s.c.z + pl[p][3]) / n < -s.r) { vis[k] = 0; break; }
-            }
+            for (int p = 0; p < np; p++)
+                if (pl[p][0] * s.c.x + pl[p][1] * s.c.y + pl[p][2] * s.c.z + pl[p][3] < -s.r) { vis[k] = 0; break; }
         }
     };
 
@@ -336,10 +344,14 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
     std::vector<char> visMask;
     if (!useFrozenShadow) {
         c->RSSetState(rsShadow.Get()); c->OMSetDepthStencilState(dsShadow.Get(), 0); c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff);
+        c->IASetInputLayout(meshLayout.Get()); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        c->VSSetShader(vsShadow.Get(), nullptr, 0); c->PSSetShader(nullptr, nullptr, 0);
+        UINT stride[2] = {sizeof(Vertex), sizeof(GpuInstance)}, off[2] = {0, 0};
+        std::vector<int> casters; casters.reserve(order.size());
         for (int k = 0; k < 2; k++) {
             // Casters inside this cascade's box (instance index == position in sorted order).
             cullMask(svp[k], visMask);
-            std::vector<int> casters; casters.reserve(order.size());
+            casters.clear();
             for (size_t q = 0; q < order.size(); q++) if (visMask[q] && f.draws[size_t(order[q])].shadow) casters.push_back(int(q));
             ID3D11DepthStencilView* dsv = shadowDsv[k].Get();
             c->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1, 0);
@@ -347,9 +359,6 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
             D3D11_VIEWPORT v{0, 0, 2048, 2048, 0, 1}; c->RSSetViewports(1, &v);
             fillCB(svp[k], eye, false);
             // Draw caster runs (instance index == position in sorted order).
-            c->IASetInputLayout(meshLayout.Get()); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            c->VSSetShader(vsShadow.Get(), nullptr, 0); c->PSSetShader(nullptr, nullptr, 0);
-            UINT stride[2] = {sizeof(Vertex), sizeof(GpuInstance)}, off[2] = {0, 0};
             size_t j = 0;
             while (j < casters.size()) {
                 size_t s = j; const GpuMesh* m = f.draws[size_t(order[size_t(casters[j])])].mesh;
@@ -357,6 +366,7 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
                 ID3D11Buffer* vbs[2] = {m->vb, instanceVB.Get()}; c->IASetVertexBuffers(0, 2, vbs, stride, off);
                 c->IASetIndexBuffer(m->ib, DXGI_FORMAT_R32_UINT, 0);
                 c->DrawIndexedInstanced(m->count, UINT(j - s), 0, 0, UINT(casters[s]));
+                auto& ps = passStats[SP_Shadow0 + k]; ps.draws++; ps.tris += size_t(m->count / 3) * (j - s); ps.lampTris += size_t(m->lampCount / 3) * (j - s);
             }
         }
         c->RSSetState(rsSolid.Get());
@@ -368,8 +378,10 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
     }
     stamp(1);
 
+    // The sky is drawn after the opaque meshes (depth test against the cleared far plane: reversed-Z 0), so the sky
+    // shader only runs where no mesh covers a sample.
     auto drawSky = [&]() {
-        c->OMSetDepthStencilState(dsOff.Get(), 0); c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff);
+        c->OMSetDepthStencilState(dsRead.Get(), 0); c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff);
         c->IASetInputLayout(nullptr); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         c->VSSetShader(vsSky.Get(), nullptr, 0); c->PSSetShader(psSky.Get(), nullptr, 0); c->Draw(3, 0);
     };
@@ -377,13 +389,13 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
         c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff);
         // Depth pre-pass: the expensive material shader then runs once per visible pixel.
         c->OMSetRenderTargets(0, nullptr, dsv); c->OMSetDepthStencilState(dsWrite.Get(), 0);
-        drawMeshes(f, order, true, vis);
+        drawMeshes(f, order, true, vis, &passStats[reflectPass ? SP_ReflDepth : SP_MainDepth]);
         c->OMSetRenderTargets(1, &rtv, dsv); c->OMSetDepthStencilState(dsRead.Get(), 0);
         ID3D11ShaderResourceView* shSrv = useFrozenShadow ? shadowFrozen.srv.Get() : shadow.srv.Get();
         ID3D11ShaderResourceView* rfSrv = reflectPass ? nullptr : (useFrozenRefl ? reflFrozen.srv.Get() : reflection.srv.Get());
         ID3D11ShaderResourceView* srv[3] = {nullptr, shSrv, rfSrv};
         c->PSSetShaderResources(0, 3, srv);
-        drawMeshes(f, order, false, vis);
+        drawMeshes(f, order, false, vis, &passStats[reflectPass ? SP_ReflColor : SP_MainColor]);
         c->PSSetShaderResources(0, 3, nullSRV);
     };
     auto drawFlakes = [&]() {
@@ -413,15 +425,45 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
 
     // ---- planar reflection (ice / water)
     if (f.reflections && !useFrozenRefl) {
+        // Only ice and water pixels sample the reflection, at their own screen position plus a small bend, so the
+        // half-resolution pass is scissored to the screen rectangle of the reflective draws seen by the main view
+        // (with a margin for the bend). An empty rectangle: nothing reflective is in view.
+        D3D11_RECT sc{0, 0, LONG(W / 2), LONG(H / 2)};
+        {
+            cullMask(vp, visMask);
+            float u0 = 2, v0 = 2, u1 = -1, v1 = -1; bool all = false;
+            for (size_t k = 0; k < order.size() && !all; k++) {
+                const DrawItem& d = f.draws[size_t(order[k])];
+                if (!visMask[k] || !d.mesh->reflective) continue;
+                if (d.inst.boneOffset >= 0) { all = true; break; }
+                for (int q = 0; q < 8; q++) {
+                    V3 p = d.inst.world.point({q & 1 ? d.mesh->hi.x : d.mesh->lo.x, q & 2 ? d.mesh->hi.y : d.mesh->lo.y, q & 4 ? d.mesh->hi.z : d.mesh->lo.z});
+                    float cx = vp.m[0][0] * p.x + vp.m[0][1] * p.y + vp.m[0][2] * p.z + vp.m[0][3];
+                    float cy = vp.m[1][0] * p.x + vp.m[1][1] * p.y + vp.m[1][2] * p.z + vp.m[1][3];
+                    float cw = vp.m[3][0] * p.x + vp.m[3][1] * p.y + vp.m[3][2] * p.z + vp.m[3][3];
+                    if (cw < 1e-4f) { all = true; break; }   // reaches behind the eye
+                    float u = cx / cw * .5f + .5f, v = .5f - cy / cw * .5f;
+                    u0 = std::min(u0, u); u1 = std::max(u1, u); v0 = std::min(v0, v); v1 = std::max(v1, v);
+                }
+            }
+            if (!all) {
+                const float margin = .1f, rw = float(W / 2), rh = float(H / 2);
+                if (u1 < u0) sc = {0, 0, 0, 0};
+                else sc = {LONG(std::clamp(std::floor((u0 - margin) * rw), 0.f, rw)), LONG(std::clamp(std::floor((v0 - margin) * rh), 0.f, rh)),
+                           LONG(std::clamp(std::ceil((u1 + margin) * rw), 0.f, rw)), LONG(std::clamp(std::ceil((v1 + margin) * rh), 0.f, rh))};
+            }
+        }
         M4 R; R.m[1][1] = -1; R.m[1][3] = 2 * f.waterLevel;
         V3 reye{eye.x, 2 * f.waterLevel - eye.y, eye.z};
         float clr[4] = {0, 0, 0, 0}; c->ClearRenderTargetView(reflection.rtv.Get(), clr);
         c->ClearDepthStencilView(reflDepth.dsv.Get(), D3D11_CLEAR_DEPTH, 0, 0);
         c->OMSetRenderTargets(1, reflection.rtv.GetAddressOf(), reflDepth.dsv.Get());
         D3D11_VIEWPORT v{0, 0, float(W / 2), float(H / 2), 0, 1}; c->RSSetViewports(1, &v);
+        c->RSSetState(rsScissor.Get()); c->RSSetScissorRects(1, &sc);
         fillCB(vp * R, reye, true);
         cullMask(vp * R, visMask);
-        drawSky(); drawScene(true, reflection.rtv.Get(), reflDepth.dsv.Get(), &visMask);
+        drawScene(true, reflection.rtv.Get(), reflDepth.dsv.Get(), &visMask); drawSky();
+        c->RSSetState(rsSolid.Get());
         if (captureRefl) {
             c->OMSetRenderTargets(0, nullptr, nullptr);
             c->CopyResource(reflFrozen.tex.Get(), reflection.tex.Get());
@@ -439,7 +481,7 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
     c->ClearDepthStencilView(depthMS.dsv.Get(), D3D11_CLEAR_DEPTH, 0, 0);
     c->OMSetRenderTargets(1, hdrMS.rtv.GetAddressOf(), depthMS.dsv.Get());
     D3D11_VIEWPORT v{0, 0, float(W), float(H), 0, 1}; c->RSSetViewports(1, &v);
-    drawSky(); stamp(3); drawScene(false, hdrMS.rtv.Get(), depthMS.dsv.Get(), &visMask); stamp(4); drawFlakes(); stamp(5);
+    drawScene(false, hdrMS.rtv.Get(), depthMS.dsv.Get(), &visMask); stamp(3); drawSky(); stamp(4); drawFlakes(); stamp(5);
     c->OMSetRenderTargets(0, nullptr, nullptr);
     c->ResolveSubresource(hdr.tex.Get(), 0, hdrMS.tex.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
     stamp(6);
@@ -470,11 +512,20 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
     stamp(9);
     if (profiling) {
         c->End(qDisjoint.Get());
+        timingsPending = true;
+    }
+}
+
+void Renderer::readTimings() {
+    if (!timingsPending) return;
+    timingsPending = false;
+    auto* c = gpu->ctx.Get();
+    {
         D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
         while (c->GetData(qDisjoint.Get(), &dj, sizeof dj, 0) != S_OK) Sleep(0);
         UINT64 ts[10]{};
         for (int i = 0; i < 10; i++) while (c->GetData(qStamp[i].Get(), &ts[i], sizeof(UINT64), 0) != S_OK) Sleep(0);
-        static const char* names[] = {"shadows", "reflection", "sky", "meshes", "snow+particles", "resolve", "bloom", "dof", "composite"};
+        static const char* names[] = {"shadows", "reflection", "meshes", "sky", "snow+particles", "resolve", "bloom", "dof", "composite"};
         timings.clear();
         if (!dj.Disjoint) for (int i = 1; i < 10; i++) timings.push_back({names[i - 1], double(ts[i] - ts[i - 1]) * 1e3 / double(dj.Frequency)});
     }

@@ -2,6 +2,39 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 16
+- **Performance (`docs/PERFORMANCE-IMPROVEMENT-PLAN.md`, results in its "Session 16 results" section):**
+  - **Benchmark tooling first:** `bench` now reports the draws and triangles each pass submits (with the emissive-bulb
+    share), p95/p99 and an optional per-frame CSV; `bench-wipe` times outgoing card, incoming card, wipe and blend
+    apart with per-card GPU passes before/after 60 % and p95/p99. Both sleep on a D3D11 fence instead of spinning on
+    a query (the spin starved the integrated GPU of power), and read GPU timestamps after the wait.
+  - **Sky after the opaque meshes:** the sky shader runs only where no mesh covers a sample (main and reflection
+    passes): the sky pass fell from ~1.3 ms to ~0.07 ms on Ribbon Rink and from ~2.0 to ~0.5 ms on Santa's walk.
+  - **Bulbs cast no shadows:** a set's emissive bulbs (`M_LAMP` / `M_BLINKLAMP`, ~21 % of Ribbon Rink's triangles)
+    are split out of the static mesh into one drawn without shadow casting (`SetData::statLamps`).
+  - **Spheres without zero-area pole triangles** (`MeshData::sphere`): a fairy-light bulb is 20 triangles instead of
+    30, with identical pixels.
+  - **Reflection scissor:** the half-resolution planar reflection is drawn only inside the screen rectangle of the
+    visible ice and water (`GpuMesh::reflective`), exact because only those pixels sample it.
+  - **Frustum planes normalized once per pass** in the culling loop.
+  - **Backdrop builds no longer block the playing card** (`src/render/backdrop.cpp`): one slot per photo, built outside
+    the map lock (`call_once`). `wp-tool backdrop-wait`: a ready backdrop used to wait up to 2.2-5.0 s while the
+    preparer built others; now at most 1.5 ms.
+  - **Retired Santa's sled sweep** from the transition rotation: its wipe and blend cost ~15 ms per fade frame,
+    ~4 ms more than any other actor wipe (still available to `wp-tool`).
+  - Tried and dropped after interleaved A/B runs: screen-tile point-light culling (12 % slower on Santa's walk) and a
+    cached far shadow cascade (the 16 MiB depth copy cost ~2.8 ms, more than redrawing the casters).
+- **Glacier Elves lake without waves (Plate 22):** the Lake McDonald water is still again (no Gerstner swell, chop or
+  whitecaps), a calm mirror under the aurora; its bed lies deeper so no snow pokes through, and its grid is a quarter
+  of the triangles.
+- **Snowflake crystals near the lens:** whenever it snows, a few large six-armed stellar dendrites (side branches,
+  hexagonal centre plate, varied per flake) drift, flutter, spin and tumble 0.75-2.4 m in front of the camera, more of
+  them in heavier snow (`VS_Snow` / `PS_Snow`, all three backends).
+- **Upright adult walking (`studies/r1/s16/gait-study.md`, new `wp-tool gait`):** adults no longer walk in a crouch.
+  The original rigs carried them 5 cm low with the stance knee bent 37 deg; `Cast::Rig::begin` and `Village::walking`
+  now give adults back three quarters of that carriage crouch (deliberate dips, sitting and crouching unchanged) and
+  keep ~16 deg of knee bend in reserve. Stance knee median 37 -> 16.5 deg, pelvis 0.950 -> 0.984 of standing height,
+  extra trunk lean halved; held lanterns, parcels and cords follow the hands. `wp-tool study` is unchanged.
 ### Session 15
 - **Character Anatomy & Glacier Lake (`docs/SESSION-15-PLAN.md` Items 1.1–1.3):**
   - **Realistic Elf & Adult Butts/Hips ("Full Diaper" Fix):** Implemented flat-capped truncated cones (`SdfPrim::Cone` / `cappedCone`) in `src/art/sdf.hpp` & `src/art/sdf.cpp`; replaced hemispherical-bottom `capsule` hems with flat-bottomed `cone` (+ open-underside hollow cones) for Elf tunics, knit sweater overhangs, and long coats/robes/dresses/skirts, and tightened adult abdomen/pelvis/gluteal contours in `src/art/characters.cpp` to match the natural proportions of the children.

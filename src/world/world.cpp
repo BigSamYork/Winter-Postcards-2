@@ -203,6 +203,7 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     // Static set.
     Instance si; si.variation = 0;
     if (S.stat) f.add(S.stat, si);
+    if (S.statLamps) f.add(S.statLamps, si, false);
     if (S.water) { Instance w; w.emissive = E.waterGlow; f.add(S.water, w, false); }
     for (auto& p : S.inst) { Instance i; i.world = p.m; i.tint = p.tint; i.variation = p.var; f.add(p.mesh, i, p.shadow); }
 

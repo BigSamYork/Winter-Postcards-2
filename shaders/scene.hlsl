@@ -1535,11 +1535,36 @@ float4 PS_Sky(SkyOut i) : SV_Target {
 }
 
 // ------------------------------------------------------------------ snowfall
-struct FlakeOut { float4 pos : SV_Position; float2 uv : UV; float3 col : COLOR; float a : ALPHA; float depth : DEPTH; };
+// fx: kind (0 soft distant flake, 1 crystal near the lens), spin (rad), tumble squash (0..1), per-flake seed.
+struct FlakeOut { float4 pos : SV_Position; float2 uv : UV; float3 col : COLOR; float a : ALPHA; float depth : DEPTH; float4 fx : FLAKE; };
 FlakeOut VS_Snow(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
     FlakeOut o;
     float h1 = hash12(float2(iid, 1.7)), h2 = hash12(float2(iid, 9.1)), h3 = hash12(float2(iid, 4.3)), h4 = hash12(float2(iid, 7.7));
     float t = TIME;
+    float2 corner = float2((vid & 1) ? 1 : -1, (vid & 2) ? 1 : -1);
+    o.col = skyAmb.rgb * 1.6 + sunColor.rgb * .25;
+    // A few big six-armed crystals drift down close to the lens whenever it snows (more of them in heavier snow).
+    uint crystals = (uint)ceil(saturate(groundAmb.w) * 9.0);
+    if (iid < crystals) {
+        float d = lerp(0.75, 2.4, h3);
+        float top = lensP.y / lensP.x * d + 0.08, bottom = -(600 - lensP.y) / lensP.x * d - 0.08;
+        float speed = 0.28 + h4 * 0.2;
+        float y = lerp(top, bottom, frac(h2 + t * speed / (top - bottom)));
+        float spreadC = d * 640 / lensP.x;
+        float flutter = sin(t * (1.1 + h1) + h1 * 20) * 0.10 + sin(t * (2.3 + h2) + h4 * 13) * 0.035 + rimColor.w * t * 0.06;
+        float x = (frac(h1 + flutter / (2 * spreadC)) * 2 - 1) * spreadC;
+        float3 wpC = camPos.xyz + float3(x, y, -d);
+        float sizeC = (0.016 + 0.010 * h1) * (STYLE > .5 ? 1.25 : 1.0);
+        float4 cc = mul(viewProj, float4(wpC, 1));
+        cc.xy += corner * sizeC * lensP.x / float2(640, 300) * (cc.w / d);
+        o.pos = cc; o.uv = corner;
+        o.col = min(o.col * 1.8 + 0.06, 1.6);   // close to the lens, a crystal catches more of the light
+        o.a = saturate(groundAmb.w * 3.0) * 0.92;
+        o.depth = d;
+        float spinDir = h3 > .5 ? 1 : -1;
+        o.fx = float4(1, h1 * 6.2832 + t * (0.35 + 0.5 * h2) * spinDir, 0.55 + 0.45 * abs(cos(t * (0.6 + 0.5 * h4) + h1 * 9)), frac(h1 * 7.31 + h4));
+        return o;
+    }
     float zNear = 1.2, zFar = 55;
     float z = -lerp(zNear, zFar, h3 * h3);
     float spread = -z * 640 / lensP.x * 1.15;
@@ -1552,16 +1577,47 @@ FlakeOut VS_Snow(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
     float size = (0.006 + h4 * .012) * (STYLE > .5 ? 1.6 : 1.0);
     // Keep distant flakes around a pixel wide.
     size = max(size, -z / lensP.x * 1.1);
-    float2 corner = float2((vid & 1) ? 1 : -1, (vid & 2) ? 1 : -1);
     float4 c = mul(viewProj, float4(wp, 1));
     c.xy += corner * size * lensP.x / float2(640, 300) * (c.w / max(-z, .1)) ;
     o.pos = c; o.uv = corner;
-    o.col = skyAmb.rgb * 1.6 + sunColor.rgb * .25;
     o.a = saturate(groundAmb.w * 1.2) * smoothstep(zFar, zFar * .6, -z) * smoothstep(zNear, zNear + 2, -z);
     o.depth = -z;
+    o.fx = 0;
     return o;
 }
+// A stellar dendrite: six arms (hexagonal symmetry) with three pairs of 60-degree side branches and a hexagonal plate
+// at the centre, anti-aliased by the pixel footprint. seed varies the branch stations, lengths and arm width.
+float snowCrystal(float2 uv, float seed) {
+    float r = length(uv);
+    float px = max(fwidth(uv.x), fwidth(uv.y)) * 0.9 + 0.004;
+    float sector = 1.0471976;                                   // 60 degrees
+    float a6 = abs(frac(atan2(uv.y, uv.x) / sector + 0.5) - 0.5) * sector;
+    float2 p = float2(cos(a6), sin(a6)) * r;                    // x along the nearest arm, y across it
+    float w = 0.045 + 0.02 * seed;
+    float arm = (1 - smoothstep(w - px, w + px, p.y)) * (1 - smoothstep(0.93 - px, 0.93 + px, p.x));
+    float shape = arm;
+    [unroll] for (int k = 0; k < 3; k++) {
+        float s = 0.30 + 0.21 * k + 0.06 * (seed - 0.5), L = (0.30 - 0.075 * k) * (0.8 + 0.4 * frac(seed * 3.7 + k * 0.31));
+        float2 q = p - float2(s, 0), dir = float2(0.5, 0.8660254);
+        float d = length(q - dir * clamp(dot(q, dir), 0, L));
+        shape = max(shape, 1 - smoothstep(w * 0.8 - px, w * 0.8 + px, d));
+    }
+    float hexR = 0.15 + 0.05 * seed, hexD = dot(p, float2(0.8660254, 0.5));
+    float plate = 1 - smoothstep(hexR - px, hexR + px, hexD);
+    float rim = plate * smoothstep(hexR - 0.06 - px, hexR - 0.06 + px, hexD);
+    shape = max(shape, plate * 0.55 + rim * 0.45);
+    return saturate(shape) * (1 - smoothstep(0.97, 1.0, r));
+}
 float4 PS_Snow(FlakeOut i) : SV_Target {
+    if (i.fx.x > .5) {
+        float s = sin(i.fx.y), c = cos(i.fx.y);
+        float2 uv = float2(c * i.uv.x - s * i.uv.y, s * i.uv.x + c * i.uv.y);
+        uv.y /= max(i.fx.z, 0.2);                               // tumbling: the crystal foreshortens
+        float shape = snowCrystal(uv, i.fx.w);
+        float glow = 0.25 * (1 - smoothstep(0.0, 0.9, length(i.uv)));   // soft halo so it reads against dark sets
+        float a = saturate(shape + glow * shape + glow * 0.15) * i.a;
+        return float4(i.col * a, a);
+    }
     float r = length(i.uv); float a = smoothstep(1, .25, r) * i.a;
     return float4(i.col * a, a);
 }
