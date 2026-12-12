@@ -71,7 +71,7 @@ Only `render/` and `app/` touch the graphics API. `motion/`, `show/`, `world/` a
    (`sampleEasu` / `applyRcas`) when upscaling on Low and gentle native RCAS crispness on High.
 5. **Player** (`app/player_main.cpp`, `app/player.cpp`):
    - On startup (unless overridden by `/low`, `/medium`, `/high`), runs a fast offscreen benchmark on Ribbon Rink
-     (`15/13`) to select `Low`, `Medium` or `High` fidelity automatically; **L** / **M** / **H** and **Q** switch live.
+     (`15/13`) to select `Low`, `Medium` or `High` fidelity automatically; **L** / **M** / **U** and **Q** switch live.
    - It letterboxes the 1280:600 picture and sets `IDXGISwapChain2::SetMaximumFrameLatency(1)`.
    - It picks a per-tier dynamic render scale that keeps one postcard inside 85 % of a 60 Hz frame.
    - It draws the text overlay with Direct2D.

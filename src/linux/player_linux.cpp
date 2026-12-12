@@ -5,6 +5,7 @@
 #include "gl_loader.hpp"
 #include "../core/image.hpp"
 #include "../render/renderer.hpp"
+#include "../show/help.hpp"
 #include "../show/show.hpp"
 #include "../world/world.hpp"
 
@@ -260,6 +261,33 @@ int main(int argc, char** argv) {
         };
 
         auto last = Clock::now();
+        // H / F1: the help in a message box (keys, then the revision history). Esc: the same box asking
+        // "Are you sure you want to quit?"; returns true to quit. Without message boxes Esc quits at once.
+        auto helpBox = [&](bool quit) {
+            enum { Quit = 1, Close, Flip };
+            for (int page = 1;;) {
+                std::string msg = quit ? std::string(help::kQuitQuestion) + "\n\n" : std::string();
+                if (page == 1) {
+                    msg += std::string("Winter Postcards 2, version ") + help::kVersion + "\n\n";
+                    for (auto& k : help::kKeys) if (!k.needsOverlay) msg += std::string(k.keys) + ":  " + k.what + "\n";
+                } else {
+                    msg += std::string("Revision history (version ") + help::kVersion + "; the full history is CHANGELOG.md)\n\n";
+                    for (auto& r : help::kHistory) msg += std::string(r.when) + ":  " + r.what + "\n";
+                }
+                SDL_MessageBoxButtonData buttons[3]; int n = 0;
+                if (quit) buttons[n++] = {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, Quit, "Quit"};
+                buttons[n++] = {quit ? Uint32(SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT)
+                                     : Uint32(SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT),
+                                Close, quit ? "Keep watching" : "Close"};
+                buttons[n++] = {0, Flip, page == 1 ? "Revision history" : "Keys"};
+                SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, win, quit ? "Quit Winter Postcards 2?" : "Winter Postcards 2 help",
+                                       msg.c_str(), n, buttons, nullptr};
+                int hit = Close;
+                if (SDL_ShowMessageBox(&box, &hit) != 0) return quit;
+                if (hit == Flip) { page = 3 - page; continue; }
+                return hit == Quit;
+            }
+        };
         bool running = true;
         while (running) {
             SDL_Event ev;
@@ -267,11 +295,12 @@ int main(int argc, char** argv) {
                 if (ev.type == SDL_QUIT) running = false;
                 else if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
                     SDL_Keycode k = ev.key.keysym.sym;
-                    if (k == SDLK_ESCAPE) running = false;
+                    if (k == SDLK_ESCAPE) { if (helpBox(true)) running = false; last = Clock::now(); }
+                    else if (k == SDLK_h || k == SDLK_F1) { helpBox(false); last = Clock::now(); }
                     else if (k == SDLK_s) targetStyle = (targetStyle == Style::Storybook) ? Style::Miniature : Style::Storybook;
                     else if (k == SDLK_l) { quality = Quality::Low; renderer.setQuality(quality); plannedKeys.clear(); outgoingFrozen = false; }
                     else if (k == SDLK_m) { quality = Quality::Medium; renderer.setQuality(quality); plannedKeys.clear(); outgoingFrozen = false; }
-                    else if (k == SDLK_h) { quality = Quality::High; renderer.setQuality(quality); plannedKeys.clear(); outgoingFrozen = false; }
+                    else if (k == SDLK_u) { quality = Quality::High; renderer.setQuality(quality); plannedKeys.clear(); outgoingFrozen = false; }
                     else if (k == SDLK_q) { quality = Quality((int(quality) + 1) % 3); renderer.setQuality(quality); plannedKeys.clear(); outgoingFrozen = false; }
                     else if (k == SDLK_SPACE || k == SDLK_RIGHT) pendingCue = true;
                     else if (k == SDLK_n || k == SDLK_PAGEDOWN) pendingCut = true;

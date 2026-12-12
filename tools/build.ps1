@@ -74,6 +74,10 @@ if (Test-Path $fxc) {
 } else { Write-Host "fxc not found: the shaders will be compiled at run time" }
 [IO.File]::WriteAllLines((Join-Path $root "out\obj\shaders.rc"), [string[]]$rcLines)
 
+$version = (Get-Content (Join-Path $root "VERSION") -TotalCount 1).Trim()
+if (-not (Select-String -Path (Join-Path $root "src\version.h") -SimpleMatch "#define WP_VERSION `"$version`"" -Quiet)) {
+    throw "src\version.h WP_VERSION does not match VERSION ($version)"
+}
 & rc.exe /nologo /i out\obj /fo out\obj\player.res src\player.rc
 if ($LASTEXITCODE) { throw "rc failed" }
 & rc.exe /nologo /i out\obj /d WP_TOOL /fo out\obj\tool.res src\player.rc

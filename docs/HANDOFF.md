@@ -9,8 +9,8 @@ clean by Windows Defender.
   - **Startup benchmark (`player_main.cpp`, `wp-tool auto-bench`):** runs a bounded offscreen hardware test on Ribbon Rink
     (`15/13` at `1280 x 600` Medium settings; instant `Low` fast-path on software WARP / Basic Render Driver) and selects
     `High` (`<= 11.0 ms` / `>= 90 fps`), `Medium` (`11.0-28.5 ms` / `35-90 fps`), or `Low` (`> 28.5 ms` / `< 35 fps`).
-    Manual live keys **L**, **M**, **H** and **Q** (cycle) switch non-blockingly via `targetQuality`; `/low`, `/medium`,
-    `/high`, `/auto` override on the command line.
+    Manual live keys **L**, **M**, **U** (Ultra/High) and **Q** (cycle) switch non-blockingly via `targetQuality`; `/low`,
+    `/medium`, `/high`, `/auto` override on the command line (keeping **H** for Help from `session-18-help`).
   - **Compile-time specialized D3D11 mesh shaders (`PS_MeshLow`, `PS_Mesh`, `PS_MeshHigh`):** avoids Intel Iris Xe
     SIMD16->SIMD8 register pressure on Medium (`0.0000` MAE pixel parity, `18.81 ms` median on `15/13` @ `1280 x 600`)
     while dead-code-eliminating unused branches on Low.
@@ -28,6 +28,17 @@ clean by Windows Defender.
     - **New lights & crispness:** `kMaxLights = 80`, storefront/cottage window-spill snow pools, mantel candlesticks &
       hearth floor bounce, dynamic actor-carried lights (lanterns, sleigh, cutter, locomotive headlamp/firebox, coaches),
       `8x` MSAA (when supported), `2 x 4096^2` 16-tap soft shadows, `16x` anisotropic filtering, and native RCAS.
+
+## Session 18: help and the quit question (`session-18-help`, forked from `session-17` at `61a6379`)
+- **H / F1** opens the help card (version, build date, keys, upcoming transitions), then the revision history, then
+  closes. **Esc** asks "Are you sure you want to quit?" over the same card (Y/Enter quit, N/Esc stay, H page). Content:
+  `src/show/help.hpp` (shared, ASCII only because MSVC builds without `/utf-8`); version: `src/version.h` (also used by
+  `src/player.rc`; `tools/build.ps1` checks it against `VERSION`). Windows draws it with `Overlay::drawCard`, which
+  shrinks the card to fit the picture; macOS uses its caption; Linux uses SDL message boxes (modal: the show waits and
+  there is no one-minute close until the GL port gets a text overlay).
+  - **When a session ends, add its line to `help::kHistory`** (and bump `src/version.h` with `VERSION`).
+  - Verified on Windows by posting keys to a `/w` window and capturing it (help pages, quit card, cancel, Y quits,
+    `/s` still exits on Esc). The macOS and Linux changes are not built here; CI builds Linux.
 
 ## Session 17 (`session-17`, forked from `main` at `d73c619`)
 - **Worst card (plate 11) performance:** spatial chunks for set, bulbs and water; per-draw point-light lists
