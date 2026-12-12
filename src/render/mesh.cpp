@@ -231,6 +231,8 @@ void GpuMesh::upload(Gpu& gpu, const MeshData& d) {
     count = uint32_t(d.i.size());
     MeshData tmp; tmp.v = d.v; tmp.computeBounds(); lo = tmp.lo; hi = tmp.hi;
     cutout = std::any_of(d.v.begin(), d.v.end(), [](const Vertex& x) { return x.c[3] == M_PHOTOTREE; });
+    lampCount = 0;
+    for (size_t t = 0; t + 2 < d.i.size(); t += 3) { uint8_t m = d.v[d.i[t]].c[3]; if (m == M_LAMP || m == M_BLINKLAMP) lampCount += 3; }
 }
 
 void GpuMesh::release() {

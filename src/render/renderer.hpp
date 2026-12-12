@@ -44,6 +44,14 @@ public:
     // GPU pass timings (ms) of the last render() when profiling is on (synchronous; for tools).
     bool profiling = false;
     std::vector<std::pair<const char*, double>> timings;
+    // Draw calls and triangles submitted per pass by the last render(), after culling (D3D11; for wp-tool bench).
+    enum StatPass { SP_Shadow0, SP_Shadow1, SP_ReflDepth, SP_ReflColor, SP_MainDepth, SP_MainColor, SP_Count };
+    struct PassStat { size_t draws = 0, tris = 0, lampTris = 0; };
+    PassStat passStats[SP_Count];
+    static const char* statName(int i) {
+        static const char* n[SP_Count] = {"shadow near", "shadow far", "refl depth", "refl colour", "main depth", "main colour"};
+        return i >= 0 && i < SP_Count ? n[i] : "?";
+    }
     // Material textures (on unless WP_NO_TEXTURES is set: the procedural-only look, for A/B comparisons).
     bool textures = true;
 
@@ -71,7 +79,7 @@ private:
     void createTargets();
     void ensureInstances(size_t n);
     void ensureBones(size_t n);
-    void drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis = nullptr);
+    void drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis = nullptr, PassStat* stat = nullptr);
     void fullscreen(ID3D11PixelShader* ps, Target& dst, ID3D11ShaderResourceView* const* srvs, int nsrv, bool additive = false);
 #else
     struct Impl;

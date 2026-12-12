@@ -179,7 +179,7 @@ void Renderer::ensureBones(size_t n) {
     boneSRV.Reset(); check(gpu->dev->CreateShaderResourceView(boneBuf.Get(), &sv, &boneSRV), "bone srv");
 }
 
-void Renderer::drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis) {
+void Renderer::drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis, PassStat* stat) {
     auto* c = gpu->ctx.Get();
     c->IASetInputLayout(meshLayout.Get()); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     c->VSSetShader(vsMesh.Get(), nullptr, 0);
@@ -196,6 +196,7 @@ void Renderer::drawMeshes(const FrameDesc& f, const std::vector<int>& order, boo
         c->IASetVertexBuffers(0, 2, vbs, stride, off);
         c->IASetIndexBuffer(m->ib, DXGI_FORMAT_R32_UINT, 0);
         c->DrawIndexedInstanced(m->count, UINT(k - start), 0, 0, UINT(start));
+        if (stat) { stat->draws++; stat->tris += size_t(m->count / 3) * (k - start); stat->lampTris += size_t(m->lampCount / 3) * (k - start); }
     }
 }
 
@@ -226,6 +227,7 @@ void Renderer::stamp(int i) {
 void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderReuse reuse) {
     auto* c = gpu->ctx.Get();
     if (profiling) { stamp(0); c->Begin(qDisjoint.Get()); stamp(0); }
+    for (auto& ps : passStats) ps = {};
     // Sort draws by (dither, mesh) so instanced runs share state; shadow casters are picked via instance order.
     std::vector<int> order(f.draws.size());
     for (size_t i = 0; i < order.size(); i++) order[i] = int(i);
@@ -357,6 +359,7 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
                 ID3D11Buffer* vbs[2] = {m->vb, instanceVB.Get()}; c->IASetVertexBuffers(0, 2, vbs, stride, off);
                 c->IASetIndexBuffer(m->ib, DXGI_FORMAT_R32_UINT, 0);
                 c->DrawIndexedInstanced(m->count, UINT(j - s), 0, 0, UINT(casters[s]));
+                auto& ps = passStats[SP_Shadow0 + k]; ps.draws++; ps.tris += size_t(m->count / 3) * (j - s); ps.lampTris += size_t(m->lampCount / 3) * (j - s);
             }
         }
         c->RSSetState(rsSolid.Get());
@@ -377,13 +380,13 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
         c->OMSetBlendState(bsOpaque.Get(), nullptr, 0xffffffff);
         // Depth pre-pass: the expensive material shader then runs once per visible pixel.
         c->OMSetRenderTargets(0, nullptr, dsv); c->OMSetDepthStencilState(dsWrite.Get(), 0);
-        drawMeshes(f, order, true, vis);
+        drawMeshes(f, order, true, vis, &passStats[reflectPass ? SP_ReflDepth : SP_MainDepth]);
         c->OMSetRenderTargets(1, &rtv, dsv); c->OMSetDepthStencilState(dsRead.Get(), 0);
         ID3D11ShaderResourceView* shSrv = useFrozenShadow ? shadowFrozen.srv.Get() : shadow.srv.Get();
         ID3D11ShaderResourceView* rfSrv = reflectPass ? nullptr : (useFrozenRefl ? reflFrozen.srv.Get() : reflection.srv.Get());
         ID3D11ShaderResourceView* srv[3] = {nullptr, shSrv, rfSrv};
         c->PSSetShaderResources(0, 3, srv);
-        drawMeshes(f, order, false, vis);
+        drawMeshes(f, order, false, vis, &passStats[reflectPass ? SP_ReflColor : SP_MainColor]);
         c->PSSetShaderResources(0, 3, nullSRV);
     };
     auto drawFlakes = [&]() {

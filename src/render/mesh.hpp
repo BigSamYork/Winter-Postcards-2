@@ -117,6 +117,7 @@ struct GpuMesh {
     uint32_t count = 0;
     V3 lo{}, hi{};
     bool cutout = false;   // has alpha-tested pixels (M_PHOTOTREE): the depth pre-pass must run the clip shader
+    uint32_t lampCount = 0; // indices in emissive bulb triangles (M_LAMP / M_BLINKLAMP); D3D11 only, for wp-tool bench
     void upload(Gpu& gpu, const MeshData& d);
     void release();
 };

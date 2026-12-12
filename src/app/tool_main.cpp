@@ -237,12 +237,22 @@ static int sheet(int argc, wchar_t** argv) {
     return 0;
 }
 
+// Percentile of a sample (p in 0..100); same convention as the original median/p95 (index n * p / 100).
+static double pct(std::vector<double> v, double p) {
+    if (v.empty()) return 0;
+    std::sort(v.begin(), v.end());
+    return v[std::min(v.size() - 1, size_t(double(v.size()) * p / 100.0))];
+}
+static double mean(const std::vector<double>& v) { double s = 0; for (double x : v) s += x; return v.empty() ? 0 : s / double(v.size()); }
+static FILE* openCsv(const wchar_t* path) { FILE* f = nullptr; return _wfopen_s(&f, path, L"w") == 0 ? f : nullptr; }
+
 static int bench(int argc, wchar_t** argv) {
-    // bench <story> <plate> [style] [w] [h] [msaa] [frames] [start time, s]
+    // bench <story> <plate> [style] [w] [h] [msaa] [frames] [start time, s] [per-frame csv]
     int story = _wtoi(argv[2]), plate = _wtoi(argv[3]);
     Style st = argc > 4 && _wtoi(argv[4]) ? Style::Miniature : Style::Storybook;
     int w = argc > 5 ? _wtoi(argv[5]) : 1920, h = argc > 6 ? _wtoi(argv[6]) : 900, msaa = argc > 7 ? _wtoi(argv[7]) : 4, frames = argc > 8 ? _wtoi(argv[8]) : 120;
     double start = argc > 9 ? _wtof(argv[9]) : 10.0;
+    FILE* csv = argc > 10 ? openCsv(argv[10]) : nullptr;
     Studio s(w, h, msaa);
     printf("GPU: %s, %dx%d, MSAA %d, %s\n", s.gpu.warp ? "WARP" : "hardware", w, h, msaa, styleName(st));
     PostcardIn in; in.story = story; in.plate = plate; in.seed = 12345; in.style = st; in.evening = 300; in.showKey = 7;
@@ -254,6 +264,7 @@ static int bench(int argc, wchar_t** argv) {
     auto sync = [&] { s.gpu.ctx->End(q.Get()); BOOL done = FALSE; while (s.gpu.ctx->GetData(q.Get(), &done, sizeof done, 0) != S_OK) Sleep(0); };
     std::vector<double> cpu, total;
     std::map<std::string, double> passes; size_t tris = 0, draws = 0, meshes = 0;
+    double sub[Renderer::SP_Count][3] = {};
     s.r->profiling = true;
     for (int i = 0; i < frames + 5; i++) {
         in.time = start + i / 60.0; in.frameIndex = uint32_t(i);
@@ -262,6 +273,16 @@ static int bench(int argc, wchar_t** argv) {
         if (i >= 5) {
             cpu.push_back((b - a) * 1e3); total.push_back((c - a) * 1e3);
             for (auto& [n, ms] : s.r->timings) passes[n] += ms / frames;
+            for (int p = 0; p < Renderer::SP_Count; p++) {
+                sub[p][0] += double(s.r->passStats[p].draws) / frames; sub[p][1] += double(s.r->passStats[p].tris) / frames;
+                sub[p][2] += double(s.r->passStats[p].lampTris) / frames;
+            }
+            if (csv) {
+                if (i == 5) { fprintf(csv, "frame,time,compose_ms,total_ms"); for (auto& [n, ms] : s.r->timings) fprintf(csv, ",%s", n); fprintf(csv, "\n"); }
+                fprintf(csv, "%d,%.4f,%.3f,%.3f", i - 5, in.time, cpu.back(), total.back());
+                for (auto& [n, ms] : s.r->timings) fprintf(csv, ",%.3f", ms);
+                fprintf(csv, "\n");
+            }
         }
         if (i == 0) {
             std::set<const GpuMesh*> u; draws = f.draws.size();
@@ -269,13 +290,15 @@ static int bench(int argc, wchar_t** argv) {
             meshes = u.size();
         }
     }
-    printf("draw items %zu, unique meshes %zu, triangles %.2f M\n", draws, meshes, tris / 1e6);
+    if (csv) fclose(csv);
+    printf("draw items %zu, unique meshes %zu, triangles %.2f M (main-view input, frame 0)\n", draws, meshes, tris / 1e6);
+    printf("submitted per pass (frame mean): draws, triangles, emissive-bulb share\n");
+    for (int p = 0; p < Renderer::SP_Count; p++)
+        printf("  %-12s %5.0f draws %7.3f M tris  bulbs %4.1f %%\n", Renderer::statName(p), sub[p][0], sub[p][1] / 1e6, sub[p][1] > 0 ? 100 * sub[p][2] / sub[p][1] : 0.);
     for (auto& [n, ms] : passes) printf("  %-15s %6.2f ms\n", n.c_str(), ms);
-    std::sort(total.begin(), total.end());
-    double avgCpu = 0; for (double v : cpu) avgCpu += v; avgCpu /= cpu.size();
-    double avg = 0; for (double v : total) avg += v; avg /= total.size();
-    printf("compose %.2f ms; frame (compose+render+GPU) avg %.2f ms, median %.2f, p95 %.2f  => %.1f fps single, %.1f fps during fades\n",
-           avgCpu, avg, total[total.size() / 2], total[total.size() * 95 / 100], 1000 / avg, 1000 / (2 * avg));
+    double avgCpu = mean(cpu), avg = mean(total);
+    printf("compose %.2f ms; frame (compose+render+GPU) avg %.2f ms, median %.2f, p95 %.2f, p99 %.2f  => %.1f fps single, %.1f fps during fades\n",
+           avgCpu, avg, pct(total, 50), pct(total, 95), pct(total, 99), 1000 / avg, 1000 / (2 * avg));
     return 0;
 }
 
@@ -884,8 +907,9 @@ static int transitionBatch(int argc, wchar_t** argv) {
     return 0;
 }
 
-// bench-wipe <id|name> [style] [w] [h] [msaa] [frames]: measures GPU + CPU frame time during an actor wipe fade
-// (both live postcards + foreground actor wipe pass + PS_Blend).
+// bench-wipe <id|name> [style] [w] [h] [msaa] [frames] [per-frame csv]: measures GPU + CPU frame time during a fade
+// (Deer 2/4 -> Ribbon Rink 15/13: outgoing card, incoming card, foreground actor wipe pass, PS_Blend), waiting for the GPU
+// between stages. The outgoing card freezes its shadows and reflection after 60 % progress, as in the player.
 static int benchWipe(int argc, wchar_t** argv) {
     char keyBuf[64]{}; WideCharToMultiByte(CP_UTF8, 0, argv[2], -1, keyBuf, sizeof keyBuf, nullptr, nullptr);
     int tid = parseTransition(keyBuf);
@@ -893,6 +917,7 @@ static int benchWipe(int argc, wchar_t** argv) {
     Style st = argc > 3 && _wtoi(argv[3]) ? Style::Miniature : Style::Storybook;
     int w = argc > 4 ? _wtoi(argv[4]) : 1280, h = argc > 5 ? _wtoi(argv[5]) : 600;
     int msaa = argc > 6 ? _wtoi(argv[6]) : 4, frames = argc > 7 ? _wtoi(argv[7]) : 60;
+    FILE* csv = argc > 8 ? openCsv(argv[8]) : nullptr;
 
     Studio s(w, h, msaa);
     printf("bench-wipe %s (%s), %dx%d MSAA %d, %s\n", transitionName(Transition(tid)), s.gpu.warp ? "WARP" : "hardware", w, h, msaa, styleName(st));
@@ -904,20 +929,28 @@ static int benchWipe(int argc, wchar_t** argv) {
     D3D11_QUERY_DESC qd{D3D11_QUERY_EVENT, 0}; ComPtr<ID3D11Query> q; check(s.gpu.dev->CreateQuery(&qd, &q), "query");
     auto sync = [&] { s.gpu.ctx->End(q.Get()); BOOL done = FALSE; while (s.gpu.ctx->GetData(q.Get(), &done, sizeof done, 0) != S_OK) Sleep(0); };
 
-    std::vector<double> cardsMs, wipeMs, blendMs, totalMs;
+    std::vector<double> outMs, inMs, wipeMs, blendMs, totalMs, totalEarly, totalLate, captureMs;
+    // Mean GPU pass times per card: [outgoing, incoming][before 60 %, after 60 %].
+    std::map<std::string, double> pass[2][2]; int passN[2] = {};
     bool frozen = false;
+    s.r->profiling = true;
+    if (csv) fprintf(csv, "frame,progress,outgoing_reuse,outgoing_ms,incoming_ms,wipe_ms,blend_ms,total_ms\n");
     for (int i = 0; i < frames + 5; ++i) {
         float u = 0.08f + 0.84f * float(i % std::max(frames, 1)) / float(std::max(frames, 1));
         in0.time = 14.0 + u * 3.2; in1.time = 14.0 + u * 3.2;
         RenderReuse outReuse = RenderReuse::None;
         if (u > 0.6f) { outReuse = frozen ? RenderReuse::Frozen : RenderReuse::Capture; frozen = true; }
         else frozen = false;
+        const int late = u > 0.6f ? 1 : 0;
         double t0 = now();
         FrameDesc f0, f1;
         s.world->compose(f0, in0); s.r->render(f0, 0, uint32_t(i), outReuse);
-        s.world->compose(f1, in1); s.r->render(f1, 1, uint32_t(i));
         sync();
         double t1 = now();
+        auto t0Passes = s.r->timings;
+        s.world->compose(f1, in1); s.r->render(f1, 1, uint32_t(i));
+        sync();
+        double t2 = now();
         TransitionParams tr; tr.id = tid; tr.progress = u; tr.seed = 42.f; tr.style = st; tr.time = float(300.0 + u * 3.2);
         if (isActorWipe(Transition(tid))) {
             FrameDesc wf; float edgeX = 0.5f, soft = 0.085f;
@@ -928,20 +961,40 @@ static int benchWipe(int argc, wchar_t** argv) {
             tr.hasWipe = true;
         }
         sync();
-        double t2 = now();
+        double t3 = now();
         s.r->presentOffscreen(tr);
         sync();
-        double t3 = now();
+        double t4 = now();
         if (i >= 5) {
-            cardsMs.push_back((t1 - t0) * 1e3);
-            wipeMs.push_back((t2 - t1) * 1e3);
-            blendMs.push_back((t3 - t2) * 1e3);
-            totalMs.push_back((t3 - t0) * 1e3);
+            outMs.push_back((t1 - t0) * 1e3); inMs.push_back((t2 - t1) * 1e3);
+            wipeMs.push_back((t3 - t2) * 1e3); blendMs.push_back((t4 - t3) * 1e3);
+            totalMs.push_back((t4 - t0) * 1e3);
+            (late ? totalLate : totalEarly).push_back(totalMs.back());
+            if (outReuse == RenderReuse::Capture) captureMs.push_back(totalMs.back());
+            for (auto& [n, ms] : t0Passes) pass[0][late][n] += ms;
+            for (auto& [n, ms] : s.r->timings) pass[1][late][n] += ms;
+            passN[late]++;
+            if (csv) fprintf(csv, "%d,%.4f,%s,%.3f,%.3f,%.3f,%.3f,%.3f\n", i - 5, u,
+                             outReuse == RenderReuse::None ? "live" : outReuse == RenderReuse::Capture ? "capture" : "frozen",
+                             outMs.back(), inMs.back(), wipeMs.back(), blendMs.back(), totalMs.back());
         }
     }
-    auto med = [](std::vector<double> v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
-    printf("  two cards median %.2f ms | wipe pass median %.2f ms | blend median %.2f ms | total %.2f ms (%.1f fps)\n",
-           med(cardsMs), med(wipeMs), med(blendMs), med(totalMs), 1000.0 / std::max(med(totalMs), 0.01));
+    if (csv) fclose(csv);
+    auto line = [](const char* name, const std::vector<double>& v) {
+        printf("  %-9s median %7.2f  p95 %7.2f  p99 %7.2f ms\n", name, pct(v, 50), pct(v, 95), pct(v, 99));
+    };
+    line("outgoing", outMs); line("incoming", inMs); line("wipe", wipeMs); line("blend", blendMs); line("total", totalMs);
+    line("<= 60 %", totalEarly); line("> 60 %", totalLate);
+    if (!captureMs.empty()) printf("  capture frames: max %.2f ms (%zu)\n", *std::max_element(captureMs.begin(), captureMs.end()), captureMs.size());
+    printf("  GPU passes (ms)    out<=60  out>60   in<=60   in>60\n");
+    for (auto& [n, ms] : pass[1][0]) {
+        auto get = [&](int c, int l) { auto it = pass[c][l].find(n); return it == pass[c][l].end() || !passN[l] ? 0. : it->second / passN[l]; };
+        printf("  %-16s %7.2f %7.2f %8.2f %7.2f\n", n.c_str(), get(0, 0), get(0, 1), get(1, 0), get(1, 1));
+    }
+    // Same summary line as before for continuity.
+    printf("  two cards median %.2f ms | wipe pass median %.2f ms | blend median %.2f ms | total %.2f ms (%.1f fps) | total p95 %.2f ms\n",
+           pct([&] { std::vector<double> v; for (size_t k = 0; k < outMs.size(); k++) v.push_back(outMs[k] + inMs[k]); return v; }(), 50),
+           pct(wipeMs, 50), pct(blendMs, 50), pct(totalMs, 50), 1000.0 / std::max(pct(totalMs, 50), 0.01), pct(totalMs, 95));
     return 0;
 }
 
