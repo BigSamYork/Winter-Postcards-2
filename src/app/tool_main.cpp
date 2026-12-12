@@ -1,5 +1,6 @@
 // wp-tool: offline renders, contact sheets and motion studies (console).
 #include "../render/renderer.hpp"
+#include <d3d11_4.h>
 #include "../core/image.hpp"
 #include "../core/random.hpp"
 #include "../art/characters.hpp"
@@ -246,6 +247,25 @@ static double pct(std::vector<double> v, double p) {
 static double mean(const std::vector<double>& v) { double s = 0; for (double x : v) s += x; return v.empty() ? 0 : s / double(v.size()); }
 static FILE* openCsv(const wchar_t* path) { FILE* f = nullptr; return _wfopen_s(&f, path, L"w") == 0 ? f : nullptr; }
 
+// Waits for the GPU to finish everything submitted so far. A D3D11.3 fence lets the CPU sleep on an event: on
+// laptops the CPU and the integrated GPU share one power budget, and spinning on a query costs the GPU clock speed
+// (run-to-run swings of 50 % were measured with the spin). Falls back to an event query.
+struct GpuWait {
+    Gpu& g; ComPtr<ID3D11Fence> fence; ComPtr<ID3D11DeviceContext4> ctx4; HANDLE ev = nullptr; UINT64 value = 0; ComPtr<ID3D11Query> q;
+    explicit GpuWait(Gpu& gpu) : g(gpu) {
+        ComPtr<ID3D11Device5> d5;
+        if (SUCCEEDED(gpu.dev.As(&d5)) && SUCCEEDED(gpu.ctx.As(&ctx4)) && SUCCEEDED(d5->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
+            ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (!ev) { fence.Reset(); D3D11_QUERY_DESC qd{D3D11_QUERY_EVENT, 0}; check(gpu.dev->CreateQuery(&qd, &q), "query"); }
+    }
+    ~GpuWait() { if (ev) CloseHandle(ev); }
+    GpuWait(const GpuWait&) = delete; GpuWait& operator=(const GpuWait&) = delete;
+    void operator()() {
+        if (fence) { ctx4->Signal(fence.Get(), ++value); check(fence->SetEventOnCompletion(value, ev), "fence event"); ctx4->Flush(); WaitForSingleObject(ev, INFINITE); return; }
+        g.ctx->End(q.Get()); BOOL done = FALSE; while (g.ctx->GetData(q.Get(), &done, sizeof done, 0) != S_OK) Sleep(0);
+    }
+};
+
 static int bench(int argc, wchar_t** argv) {
     // bench <story> <plate> [style] [w] [h] [msaa] [frames] [start time, s] [per-frame csv]
     int story = _wtoi(argv[2]), plate = _wtoi(argv[3]);
@@ -260,8 +280,7 @@ static int bench(int argc, wchar_t** argv) {
     ChoreoIn ci; ci.story = story; ci.plate = plate; ci.seed = 12345; ChoreoOut co;
     t0 = now(); for (int i = 0; i < 400; i++) { ci.time = i * .15; choreograph(ci, co); }
     printf("choreograph: %.3f ms/call (%zu actors)\n", (now() - t0) / 400 * 1e3, co.actors.size());
-    D3D11_QUERY_DESC qd{D3D11_QUERY_EVENT, 0}; ComPtr<ID3D11Query> q; check(s.gpu.dev->CreateQuery(&qd, &q), "query");
-    auto sync = [&] { s.gpu.ctx->End(q.Get()); BOOL done = FALSE; while (s.gpu.ctx->GetData(q.Get(), &done, sizeof done, 0) != S_OK) Sleep(0); };
+    GpuWait sync(s.gpu);
     std::vector<double> cpu, total;
     std::map<std::string, double> passes; size_t tris = 0, draws = 0, meshes = 0;
     double sub[Renderer::SP_Count][3] = {};
@@ -270,6 +289,7 @@ static int bench(int argc, wchar_t** argv) {
         in.time = start + i / 60.0; in.frameIndex = uint32_t(i);
         double a = now(); FrameDesc f; s.world->compose(f, in); double b = now();
         s.r->render(f, 0, uint32_t(i)); sync(); double c = now();
+        s.r->readTimings();
         if (i >= 5) {
             cpu.push_back((b - a) * 1e3); total.push_back((c - a) * 1e3);
             for (auto& [n, ms] : s.r->timings) passes[n] += ms / frames;
@@ -926,8 +946,7 @@ static int benchWipe(int argc, wchar_t** argv) {
     s.world->prepare(in0, 10, 20); s.world->prepare(in1, 10, 20);
     if (isActorWipe(Transition(tid))) s.world->prepareWipe(Transition(tid), st, 42u);
 
-    D3D11_QUERY_DESC qd{D3D11_QUERY_EVENT, 0}; ComPtr<ID3D11Query> q; check(s.gpu.dev->CreateQuery(&qd, &q), "query");
-    auto sync = [&] { s.gpu.ctx->End(q.Get()); BOOL done = FALSE; while (s.gpu.ctx->GetData(q.Get(), &done, sizeof done, 0) != S_OK) Sleep(0); };
+    GpuWait sync(s.gpu);
 
     std::vector<double> outMs, inMs, wipeMs, blendMs, totalMs, totalEarly, totalLate, captureMs;
     // Mean GPU pass times per card: [outgoing, incoming][before 60 %, after 60 %].
@@ -947,10 +966,12 @@ static int benchWipe(int argc, wchar_t** argv) {
         s.world->compose(f0, in0); s.r->render(f0, 0, uint32_t(i), outReuse);
         sync();
         double t1 = now();
+        s.r->readTimings();
         auto t0Passes = s.r->timings;
         s.world->compose(f1, in1); s.r->render(f1, 1, uint32_t(i));
         sync();
         double t2 = now();
+        s.r->readTimings();
         TransitionParams tr; tr.id = tid; tr.progress = u; tr.seed = 42.f; tr.style = st; tr.time = float(300.0 + u * 3.2);
         if (isActorWipe(Transition(tid))) {
             FrameDesc wf; float edgeX = 0.5f, soft = 0.085f;

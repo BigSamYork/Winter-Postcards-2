@@ -41,9 +41,11 @@ public:
     int width() const { return W; }
     int height() const { return H; }
     Gpu* gpu = nullptr;
-    // GPU pass timings (ms) of the last render() when profiling is on (synchronous; for tools).
+    // GPU pass timings (ms) of the last render() when profiling is on: render() only records the timestamps; call
+    // readTimings() after the GPU has finished (for tools; it waits for the queries).
     bool profiling = false;
     std::vector<std::pair<const char*, double>> timings;
+    void readTimings();
     // Draw calls and triangles submitted per pass by the last render(), after culling (D3D11; for wp-tool bench).
     enum StatPass { SP_Shadow0, SP_Shadow1, SP_ReflDepth, SP_ReflColor, SP_MainDepth, SP_MainColor, SP_Count };
     struct PassStat { size_t draws = 0, tris = 0, lampTris = 0; };
@@ -59,6 +61,7 @@ private:
     int W = 0, H = 0, samples = 4;
 #ifdef _WIN32
     ComPtr<ID3D11Query> qDisjoint, qStamp[12];
+    bool timingsPending = false;
     void stamp(int i);
     Target hdrMS, depthMS, hdr, reflection, reflDepth, shadow, shadowFrozen, reflFrozen, ldr[2], blendOut, wipeTex, dofT, bloom[6];
     M4 frozenSvp[2];

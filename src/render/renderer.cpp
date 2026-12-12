@@ -473,6 +473,15 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
     stamp(9);
     if (profiling) {
         c->End(qDisjoint.Get());
+        timingsPending = true;
+    }
+}
+
+void Renderer::readTimings() {
+    if (!timingsPending) return;
+    timingsPending = false;
+    auto* c = gpu->ctx.Get();
+    {
         D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
         while (c->GetData(qDisjoint.Get(), &dj, sizeof dj, 0) != S_OK) Sleep(0);
         UINT64 ts[10]{};
