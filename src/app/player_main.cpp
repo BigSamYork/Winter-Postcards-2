@@ -2,6 +2,7 @@
 // live switch between the two art styles (S). Modes and keys mirror the 1.4.5 player.
 #include "player.hpp"
 #include "../core/image.hpp"
+#include "../show/help.hpp"
 #include <shellapi.h>
 #include <shlobj.h>
 #include <chrono>
@@ -13,22 +14,24 @@ using namespace wp;
 namespace {
 using Clock = std::chrono::steady_clock;
 constexpr wchar_t kCaption[] = L"Winter Postcards 2";
-constexpr wchar_t kAbout[] =
-    L"Winter Postcards 2 (2.0.0-r1)\n\n"
-    L"A 3D re-creation of Winter Postcards 1.4.5 (github.com/BigSamYork/Winter-Postcards, MIT) in two art styles: "
-    L"Storybook 3D and Stop-Motion Miniature. The original choreography drives every character.\n\n"
-    L"S: switch style. Right Arrow or Space: fade. N or Page Down: cut.\n"
-    L"B: call polar bears. Y: call the yeti. P or Pause/Break: pause/resume.\n"
-    L"1-9: 10-90 second hold. 0: 60-120 seconds. A: original timing.\n"
-    L"G: garage framing. F or F11: full screen / window. F12: save a picture. F1: keys. F2: frame rate. Esc: exit.\n\n"
-    L"Command line: /w window, /garage, /s screen saver, /c about, /p <hwnd> preview,\n"
-    L"/storybook or /miniature (start style), /seed <n>, /card <story> <plate>.";
+constexpr double kCardSeconds = 60;  // the help card and the quit question close by themselves after a minute without keys
+
+std::wstring widen(const char* s) { std::wstring w; while (*s) w += wchar_t(*s++); return w; }
+
+// The /c box: the version and the same key list as the H card.
+std::wstring aboutText() {
+    std::wstring t = L"Winter Postcards 2 (" + widen(help::kVersion) + L")\n\n"
+        L"A 3D re-creation of Winter Postcards 1.4.5 (github.com/BigSamYork/Winter-Postcards, MIT) in two art styles: "
+        L"Storybook 3D and Stop-Motion Miniature. The original choreography drives every character.\n\n";
+    for (auto& k : help::kKeys) t += widen(k.keys) + L": " + widen(k.what) + L"\n";
+    t += L"\nCommand line: /w window, /garage, /s screen saver, /c about, /p <hwnd> preview,\n"
+         L"/storybook or /miniature (start style), /seed <n>, /card <story> <plate>.";
+    return t;
+}
 
 enum class Mode { Show, Window, Saver, Preview, Config };
 constexpr float kScales[] = {1.f, .85f, .72f, .6f, .5f};
 constexpr int kLevels = int(std::size(kScales));
-
-std::wstring widen(const char* s) { std::wstring w; while (*s) w += wchar_t(*s++); return w; }
 
 // A different route each run. The shuffle needs variety, not secrecy, so the clocks and ids are mixed.
 uint32_t routeSeed() {
@@ -112,7 +115,9 @@ public:
 
 private:
     static inline App* self = nullptr;
-    Options opt; Mode mode; bool garage, fullscreen = false, paused = false, resized = false, showHelp = false;
+    Options opt; Mode mode; bool garage, fullscreen = false, paused = false, resized = false;
+    int helpPage = 0;       // 0 closed, 1 keys, 2 revision history
+    bool quitAsk = false;   // "Are you sure you want to quit?" (Esc), shown with the help card
     HWND hwnd = nullptr; RECT restoreRect{};
     Gpu gpu; std::unique_ptr<Renderer> renderer; std::unique_ptr<Library> lib; std::unique_ptr<World> world; std::unique_ptr<Preparer> prep;
     ComPtr<IDXGISwapChain1> swap; ComPtr<ID3D11RenderTargetView> backRTV; int backW = 0, backH = 0;
@@ -122,7 +127,7 @@ private:
     double styleFade = -1;  // seconds into a style dissolve, <0 none
     bool started = false, pendingCue = false, pendingCut = false, snapRequested = false;
     std::string plannedKeys; std::wstring titleShown;
-    std::wstring label; Clock::time_point labelAt{}, helpAt{}, start{}, last{};
+    std::wstring label; Clock::time_point labelAt{}, helpAt{}, cardAt{}, start{}, last{};
     POINT mouse0{}; uint32_t frameIndex = 0;
     int level = 0; double budgetMs = 14, cardMs = -1, overSince = -1, underSince = -1;
     bool showStats = false; double fps = 0, gpuCardMs = 0;
@@ -349,26 +354,7 @@ private:
             else if (!label.empty() && age < 3.0) { oc.label = label; oc.labelAlpha = float(std::min(1.0, std::min(age / .15, (3.0 - age) / .6))); }
             if (targetStyle != style) { oc.label = L"Preparing " + widen(styleName(targetStyle)) + L"\u2026"; oc.labelAlpha = 1; }
             else if ((pendingCue || pendingCut) && started) { oc.label = L"Preparing the next postcard\u2026"; oc.labelAlpha = 1; }
-            double h = seconds(helpAt);
-            if (showHelp) {
-                oc.helpAlpha = float(std::min(1.0, h / .2)); if (h > 12) showHelp = false;
-                JourneyClock sim = *clock;
-                std::wstring trList = L"Upcoming transitions: ";
-                for (int k = 0; k < 4; ++k) {
-                    if (sim.fading && k == 0) {
-                        trList += widen(transitionName(sim.fade.id));
-                        sim.finish();
-                    } else {
-                        if (sim.fading) sim.finish();
-                        sim.cue();
-                        if (k) trList += L"  \u2192  ";
-                        trList += widen(transitionName(sim.fade.id));
-                        sim.finish();
-                    }
-                }
-                oc.helpFooter = trList;
-            }
-            oc.helpTitle = L"Winter Postcards 2  \u2022  " + widen(styleName(style));
+            helpCard(oc);
             if (showStats) {
                 wchar_t s[320]; auto& n = clock->now;
                 std::wstring trInfo = clock->fading ? (L"  \u2022  fade: " + widen(transitionName(clock->fade.id))) : L"";
@@ -389,9 +375,63 @@ private:
         updateTitle();
     }
 
-    bool overlayAnimating() const { return showHelp || (!label.empty() && seconds(labelAt) < 3.2); }
+    bool overlayAnimating() const {
+        return ((helpPage || quitAsk) && seconds(cardAt) < .3) || (!label.empty() && seconds(labelAt) < 3.2);
+    }
     static double seconds(Clock::time_point since) { return std::chrono::duration<double>(Clock::now() - since).count(); }
     void say(std::wstring s) { label = std::move(s); labelAt = Clock::now(); }
+
+    // ------------------------------------------------------------ help card (H, F1) and the quit question (Esc)
+    void openCard() { if (!helpPage && !quitAsk) cardAt = Clock::now(); helpAt = Clock::now(); }
+    void nextHelpPage() { openCard(); helpPage = (helpPage + 1) % 3; }
+    void askQuit() { openCard(); quitAsk = true; helpPage = 1; }
+    void closeCard() { quitAsk = false; helpPage = 0; }
+    // The quit question takes every plain key: Y or Enter quits, N or Esc keeps watching, H turns the page.
+    void quitKey(WPARAM key) {
+        helpAt = Clock::now();
+        if (key == 'Y' || key == VK_RETURN) done = true;
+        else if (key == 'N' || key == VK_ESCAPE) closeCard();
+        else if (key == 'H' || key == VK_F1) helpPage = helpPage == 1 ? 2 : 1;
+    }
+    std::wstring upcomingTransitions() const {
+        JourneyClock sim = *clock;
+        std::wstring s = L"Upcoming transitions: ";
+        for (int k = 0; k < 4; ++k) {
+            if (sim.fading && k == 0) {
+                s += widen(transitionName(sim.fade.id));
+                sim.finish();
+            } else {
+                if (sim.fading) sim.finish();
+                sim.cue();
+                if (k) s += L"  \u2192  ";
+                s += widen(transitionName(sim.fade.id));
+                sim.finish();
+            }
+        }
+        return s;
+    }
+    void helpCard(Overlay::Content& oc) {
+        if ((helpPage || quitAsk) && seconds(helpAt) > kCardSeconds) closeCard();
+        if (!helpPage) return;
+        oc.helpAlpha = float(std::min(1.0, seconds(cardAt) / .2));
+        std::wstring built = widen(__DATE__);
+        if (built.size() > 4 && built[4] == L' ') built.erase(4, 1);  // "Dec  5 2026"
+        oc.helpSubtitle = L"Version " + widen(help::kVersion) + L"  \u2022  built " + built + L"  \u2022  github.com/BigSamYork/Winter-Postcards-2";
+        if (quitAsk) {
+            oc.helpPrompt = widen(help::kQuitQuestion);
+            oc.helpPromptKeys = L"Y or Enter: quit        N or Esc: keep watching";
+        }
+        if (helpPage == 1) {
+            oc.helpTitle = L"Winter Postcards 2  \u2022  " + widen(styleName(style));
+            for (auto& k : help::kKeys) oc.helpRows.emplace_back(widen(k.keys), widen(k.what));
+            oc.helpFooter = upcomingTransitions() + L"\n" + (quitAsk ? L"H: revision history" : L"Page 1 of 2  \u2022  H: revision history");
+        } else {
+            oc.helpTitle = L"Revision history";
+            for (auto& r : help::kHistory) oc.helpRows.emplace_back(widen(r.when), widen(r.what));
+            oc.helpFooter = quitAsk ? L"H: keys  \u2022  The full history is CHANGELOG.md"
+                                    : L"Page 2 of 2  \u2022  H: close  \u2022  The full history is CHANGELOG.md";
+        }
+    }
 
     // Dynamic resolution: one postcard must fit the 60 Hz budget (crossfades, which draw two, may run
     // nearer 30 fps). A capable GPU stays at 100 %; weaker ones trade resolution for smoothness.
@@ -500,11 +540,13 @@ private:
         case WM_KEYDOWN: case WM_SYSKEYDOWN: {
             if (mode == Mode::Preview) return false;
             bool repeat = (lp & (1L << 30)) != 0;
+            if (quitAsk && msg == WM_KEYDOWN) { if (!repeat) quitKey(wp); return true; }
             if (msg == WM_KEYDOWN && showKey(wp, repeat)) return true;
-            if (mode == Mode::Saver || wp == VK_ESCAPE || (msg == WM_SYSKEYDOWN && wp == VK_F4)) { done = true; return true; }
+            if (mode == Mode::Saver || (msg == WM_SYSKEYDOWN && wp == VK_F4)) { done = true; return true; }
             if (repeat) return true;
+            if (wp == VK_ESCAPE) { askQuit(); return true; }
             if ((msg == WM_SYSKEYDOWN && wp == VK_RETURN) || (msg == WM_KEYDOWN && (wp == 'F' || wp == VK_F11))) { setFullscreen(!fullscreen); return true; }
-            if (msg == WM_KEYDOWN && wp == VK_F1) { showHelp = !showHelp; helpAt = Clock::now(); return true; }
+            if (msg == WM_KEYDOWN && (wp == 'H' || wp == VK_F1)) { nextHelpPage(); return true; }
             if (msg == WM_KEYDOWN && wp == VK_F2) { showStats = !showStats; return true; }
             if (msg == WM_KEYDOWN && wp == VK_F12) { snapRequested = true; return true; }
             return false;
@@ -569,7 +611,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     int result = 0;
     try {
         Options o = parse(); gMode = o.mode;
-        if (o.mode == Mode::Config) { MessageBoxW(nullptr, kAbout, kCaption, MB_OK); return 0; }
+        if (o.mode == Mode::Config) { MessageBoxW(nullptr, aboutText().c_str(), kCaption, MB_OK); return 0; }
         auto app = std::make_unique<App>(o);
         app->create(inst);
         app->run();

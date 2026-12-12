@@ -2,6 +2,31 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 18: help and the quit question
+- **H (or F1) opens the help:** the version (`src/version.h`, also stamped into the executables' version resource),
+  build date, every key, and the upcoming transitions; H again shows a one-line-per-session revision history, H a
+  third time closes it. The content lives in one header, `src/show/help.hpp`, shared by the three players and the `/c`
+  box.
+- **Esc asks "Are you sure you want to quit?"** over the same help card: Y or Enter quits, N or Esc keeps watching, H
+  turns the page. Alt+F4 and the window's close button still quit at once, and screen-saver mode still ends on any key.
+  The help and the question close by themselves after a minute without a key.
+- macOS shows the help and the question in its caption (and gains F11 for full screen). Linux shows them in message
+  boxes: the show waits while one is open, and it doesn't close by itself (the GL port has no text overlay yet).
+- `tools/build.ps1` stops if `src/version.h` and `VERSION` disagree.
+
+### Session 17
+- **The worst card, Santa's walk (plate 11), is ~23 % faster at the median and ~32 % at p95 in Storybook**
+  (`docs/PERFORMANCE-IMPROVEMENT-PLAN.md`, "Session 17"):
+  - Static sets, their bulbs and their water are cut into spatial chunks (`SetData::statChunks`, `lampChunks`,
+    `waterChunks`), each culled per pass on its own.
+  - Direct3D shades each draw only with the point lights that reach it (`Renderer::setDrawLights`, cbuffer
+    `DrawLights`); lights per shaded triangle on plate 11 fell from 38 to 17.
+  - Skinned actors get real bounding spheres from their bones, so they are culled from shadows and the reflection.
+  - Actors under 100 picture pixels tall use a coarser build of their mesh (`actorLod`, `buildActorMesh(..., lod)`,
+    `gSdfCellScale`): Claudia's ~290 k-triangle hero mesh no longer draws at full detail far down the street.
+  - Lit spruces' bulbs no longer cast shadows.
+  - `bench` reports point lights per shaded triangle and the largest meshes.
+
 ### Session 16
 - **Performance (`docs/PERFORMANCE-IMPROVEMENT-PLAN.md`, results in its "Session 16 results" section):**
   - **Benchmark tooling first:** `bench` now reports the draws and triangles each pass submits (with the emissive-bulb

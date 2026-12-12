@@ -1,8 +1,30 @@
-# HANDOFF: Winter Postcards 2 (session 16)
+# HANDOFF: Winter Postcards 2 (session 17)
 
 Read this first, then `PLAN.md` and `CHANGELOG.md`. Everything listed as done below was compiled (0 warnings under
 MSVC and `fxc /WX`), rendered and visually inspected, measured by `wp-tool study` & `wp-tool route`, and scanned clean
 by Windows Defender.
+
+## Session 18: help and the quit question (`session-18-help`, forked from `session-17` at `61a6379`)
+- **H / F1** opens the help card (version, build date, keys, upcoming transitions), then the revision history, then
+  closes. **Esc** asks "Are you sure you want to quit?" over the same card (Y/Enter quit, N/Esc stay, H page). Content:
+  `src/show/help.hpp` (shared, ASCII only because MSVC builds without `/utf-8`); version: `src/version.h` (also used by
+  `src/player.rc`; `tools/build.ps1` checks it against `VERSION`). Windows draws it with `Overlay::drawCard`, which
+  shrinks the card to fit the picture; macOS uses its caption; Linux uses SDL message boxes (modal: the show waits and
+  there is no one-minute close until the GL port gets a text overlay).
+  - **When a session ends, add its line to `help::kHistory`** (and bump `src/version.h` with `VERSION`).
+  - Verified on Windows by posting keys to a `/w` window and capturing it (help pages, quit card, cancel, Y quits,
+    `/s` still exits on Esc). The macOS and Linux changes are not built here; CI builds Linux.
+
+## Session 17 (`session-17`, forked from `main` at `d73c619`)
+- **Worst card (plate 11) performance:** spatial chunks for set, bulbs and water; per-draw point-light lists
+  (D3D11 only, `#ifndef __spirv__` in `scene.hlsl`); bone-derived bounding spheres for skinned actors; actor level of
+  detail (`World::actorLod`, 100 px threshold, 2.2x SDF cells); lit-spruce bulbs out of the shadows. Plate 11:
+  56.9 -> 43.7 ms median, 72.5 -> 49.4 ms p95 (Storybook, Iris Xe, 1920 x 900). Details and the remaining ideas in
+  `docs/PERFORMANCE-IMPROVEMENT-PLAN.md` ("Session 17").
+  - Actor meshes now come in two builds per key (`actorKey(..., lod)`); `World::prepare` pre-warms exactly the
+    builds compose will ask for, and preparation time did not grow measurably.
+  - The level of detail changes far figures by a pixel or so of silhouette at 3x zoom; every other change is exact
+    (regression shots of 15 cards x 2 styles; `wp-tool study` identical).
 
 ## Session 16 (`session-16`, forked from `main` at `10cb867`)
 - **Performance** per `docs/PERFORMANCE-IMPROVEMENT-PLAN.md` (its "Session 16 results" section has the numbers and

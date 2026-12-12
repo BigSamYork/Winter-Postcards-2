@@ -10,7 +10,9 @@
 #include "../core/random.hpp"
 #include "../render/backdrop.hpp"
 #include <algorithm>
+#include <map>
 #include <mutex>
+#include <tuple>
 
 namespace wp {
 
@@ -19,6 +21,36 @@ const V3 SNOW{.93f, .95f, .98f};
 Paint P(V3 c, uint8_t m) { return {c, m}; }
 
 float spruceTop(Style s) { return s == Style::Storybook ? 1.08f : 1.046f; }
+
+// Splits a mesh's triangles into buckets (bucketOf(first index of the triangle) -> key), copying the vertices each
+// bucket uses; every bucket gets its own bounds.
+template <class Key, class F> std::map<Key, MeshData> splitTriangles(const MeshData& m, F&& bucketOf) {
+    std::map<Key, MeshData> out;
+    std::vector<const MeshData*> owner(m.v.size(), nullptr); std::vector<uint32_t> index(m.v.size());
+    for (size_t t = 0; t + 2 < m.i.size(); t += 3) {
+        MeshData& dst = out[bucketOf(t)];
+        uint32_t n[3];
+        for (int c = 0; c < 3; c++) {
+            uint32_t vi = m.i[t + size_t(c)];
+            if (owner[vi] != &dst) { owner[vi] = &dst; index[vi] = uint32_t(dst.v.size()); dst.v.push_back(m.v[vi]); }
+            n[c] = index[vi];
+        }
+        dst.tri(n[0], n[1], n[2]);
+    }
+    for (auto& kv : out) kv.second.computeBounds();
+    return out;
+}
+// An emissive bulb triangle (fairy lights, catenaries, lamp globes): small and self-lit, it casts no visible shadow.
+bool lampTriangle(const MeshData& m, size_t t) {
+    auto lamp = [&](uint32_t vi) { uint8_t c = m.v[vi].c[3]; return c == M_LAMP || c == M_BLINKLAMP; };
+    return lamp(m.i[t]) && lamp(m.i[t + 1]) && lamp(m.i[t + 2]);
+}
+MeshData lampPart(const MeshData& m, bool lamps) {
+    auto parts = splitTriangles<int>(m, [&](size_t t) { return lampTriangle(m, t) ? 1 : 0; });
+    auto it = parts.find(lamps ? 1 : 0);
+    if (it == parts.end()) return {};
+    return std::move(it->second);
+}
 
 // Two-pass chamfer distance transform: zero cells stay 0, the rest become metres to the nearest zero cell.
 void chamfer(std::vector<float>& dist, int nx, int nz, float cell) {
@@ -108,9 +140,14 @@ struct Kit {
         };
     }
 
-    const GpuMesh* spruceMesh(int v, int lit = 0, float snow = .75f, int detail = 2) {
-        std::string key = "spruce" + std::to_string(v) + (lit ? "L" + std::to_string(lit) : "") + std::to_string(int(snow * 10)) + (detail < 2 ? "d" + std::to_string(detail) : "");
-        return lib.mesh(key, s, [v, lit, snow, detail](Style st) { return spruce(st, 1000u + uint32_t(v), 10.f, snow, 0, lit, nullptr, nullptr, detail); });
+    // part 0: the whole tree; 1: without its bulbs; 2: only its bulbs (lit trees draw 1 casting shadows, 2 not).
+    const GpuMesh* spruceMesh(int v, int lit = 0, float snow = .75f, int detail = 2, int part = 0) {
+        std::string key = "spruce" + std::to_string(v) + (lit ? "L" + std::to_string(lit) : "") + std::to_string(int(snow * 10)) + (detail < 2 ? "d" + std::to_string(detail) : "")
+                        + (part ? "/" + std::to_string(part) : "");
+        return lib.mesh(key, s, [v, lit, snow, detail, part](Style st) {
+            MeshData m = spruce(st, 1000u + uint32_t(v), 10.f, snow, 0, lit, nullptr, nullptr, detail);
+            return part ? lampPart(m, part == 2) : m;
+        });
     }
     // Mesh detail for a tree of height h at p: full when it stands tall in the picture, coarser far away.
     int lod(V3 p, float h) const { float px = lodScale * h * lens.focal / std::max(length(p + V3{0, h * .5f, 0} - eye), 1.f); return px > 160 ? 2 : px > 50 ? 1 : 0; }
@@ -134,6 +171,11 @@ struct Kit {
             i.m = M4::translate(p) * M4::rotate(Q::ry(facing)) * M4::scale({1, 1, squash}) * M4::rotate(Q::ry(-facing)) * M4::translate(p * -1) * i.m;
         }
         i.tint = tint; i.var = hash01(seed + 7);
+        if (lit) {
+            SetInst bulbs = i; bulbs.mesh = spruceMesh(int(seed % 6), lit, snow, lod(p, h), 2); bulbs.shadow = false;
+            i.mesh = spruceMesh(int(seed % 6), lit, snow, lod(p, h), 1);
+            inst.push_back(bulbs);
+        }
         inst.push_back(i);
         SetObstacle ob{SetObstacle::Trunk, p, .035f * h * wide, int(seed % 6), k * wide, k * vert, i.m, inverseAffine(i.m)};
         obstacles.push_back(ob);
@@ -3024,29 +3066,31 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         if (m.v.empty()) return nullptr;
         auto* g = new GpuMesh(); g->upload(gpu, m); return g;  // owned for the lifetime of the program
     };
-    // Emissive bulbs (fairy lights, catenaries, lamp globes) become their own mesh that casts no shadow: they are small
-    // and self-lit, so their shadows never show, and on lit plates they are a fifth of the set's triangles.
-    MeshData lamps;
+    // Emissive bulbs (fairy lights, catenaries, lamp globes) go into meshes that cast no shadow: they are small and
+    // self-lit, so their shadows never show, and on lit plates they are a fifth of the set's triangles.
+    // Both parts are then cut into spatial chunks (10 m cells near the lens, 30 m to 120 m, 120 m to 400 m, one
+    // piece beyond) so each chunk is culled per pass on its own and is shaded only with the point lights that reach it.
+    auto chunks = [&](const MeshData& m) {
+        std::vector<const GpuMesh*> list;
+        const V3 eye = k.eye;
+        auto parts = splitTriangles<std::tuple<int, int, int>>(m, [&](size_t t) {
+            V3 c{0, 0, 0};
+            for (int q = 0; q < 3; q++) { const float* p = m.v[m.i[t + size_t(q)]].p; c = c + V3{p[0], p[1], p[2]} * (1.f / 3); }
+            float d = std::hypot(c.x - eye.x, c.z - eye.z);
+            int level = d < 40 ? 0 : d < 120 ? 1 : d < 400 ? 2 : 3;
+            if (level == 3) return std::tuple<int, int, int>{3, 0, 0};
+            float cell = level == 0 ? 10.f : level == 1 ? 30.f : 120.f;
+            return std::tuple<int, int, int>{level, int(std::floor(c.x / cell)), int(std::floor(c.z / cell))};
+        });
+        for (auto& kv : parts) if (const GpuMesh* g = upload(kv.second)) list.push_back(g);
+        return list;
+    };
     {
-        auto isLamp = [](const Vertex& x) { return x.c[3] == M_LAMP || x.c[3] == M_BLINKLAMP; };
-        MeshData rest;
-        std::vector<uint32_t> mapRest(k.stat.v.size(), UINT32_MAX), mapLamp(k.stat.v.size(), UINT32_MAX);
-        auto take = [](MeshData& dst, std::vector<uint32_t>& map, const MeshData& src, uint32_t vi) {
-            if (map[vi] == UINT32_MAX) { map[vi] = uint32_t(dst.v.size()); dst.v.push_back(src.v[vi]); }
-            return map[vi];
-        };
-        for (size_t t = 0; t + 2 < k.stat.i.size(); t += 3) {
-            uint32_t a = k.stat.i[t], b = k.stat.i[t + 1], c = k.stat.i[t + 2];
-            bool lamp = isLamp(k.stat.v[a]) && isLamp(k.stat.v[b]) && isLamp(k.stat.v[c]);
-            MeshData& dst = lamp ? lamps : rest; auto& map = lamp ? mapLamp : mapRest;
-            uint32_t na = take(dst, map, k.stat, a), nb = take(dst, map, k.stat, b), nc = take(dst, map, k.stat, c);
-            dst.tri(na, nb, nc);
-        }
-        if (!lamps.i.empty()) { rest.computeBounds(); lamps.computeBounds(); k.stat = std::move(rest); }
+        auto parts = splitTriangles<int>(k.stat, [&](size_t t) { return lampTriangle(k.stat, t) ? 1 : 0; });
+        if (parts.count(0)) out->statChunks = chunks(parts[0]);
+        if (parts.count(1)) out->lampChunks = chunks(parts[1]);
     }
-    out->stat = upload(k.stat);
-    out->statLamps = lamps.i.empty() ? nullptr : upload(lamps);
-    out->water = upload(water);
+    out->waterChunks = chunks(water);
     out->inst = std::move(k.inst);
     out->lights = std::move(k.lights);
     out->obstacles = std::move(k.obstacles);

@@ -55,16 +55,22 @@ public:
     void detach();
     struct Content {
         std::wstring label; float labelAlpha = 0;   // bottom-left caption
-        float helpAlpha = 0; std::wstring helpTitle, helpFooter;
+        // Centred card (help, quit question): prompt and its answer keys on top, then title, subtitle,
+        // two columns of rows and a footer. Shrinks to fit the picture.
+        float helpAlpha = 0;
+        std::wstring helpPrompt, helpPromptKeys, helpTitle, helpSubtitle, helpFooter;
+        std::vector<std::pair<std::wstring, std::wstring>> helpRows;
         std::wstring splash;                        // centred (start-up)
         std::wstring stats;                         // top-left diagnostics (F2)
     };
     void draw(const D2D1_RECT_F& picture, const Content& c);
 private:
     IDWriteTextFormat* format(float size, bool bold);
+    void drawCard(const D2D1_RECT_F& picture, const Content& c);
     ComPtr<ID2D1Factory> d2d; ComPtr<IDWriteFactory> dw;
     ComPtr<ID2D1RenderTarget> rt; ComPtr<ID2D1SolidColorBrush> brush;
-    ComPtr<IDWriteTextFormat> fmt[2]; float fmtSize[2] = {0, 0};
+    struct Format { ComPtr<IDWriteTextFormat> f; float size = 0; bool bold = false; };
+    std::vector<Format> fmts;
 };
 
 // ---------------------------------------------------------------- GPU timing (non-blocking)

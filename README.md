@@ -70,10 +70,15 @@ comparisons.
 | 1–9 | Hold each postcard 10–90 s; 0: 60–120 s; A: the original timing |
 | G | Garage framing |
 | F, F11, Alt+Enter | Full screen / window |
-| F1 | Key list |
+| H, F1 | Help: the version and these keys; press again for the revision history, again to close |
 | F2 | Frame rate, GPU time per postcard, render scale, card id |
 | F12 | Save a picture to `Pictures\Winter Postcards 2` |
-| Esc | Exit |
+| Esc | Asks "Are you sure you want to quit?" over the help: Y or Enter quits, N or Esc keeps watching, H turns the page |
+| Alt+F4 | Quit at once |
+
+The help and the quit question close by themselves after a minute without a key. In screen-saver mode (`/s`) any
+key, Esc included, still ends the show at once. The macOS player shows the same help in its caption. The Linux
+player shows it in a message box; the show waits while the box is open, and the box doesn't close by itself.
 
 The hold time and style are saved under `HKCU\Software\Winter Postcards 2` (`SceneHold`, `Style`). This is a
 different key from the original's, so the two players don't share settings.
@@ -97,7 +102,7 @@ The motion, timing and routes are identical in both, and only the rendering diff
 | `sheet <dir> <style> [time]` | All 41 postcards |
 | `montage <out.jpg> <cols> <thumbW> [--crop x y w h] <dir or files…>` | Labelled contact sheet, optionally of the same crop of every image |
 | `study <out.md> [spacing or obstacles]` | The measured motion study (about 3 minutes): ground contact, spacing, planted feet, the glacier decorations, skate blades on the ice, and actors' own meshes against the set's trees and solid pieces. A section name runs only that section, plus ground contact |
-| `bench <story> <plate> [style w h msaa frames start csv]` | Preparation time, per-pass GPU time, draws and triangles each pass submits (and the emissive-bulb share), frame median / p95 / p99; optional per-frame CSV |
+| `bench <story> <plate> [style w h msaa frames start csv]` | Preparation time, per-pass GPU time, draws and triangles each pass submits (and the emissive-bulb share), point lights per shaded triangle, the largest meshes, frame median / p95 / p99; optional per-frame CSV |
 | `bench-wipe <id or name> [style w h msaa frames csv]` | Frame time during a transition or 3D actor wipe: outgoing card, incoming card, wipe pass and blend apart (median / p95 / p99), GPU passes per card before and after 60 %; optional per-frame CSV |
 | `gait <out.md> [seconds]` | Walking study: stance and swing knee flexion, leg extension, pelvis height and trunk lean of every walking adult, child and elf ([studies/r1/s16/gait-study.md](studies/r1/s16/gait-study.md)) |
 | `backdrop-wait` | How long a request for a ready photo backdrop waits while another backdrop builds on a worker thread |

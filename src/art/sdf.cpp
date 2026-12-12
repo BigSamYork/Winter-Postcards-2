@@ -155,6 +155,8 @@ struct Field {
 };
 } // namespace
 
+thread_local float gSdfCellScale = 1.f;
+
 MeshData polygonize(const SdfModel& m) {
     Field field(m);
     V3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
@@ -163,7 +165,7 @@ MeshData polygonize(const SdfModel& m) {
         lo = {std::min(lo.x, field.lo[i].x), std::min(lo.y, field.lo[i].y), std::min(lo.z, field.lo[i].z)};
         hi = {std::max(hi.x, field.hi[i].x), std::max(hi.y, field.hi[i].y), std::max(hi.z, field.hi[i].z)};
     }
-    const float h = m.cell;
+    const float h = m.cell * gSdfCellScale;
     lo -= V3{h * 2, h * 2, h * 2}; hi += V3{h * 2, h * 2, h * 2};
     int nx = int(std::ceil((hi.x - lo.x) / h)) + 1, ny = int(std::ceil((hi.y - lo.y) / h)) + 1, nz = int(std::ceil((hi.z - lo.z) / h)) + 1;
     auto idx = [&](int x, int y, int z) { return (size_t(z) * ny + y) * nx + x; };

@@ -87,30 +87,85 @@ void Overlay::attach(IDXGISwapChain1* swap) {
 void Overlay::detach() { brush.Reset(); rt.Reset(); }
 
 IDWriteTextFormat* Overlay::format(float size, bool bold) {
-    auto& f = fmt[bold]; float& s = fmtSize[bold];
-    if (!f || std::fabs(s - size) > .25f) {
-        f.Reset(); s = size;
-        dw->CreateTextFormat(L"Segoe UI", nullptr, bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                             DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", &f);
-        if (f) f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    }
-    return f.Get();
+    for (auto& f : fmts) if (f.bold == bold && std::fabs(f.size - size) <= .25f) return f.f.Get();
+    if (fmts.size() >= 16) fmts.erase(fmts.begin());
+    Format f; f.size = size; f.bold = bold;
+    dw->CreateTextFormat(L"Segoe UI", nullptr, bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                         DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", &f.f);
+    if (!f.f) return nullptr;
+    f.f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    fmts.push_back(f);
+    return fmts.back().f.Get();
 }
 
-namespace {
-const std::pair<const wchar_t*, const wchar_t*> kHelp[] = {
-    {L"S", L"Switch style: Storybook 3D / Stop-Motion Miniature"},
-    {L"Right, Space", L"Fade to the next postcard"},
-    {L"N, Page Down", L"Cut to the next postcard"},
-    {L"P, Pause", L"Pause / resume"},
-    {L"B, Y", L"Call the polar bears / the yeti"},
-    {L"1-9, 0, A", L"Scene hold 10-90 s, 60-120 s, original timing"},
-    {L"G", L"Garage framing"},
-    {L"F, F11", L"Full screen / window"},
-    {L"F12", L"Save a picture"},
-    {L"F1", L"Show or hide these keys"},
-    {L"F2", L"Frame rate and render resolution"},
-    {L"Esc", L"Exit"}};
+void Overlay::drawCard(const D2D1_RECT_F& pic, const Content& c) {
+    float pw = pic.right - pic.left, ph = pic.bottom - pic.top, a = c.helpAlpha;
+    std::wstring keys, what;
+    for (auto& [k, d] : c.helpRows) { keys += k; keys += L"\n"; what += d; what += L"\n"; }
+    if (!keys.empty()) { keys.pop_back(); what.pop_back(); }
+    struct Text { ComPtr<IDWriteTextLayout> l; DWRITE_TEXT_METRICS m{}; };
+    auto text = [&](const std::wstring& s, float size, bool bold) {
+        Text t;
+        if (s.empty()) return t;
+        if (auto* f = format(size, bold)) dw->CreateTextLayout(s.c_str(), UINT32(s.size()), f, 8000, 8000, &t.l);
+        if (t.l) t.l->GetMetrics(&t.m);
+        return t;
+    };
+    // Measured at the normal size first; a card taller or wider than the picture is laid out again smaller.
+    float fs = std::max(12.f, ph * .03f);
+    for (int pass = 0; pass < 2; ++pass) {
+        float pad = fs * 1.1f, gap = fs * 1.6f;
+        Text tp = text(c.helpPrompt, fs * 1.4f, true), tk = text(c.helpPromptKeys, fs, false);
+        Text tt = text(c.helpTitle, fs * 1.15f, true), ts = text(c.helpSubtitle, fs * .85f, false);
+        Text tl = text(keys, fs, true), tr = text(what, fs, false), tf = text(c.helpFooter, fs * .82f, false);
+        float promptH = tp.l ? tp.m.height + (tk.l ? fs * .3f + tk.m.height : 0) + fs * 1.2f : 0;
+        float rowsH = tl.l ? fs * .7f + std::max(tl.m.height, tr.m.height) : 0;
+        float h = pad + promptH + tt.m.height + (ts.l ? fs * .15f + ts.m.height : 0) + rowsH + (tf.l ? fs * .7f + tf.m.height : 0) + pad;
+        float w = std::max({tp.m.width, tk.m.width, tt.m.width, ts.m.width, tl.m.width + gap + tr.m.width, tf.m.width}) + 2 * pad;
+        float fit = std::min(ph * .94f / h, pw * .96f / w);
+        if (pass == 0 && fit < 1) { fs *= fit; continue; }
+
+        float x = (pic.left + pic.right - w) * .5f, y = (pic.top + pic.bottom - h) * .5f, cy = y + pad;
+        brush->SetColor(D2D1::ColorF(.02f, .03f, .06f, .78f * a));
+        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), fs * .6f, fs * .6f), brush.Get());
+        if (tp.l) {
+            brush->SetColor(D2D1::ColorF(1, .98f, .94f, a));
+            rt->DrawTextLayout({x + (w - tp.m.width) * .5f, cy}, tp.l.Get(), brush.Get());
+            cy += tp.m.height;
+            if (tk.l) {
+                cy += fs * .3f;
+                brush->SetColor(D2D1::ColorF(.78f, .88f, 1.f, a));
+                rt->DrawTextLayout({x + (w - tk.m.width) * .5f, cy}, tk.l.Get(), brush.Get());
+                cy += tk.m.height;
+            }
+            cy += fs * .6f;
+            brush->SetColor(D2D1::ColorF(1, 1, 1, .25f * a));
+            rt->DrawLine({x + pad, cy}, {x + w - pad, cy}, brush.Get(), std::max(1.f, fs * .06f));
+            cy += fs * .6f;
+        }
+        brush->SetColor(D2D1::ColorF(1, .9f, .62f, a));
+        if (tt.l) rt->DrawTextLayout({x + pad, cy}, tt.l.Get(), brush.Get());
+        cy += tt.m.height;
+        if (ts.l) {
+            cy += fs * .15f;
+            brush->SetColor(D2D1::ColorF(.76f, .8f, .88f, a));
+            rt->DrawTextLayout({x + pad, cy}, ts.l.Get(), brush.Get());
+            cy += ts.m.height;
+        }
+        if (tl.l) {
+            cy += fs * .7f;
+            brush->SetColor(D2D1::ColorF(1, .98f, .94f, a));
+            rt->DrawTextLayout({x + pad, cy}, tl.l.Get(), brush.Get());
+            if (tr.l) rt->DrawTextLayout({x + pad + tl.m.width + gap, cy}, tr.l.Get(), brush.Get());
+            cy += std::max(tl.m.height, tr.m.height);
+        }
+        if (tf.l) {
+            cy += fs * .7f;
+            brush->SetColor(D2D1::ColorF(.78f, .88f, 1.f, a));
+            rt->DrawTextLayout({x + pad, cy}, tf.l.Get(), brush.Get());
+        }
+        break;
+    }
 }
 
 void Overlay::draw(const D2D1_RECT_F& pic, const Content& c) {
@@ -138,31 +193,7 @@ void Overlay::draw(const D2D1_RECT_F& pic, const Content& c) {
         brush->SetColor(D2D1::ColorF(1, .98f, .94f, c.labelAlpha));
         if (l) rt->DrawTextLayout({x + pad, y + pad}, l.Get(), brush.Get());
     }
-    if (c.helpAlpha > 0) {
-        float fs = std::max(12.f, ph * .03f), pad = fs * 1.1f, gap = fs * 1.6f;
-        std::wstring keys, what;
-        for (auto& [k, d] : kHelp) { keys += k; keys += L"\n"; what += d; what += L"\n"; }
-        keys.pop_back(); what.pop_back();
-        DWRITE_TEXT_METRICS mt{}, mk{}, mw{}, mf{};
-        auto lt = layout(c.helpTitle, fs * 1.15f, true, mt), lk = layout(keys, fs, true, mk), lw = layout(what, fs, false, mw);
-        ComPtr<IDWriteTextLayout> lf;
-        if (!c.helpFooter.empty()) lf = layout(c.helpFooter, fs * .82f, false, mf);
-        float footH = lf ? fs * .6f + mf.height : 0.f;
-        float w = std::max({mt.width, mk.width + gap + mw.width, mf.width}) + 2 * pad, h = mt.height + fs * .7f + std::max(mk.height, mw.height) + footH + 2 * pad;
-        float x = (pic.left + pic.right - w) * .5f, y = (pic.top + pic.bottom - h) * .5f;
-        brush->SetColor(D2D1::ColorF(.02f, .03f, .06f, .72f * c.helpAlpha));
-        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), fs * .6f, fs * .6f), brush.Get());
-        brush->SetColor(D2D1::ColorF(1, .9f, .62f, c.helpAlpha));
-        if (lt) rt->DrawTextLayout({x + pad, y + pad}, lt.Get(), brush.Get());
-        float ty = y + pad + mt.height + fs * .7f;
-        brush->SetColor(D2D1::ColorF(1, .98f, .94f, c.helpAlpha));
-        if (lk) rt->DrawTextLayout({x + pad, ty}, lk.Get(), brush.Get());
-        if (lw) rt->DrawTextLayout({x + pad + mk.width + gap, ty}, lw.Get(), brush.Get());
-        if (lf) {
-            brush->SetColor(D2D1::ColorF(.78f, .88f, 1.f, c.helpAlpha));
-            rt->DrawTextLayout({x + pad, ty + std::max(mk.height, mw.height) + fs * .6f}, lf.Get(), brush.Get());
-        }
-    }
+    if (c.helpAlpha > 0) drawCard(pic, c);
     if (!c.stats.empty()) {
         float fs = std::max(11.f, ph * .022f), pad = fs * .4f; DWRITE_TEXT_METRICS m{};
         auto l = layout(c.stats, fs, false, m);

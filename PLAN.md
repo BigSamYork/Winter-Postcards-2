@@ -109,7 +109,7 @@ The upstream choreography is ported verbatim (`src/motion/upstream`), so these a
 
 ### Phase F — Show and player
 - [x] Route (41 cards per round, no adjacent setting), journey clock, 3.2 s crossfade
-- [x] Keys: Right/Space, N/PgDn, P/Pause, A, 0–9, B, Y, G, **S (style)**, F (fullscreen), F1 keys, F2 stats, F12 picture, Esc
+- [x] Keys: Right/Space, N/PgDn, P/Pause, A, 0–9, B, Y, G, **S (style)**, F (fullscreen), H/F1 help and revision history, F2 stats, F12 picture, Esc (asks first)
 - [x] `/w`, `/garage`, `/s` (screensaver), `/c`, `/p hwnd` command line
 - [x] Verified by: interactive run (windowed, full screen, keys, labels, F12 file) — route study still to add
 

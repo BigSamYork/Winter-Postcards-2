@@ -34,20 +34,25 @@ Only `render/` and `app/` touch the graphics API. `motion/`, `show/`, `world/` a
    campfire, the owl, and the elves' firs (`ElfTree`: position, scale, work clock, lamp clock, and the pieces in
    the elves' hands). This is the only file that includes upstream headers.
 3. **Compose** (`world/world.cpp`, `World::compose`):
-   - The **set** for the plate (built once per plate, variant and style by `buildSet` in `world/sets.cpp`).
+   - The **set** for the plate (built once per plate, variant and style by `buildSet` in `world/sets.cpp`). Its
+     merged static geometry, its emissive bulbs (no shadow casting) and its water are cut into spatial chunks (10 m
+     cells near the lens, 30 m and 120 m cells further off), so each chunk is culled per pass and lit on its own.
    - The environment and weather (sky, fog, aurora, snowfall).
    - The campfires and particles.
    - The actors: each `ActorDraw` becomes a skinned draw item whose bones go into the frame's palette, with the
-     mesh from the `Library`.
+     mesh from the `Library`. Actors under 100 picture pixels tall use the coarse build of their mesh
+     (`actorLod`: every SDF part polygonised with 2.2x cells).
    - The elf trees (`world/glacier.cpp`) and the whale.
    - The point lights, trimmed to the 48 that matter most near the action.
    - The per-style grade (on the Miniature side the clock is stepped to twos first).
    The result is a `FrameDesc`: draw items, bones, lights, particles, sky, fog and post settings.
-4. **Render** (`render/renderer.cpp`): sorts the draw items by mesh so each mesh is one instanced draw, then runs
-   these passes:
+4. **Render** (`render/renderer.cpp`): sorts the draw items by mesh so each mesh is one instanced draw, gives every
+   draw a world bounding sphere (a skinned actor's from its mesh box carried by each of its 17 bones) for culling,
+   and on Direct3D gives each shaded draw the list of point lights that reach that sphere (`setDrawLights`,
+   cbuffer `DrawLights`; the SPIR-V builds loop over every light). Then it runs these passes:
    1. Two shadow cascades (near: the action; far: the set), each with frustum culling.
-   2. The planar reflection, for ice and water.
-   3. The sky, then the meshes: a depth pre-pass, then one shading pass.
+   2. The planar reflection, for ice and water, scissored to where they are on screen.
+   3. The meshes (a depth pre-pass, then one shading pass), then the sky where no mesh covers it.
    4. Snowfall and particles.
    5. The MSAA resolve.
    6. Bloom, depth of field and tilt-shift (Miniature).
