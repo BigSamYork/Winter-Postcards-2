@@ -28,6 +28,8 @@ struct alignas(16) SceneCB {
     float skyZenith[4], skyHorizon[4], skyHaze[4], skySunDir[4], skySunCol[4], skyMoonDir[4], skyAurora[4], skyMisc[4];
     float skyMeteorA[4], skyMeteorB[4];
     float backdropA[4], backdropB[4], backdropC[4];
+    float lightTileInfo[4];                           // zero: every light everywhere (screen-tile light lists unused)
+    uint32_t lightTiles[kLightTilesX * kLightTilesY / 2][4];
 };
 struct alignas(16) PostCB {
     float texel[4], grade0[4], grade1[4], lift[4], gain[4], dof[4], frame[4], transitionExtra[4];

@@ -764,6 +764,85 @@ static int actors(int argc, wchar_t** argv) {
     return 0;
 }
 
+// gait <out.md> [seconds]: motion study of walking people on every deck card. A person walks while their root moves
+// faster than 0.25 m/s. At 30 Hz it samples the knee flexion (angle between thigh and shin) of the stance leg (lower
+// sole) and the swing leg, the stance leg's extension (hip-to-ankle over thigh + shin), the pelvis height over the
+// straight-leg standing height, and the trunk's forward lean; adults (head bind >= 1.32 m), children and elves apart.
+static int gaitStudy(int argc, wchar_t** argv) {
+    std::wstring out = argv[2];
+    double seconds = argc > 3 ? _wtof(argv[3]) : 90.0;
+    struct Acc { std::vector<double> stanceKnee, swingKnee, ext, pelvis, lean; size_t samples = 0; };
+    std::map<std::string, Acc> byCard; Acc cls[3];   // adult, child, elf
+    const char* clsName[3] = {"Adults", "Children", "Elves"};
+    auto isHuman = [](const ActorDraw& d) {
+        return (d.group == ActorGroup::Cast && (d.model <= 8 || (d.model >= 22 && d.model <= 24))) ||
+               (d.group == ActorGroup::Village && ((d.model >= 26 && d.model <= 29) || d.model == 34 || d.model == 35)) ||
+               (d.group == ActorGroup::Workshop && d.model <= 1);
+    };
+    auto deg = [](float r) { return double(r) * 180.0 / 3.14159265; };
+    auto angle = [](V3 a, V3 b) { float c = dot(normalize(a), normalize(b)); return std::acos(std::clamp(c, -1.f, 1.f)); };
+    for (const Card& card : deckCards()) {
+        Story st = card.story;
+        if (st == Story::ShoreSkate || st == Story::Pond || st == Story::Sleigh || st == Story::Express || st == Story::Peek || card.plate == 32) continue;
+        char key[64]; snprintf(key, sizeof key, "%s (%d/%d)", title(st), int(st), card.plate);
+        std::map<uint64_t, V3> last;
+        const double dt = 1.0 / 30.0;
+        for (double t = 0; t < seconds; t += dt) {
+            ChoreoIn ci; ci.story = int(st); ci.plate = card.plate; ci.seed = 12345; ci.time = t;
+            ChoreoOut co; choreograph(ci, co);
+            std::map<uint64_t, V3> now;
+            for (auto& a : co.actors) {
+                if (!isHuman(a)) continue;
+                uint64_t id = (uint64_t(a.group) << 40) | (uint64_t(a.model) << 20) | a.member;
+                now[id] = a.world;
+                auto it = last.find(id);
+                if (it == last.end() || length(a.world - it->second) / dt < .25f || length(a.world - it->second) / dt > 4.f) continue;
+                const auto& b = bindOf(a.group, a.model);
+                int c = a.group == ActorGroup::Workshop ? 2 : b[2].y >= 1.32f ? 0 : 1;
+                V3 hip[2] = {a.point(b[3], 3), a.point(b[9], 9)}, knee[2] = {a.point(b[4], 4), a.point(b[10], 10)};
+                V3 ankle[2] = {a.point(b[5], 5), a.point(b[11], 11)}, sole[2] = {a.point(b[17], 5), a.point(b[18], 11)};
+                int s = sole[0].y <= sole[1].y ? 0 : 1;
+                float l1 = length(b[4] - b[3]) * a.scale, l2 = length(b[5] - b[4]) * a.scale;
+                double stanceKnee = deg(angle(knee[s] - hip[s], ankle[s] - knee[s])), swingKnee = deg(angle(knee[1 - s] - hip[1 - s], ankle[1 - s] - knee[1 - s]));
+                double ext = length(ankle[s] - hip[s]) / (l1 + l2);
+                float standH = ((b[3].y + b[9].y) * .5f - b[17].y) * a.scale;
+                double pelvis = ((hip[0].y + hip[1].y) * .5f - sole[s].y) / standH;
+                if (pelvis < .8) continue;   // seated and carried along (cutter, sled riders)
+                V3 up = a.root().point(a.bones[1].point(b[2])) - a.root().point(a.bones[1].point(b[1]));
+                V3 fwd{std::sin(a.yaw), 0, std::cos(a.yaw)};
+                // Lean relative to the bind pose (whose head may already sit a little ahead of the chest).
+                double lean = deg(std::atan2(dot(up, fwd), up.y)) - deg(std::atan2(b[2].z - b[1].z, b[2].y - b[1].y));
+                for (Acc* acc : {&cls[c], c == 0 ? &byCard[key] : nullptr}) {
+                    if (!acc) continue;
+                    acc->stanceKnee.push_back(stanceKnee); acc->swingKnee.push_back(swingKnee); acc->ext.push_back(ext);
+                    acc->pelvis.push_back(pelvis); acc->lean.push_back(lean); acc->samples++;
+                }
+            }
+            last = std::move(now);
+        }
+    }
+    FILE* f = nullptr; if (_wfopen_s(&f, out.c_str(), L"w") != 0 || !f) { printf("cannot write output\n"); return 1; }
+    auto row = [&](const char* name, const Acc& a) {
+        if (a.samples == 0) return;
+        size_t over = 0; for (double k : a.stanceKnee) over += k > 25.0;
+        fprintf(f, "| %s | %zu | %.1f | %.1f / %.1f | %.1f %% | %.1f | %.3f | %.3f (%.3f-%.3f) | %.1f |\n", name, a.samples, pct(a.stanceKnee, 50), pct(a.stanceKnee, 10),
+                pct(a.stanceKnee, 90), 100.0 * double(over) / double(a.samples), pct(a.swingKnee, 95), pct(a.ext, 50), pct(a.pelvis, 50), pct(a.pelvis, 10),
+                pct(a.pelvis, 90), pct(a.lean, 50));
+    };
+    fprintf(f, "Walking samples at 30 Hz over %.0f s of every deck card (seed 12345). Seated riders (pelvis below 0.8 of standing) are left out.\n\n", seconds);
+    fprintf(f, "| Group | Samples | Stance knee median (deg) | p10 / p90 | Stance knee > 25 deg | Swing knee p95 (deg) | Stance leg extension | Pelvis height / standing (p10-p90) | Trunk lean vs bind (deg) |\n");
+    fprintf(f, "|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+    for (int c = 0; c < 3; c++) row(clsName[c], cls[c]);
+    fprintf(f, "\nAdults by card:\n\n");
+    fprintf(f, "| Card | Samples | Stance knee median (deg) | p10 / p90 | Stance knee > 25 deg | Swing knee p95 (deg) | Stance leg extension | Pelvis height / standing (p10-p90) | Trunk lean vs bind (deg) |\n");
+    fprintf(f, "|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+    for (auto& [k, a] : byCard) row(k.c_str(), a);
+    fclose(f);
+    printf("adults %zu, children %zu, elves %zu samples; adult stance knee median %.1f deg, pelvis %.3f\n", cls[0].samples, cls[1].samples, cls[2].samples,
+           pct(cls[0].stanceKnee, 50), pct(cls[0].pelvis, 50));
+    return 0;
+}
+
 // route <seed> [count]: lists a seeded route's transitions and verifies all anti-repetition and weight rules.
 static int routeStudy(int argc, wchar_t** argv) {
     uint32_t seed = uint32_t(wcstoul(argv[2], nullptr, 0));
@@ -1022,6 +1101,7 @@ static int benchWipe(int argc, wchar_t** argv) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc >= 3 && std::wstring(argv[1]) == L"route") return routeStudy(argc, argv);
+        if (argc >= 3 && std::wstring(argv[1]) == L"gait") return gaitStudy(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"bench-wipe") return benchWipe(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"transition-batch") return transitionBatch(argc, argv);
         if (argc >= 9 && std::wstring(argv[1]) == L"transition") return transitionSheet(argc, argv);

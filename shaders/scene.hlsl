@@ -31,6 +31,8 @@ cbuffer Scene : register(b0) {
     float4 backdropA;   // photo backdrop (src/render/backdrop.hpp): card px of its top-left, card px per photo px, on
     float4 backdropB;   // rgb gain on the inverse-tonemapped photo, sun over it
     float4 backdropC;   // the card's lens: focal, horizon (close-ups turn the camera; the photograph stays on the card); saturation
+    float4 lightTileInfo;   // screen-tile light lists (buildLightTiles, src/render/frame.hpp): tiles x, y, on
+    uint4 lightTiles[64];   // 16 x 8 tiles, two per row: tile t's light bits are .xy (t even) or .zw (t odd)
 };
 
 StructuredBuffer<float4> bones : register(t0);
@@ -328,18 +330,31 @@ float3 lightSurface(Surf s, float3 wp, float3 V, float sh) {
     col += s.albedo * amb;
     // Rim light (feature-animation edge light, stronger in storybook style).
     col += rimColor.rgb * s.rim * pow(1 - nv, 4) * (STYLE > .5 ? .35 : 1.0) * (0.4 + 0.6 * up);
-    // Point lights.
+    // Point lights: only those whose sphere reaches this pixel's screen tile (an exact pre-filter of the range test).
     int nlights = (int)counts.x;
-    for (int i = 0; i < nlights; i++) {
-        float3 d = lightPos[i].xyz - wp; float dist = length(d); float r = lightPos[i].w;
-        if (dist > r) continue;
-        float3 l = d / dist;
-        float att = saturate(1 - dist / r); att *= att; att /= (1 + dist * dist * 0.4);
-        float fl = 1 - lightCol[i].w * (0.18 * sin(TIME * 17.0 + i * 3.1) + 0.12 * sin(TIME * 31.0 + i * 1.7));
-        float pl = saturate((dot(N, l) + s.wrap) / (1 + s.wrap));
-        float3 hh = normalize(l + V);
-        col += lightCol[i].rgb * fl * att * (s.albedo * pl + D_GGX(saturate(dot(N, hh)), a) * F * 0.08 * saturate(dot(N, l)));
-        if (s.aniso > 0) { float t1 = dot(T1, hh); col += lightCol[i].rgb * fl * att * pow(saturate(sqrt(1 - t1 * t1)), 260) * .08 * saturate(dot(N, l) * 2 + .3) * s.aniso; }
+    uint2 lmask = uint2(nlights >= 32 ? 0xffffffffu : (1u << uint(nlights)) - 1u, nlights > 32 ? (1u << uint(nlights - 32)) - 1u : 0u);
+    if (lightTileInfo.z > .5) {
+        float4 lc = mul(viewProj, float4(wp, 1));
+        float2 ndc = lc.xy / max(lc.w, 1e-5);
+        int tx = clamp(int(floor((ndc.x * .5 + .5) * 16)), 0, 15), ty = clamp(int(floor((ndc.y * .5 + .5) * 8)), 0, 7);
+        uint t = uint(ty * 16 + tx);
+        uint4 q = lightTiles[t >> 1];
+        lmask &= (t & 1u) ? q.zw : q.xy;
+    }
+    [loop] for (int i = 0; i < nlights; i++) {
+        // The light index stays uniform across the wave (constant-buffer reads broadcast); only the bit test diverges.
+        if ((((i < 32 ? lmask.x : lmask.y) >> uint(i & 31)) & 1u) == 0) continue;
+        {
+            float3 d = lightPos[i].xyz - wp; float dist = length(d); float r = lightPos[i].w;
+            if (dist > r) continue;
+            float3 l = d / dist;
+            float att = saturate(1 - dist / r); att *= att; att /= (1 + dist * dist * 0.4);
+            float fl = 1 - lightCol[i].w * (0.18 * sin(TIME * 17.0 + i * 3.1) + 0.12 * sin(TIME * 31.0 + i * 1.7));
+            float pl = saturate((dot(N, l) + s.wrap) / (1 + s.wrap));
+            float3 hh = normalize(l + V);
+            col += lightCol[i].rgb * fl * att * (s.albedo * pl + D_GGX(saturate(dot(N, hh)), a) * F * 0.08 * saturate(dot(N, l)));
+            if (s.aniso > 0) { float t1 = dot(T1, hh); col += lightCol[i].rgb * fl * att * pow(saturate(sqrt(1 - t1 * t1)), 260) * .08 * saturate(dot(N, l) * 2 + .3) * s.aniso; }
+        }
     }
     // Glints (snow crystals, glitter).
     if (s.glint > 0 && !REFLECT_PASS) {
@@ -1535,11 +1550,36 @@ float4 PS_Sky(SkyOut i) : SV_Target {
 }
 
 // ------------------------------------------------------------------ snowfall
-struct FlakeOut { float4 pos : SV_Position; float2 uv : UV; float3 col : COLOR; float a : ALPHA; float depth : DEPTH; };
+// fx: kind (0 soft distant flake, 1 crystal near the lens), spin (rad), tumble squash (0..1), per-flake seed.
+struct FlakeOut { float4 pos : SV_Position; float2 uv : UV; float3 col : COLOR; float a : ALPHA; float depth : DEPTH; float4 fx : FLAKE; };
 FlakeOut VS_Snow(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
     FlakeOut o;
     float h1 = hash12(float2(iid, 1.7)), h2 = hash12(float2(iid, 9.1)), h3 = hash12(float2(iid, 4.3)), h4 = hash12(float2(iid, 7.7));
     float t = TIME;
+    float2 corner = float2((vid & 1) ? 1 : -1, (vid & 2) ? 1 : -1);
+    o.col = skyAmb.rgb * 1.6 + sunColor.rgb * .25;
+    // A few big six-armed crystals drift down close to the lens whenever it snows (more of them in heavier snow).
+    uint crystals = (uint)ceil(saturate(groundAmb.w) * 9.0);
+    if (iid < crystals) {
+        float d = lerp(0.75, 2.4, h3);
+        float top = lensP.y / lensP.x * d + 0.08, bottom = -(600 - lensP.y) / lensP.x * d - 0.08;
+        float speed = 0.28 + h4 * 0.2;
+        float y = lerp(top, bottom, frac(h2 + t * speed / (top - bottom)));
+        float spreadC = d * 640 / lensP.x;
+        float flutter = sin(t * (1.1 + h1) + h1 * 20) * 0.10 + sin(t * (2.3 + h2) + h4 * 13) * 0.035 + rimColor.w * t * 0.06;
+        float x = (frac(h1 + flutter / (2 * spreadC)) * 2 - 1) * spreadC;
+        float3 wpC = camPos.xyz + float3(x, y, -d);
+        float sizeC = (0.016 + 0.010 * h1) * (STYLE > .5 ? 1.25 : 1.0);
+        float4 cc = mul(viewProj, float4(wpC, 1));
+        cc.xy += corner * sizeC * lensP.x / float2(640, 300) * (cc.w / d);
+        o.pos = cc; o.uv = corner;
+        o.col = min(o.col * 1.8 + 0.06, 1.6);   // close to the lens, a crystal catches more of the light
+        o.a = saturate(groundAmb.w * 3.0) * 0.92;
+        o.depth = d;
+        float spinDir = h3 > .5 ? 1 : -1;
+        o.fx = float4(1, h1 * 6.2832 + t * (0.35 + 0.5 * h2) * spinDir, 0.55 + 0.45 * abs(cos(t * (0.6 + 0.5 * h4) + h1 * 9)), frac(h1 * 7.31 + h4));
+        return o;
+    }
     float zNear = 1.2, zFar = 55;
     float z = -lerp(zNear, zFar, h3 * h3);
     float spread = -z * 640 / lensP.x * 1.15;
@@ -1552,16 +1592,47 @@ FlakeOut VS_Snow(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
     float size = (0.006 + h4 * .012) * (STYLE > .5 ? 1.6 : 1.0);
     // Keep distant flakes around a pixel wide.
     size = max(size, -z / lensP.x * 1.1);
-    float2 corner = float2((vid & 1) ? 1 : -1, (vid & 2) ? 1 : -1);
     float4 c = mul(viewProj, float4(wp, 1));
     c.xy += corner * size * lensP.x / float2(640, 300) * (c.w / max(-z, .1)) ;
     o.pos = c; o.uv = corner;
-    o.col = skyAmb.rgb * 1.6 + sunColor.rgb * .25;
     o.a = saturate(groundAmb.w * 1.2) * smoothstep(zFar, zFar * .6, -z) * smoothstep(zNear, zNear + 2, -z);
     o.depth = -z;
+    o.fx = 0;
     return o;
 }
+// A stellar dendrite: six arms (hexagonal symmetry) with three pairs of 60-degree side branches and a hexagonal plate
+// at the centre, anti-aliased by the pixel footprint. seed varies the branch stations, lengths and arm width.
+float snowCrystal(float2 uv, float seed) {
+    float r = length(uv);
+    float px = max(fwidth(uv.x), fwidth(uv.y)) * 0.9 + 0.004;
+    float sector = 1.0471976;                                   // 60 degrees
+    float a6 = abs(frac(atan2(uv.y, uv.x) / sector + 0.5) - 0.5) * sector;
+    float2 p = float2(cos(a6), sin(a6)) * r;                    // x along the nearest arm, y across it
+    float w = 0.045 + 0.02 * seed;
+    float arm = (1 - smoothstep(w - px, w + px, p.y)) * (1 - smoothstep(0.93 - px, 0.93 + px, p.x));
+    float shape = arm;
+    [unroll] for (int k = 0; k < 3; k++) {
+        float s = 0.30 + 0.21 * k + 0.06 * (seed - 0.5), L = (0.30 - 0.075 * k) * (0.8 + 0.4 * frac(seed * 3.7 + k * 0.31));
+        float2 q = p - float2(s, 0), dir = float2(0.5, 0.8660254);
+        float d = length(q - dir * clamp(dot(q, dir), 0, L));
+        shape = max(shape, 1 - smoothstep(w * 0.8 - px, w * 0.8 + px, d));
+    }
+    float hexR = 0.15 + 0.05 * seed, hexD = dot(p, float2(0.8660254, 0.5));
+    float plate = 1 - smoothstep(hexR - px, hexR + px, hexD);
+    float rim = plate * smoothstep(hexR - 0.06 - px, hexR - 0.06 + px, hexD);
+    shape = max(shape, plate * 0.55 + rim * 0.45);
+    return saturate(shape) * (1 - smoothstep(0.97, 1.0, r));
+}
 float4 PS_Snow(FlakeOut i) : SV_Target {
+    if (i.fx.x > .5) {
+        float s = sin(i.fx.y), c = cos(i.fx.y);
+        float2 uv = float2(c * i.uv.x - s * i.uv.y, s * i.uv.x + c * i.uv.y);
+        uv.y /= max(i.fx.z, 0.2);                               // tumbling: the crystal foreshortens
+        float shape = snowCrystal(uv, i.fx.w);
+        float glow = 0.25 * (1 - smoothstep(0.0, 0.9, length(i.uv)));   // soft halo so it reads against dark sets
+        float a = saturate(shape + glow * shape + glow * 0.15) * i.a;
+        return float4(i.col * a, a);
+    }
     float r = length(i.uv); float a = smoothstep(1, .25, r) * i.a;
     return float4(i.col * a, a);
 }

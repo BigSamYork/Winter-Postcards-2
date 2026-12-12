@@ -66,6 +66,10 @@ private:
     Target hdrMS, depthMS, hdr, reflection, reflDepth, shadow, shadowFrozen, reflFrozen, ldr[2], blendOut, wipeTex, dofT, bloom[6];
     M4 frozenSvp[2];
     bool hasFrozenShadow = false, hasFrozenRefl = false;
+    // Static-caster depth of the far shadow cascade for the last two sets drawn (see render()).
+    struct FarShadow { ComPtr<ID3D11Texture2D> tex; const void* key = nullptr; M4 svp; uint64_t lastUse = 0; };
+    FarShadow farShadow[2];
+    uint64_t farShadowClock = 0;
     ComPtr<ID3D11VertexShader> vsMesh, vsShadow, vsSky, vsSnow, vsPart, vsFull;
     ComPtr<ID3D11PixelShader> psMesh, psDepthClip, psSky, psSnow, psPart, psPrefilter, psDown, psUp, psDof, psComposite, psBlend;
     ComPtr<ID3D11DepthStencilView> shadowDsv[2];

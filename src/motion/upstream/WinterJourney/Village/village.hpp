@@ -88,6 +88,15 @@ inline Draw seated(unsigned id,V p,float yaw,float seat,float deck,float lean,fl
 }
 template<class Ground> inline void walking(Draw& d,float t,float strength,const postcard_walk::Style& gait,Ground mark,float bootLift){
     const auto& j=bind(d.model);
+    // Winter Postcards 2 (3D), session 16 (studies/r1/s16/gait-study.md): adults walk upright, as Cast::Rig::begin.
+    // Three quarters of the authored carriage crouch (hips 6-9 cm below the straight leg) is given back, fading out
+    // for deeper crouches, and the leg reach below keeps ~16 deg of knee bend.
+    const bool adult=j[2].y>=1.3f;
+    if(adult){
+        V hipMid=(j[3]+j[9])*.5f;float drop=(hipMid.y-j[17].y)-d.pose.bones[0](hipMid).y;
+        float r=drop<=0?0.f:drop<=.06f?.75f*drop:.045f*sat(1-(drop-.06f)/.06f);
+        for(int b:{0,1,2,15,16})d.pose.bones[b].offset.y+=r;
+    }
     V target[2];Rot ankle[2];float lower=0;
     for(int k=0;k<2;k++){
         auto step=gait.step(t,k);
@@ -96,7 +105,7 @@ template<class Ground> inline void walking(Draw& d,float t,float strength,const 
         V p=mix(a,next,ease(step.swing));p.y+=lift*arc*arc;
         target[k]=local(d,p);ankle[k]=rx(-.14f*arc*std::min(1.f,lift/.04f));
         int f=3+6*k;V hip=d.pose.bones[0](j[f]),v=target[k]-ankle[k](j[17+k]-j[f+2])-hip;
-        float span=len(j[f+1]-j[f])+len(j[f+2]-j[f+1])-.0001f;
+        float span=(len(j[f+1]-j[f])+len(j[f+2]-j[f+1]))*(adult?.990f:1.f)-.0001f;
         lower=std::min(lower,v.y+std::sqrt(std::max(.00001f,span*span-v.x*v.x-v.z*v.z)));
     }
     // At a fast arrival the stance ankle, not the desired bob, limits pelvis height.

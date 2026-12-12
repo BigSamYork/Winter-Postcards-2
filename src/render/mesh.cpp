@@ -83,7 +83,10 @@ void MeshData::sphere(const M4& m, Paint p, int seg, int rings) {
     }
     for (int r = 0; r < rings; r++) for (int s = 0; s < seg; s++) {
         uint32_t a = base + r * (seg + 1) + s, b = a + seg + 1;
-        quad(a, a + 1, b + 1, b);
+        // Rows touching a pole: one of the quad's two triangles has zero area (two corners at the pole); skip it.
+        if (rings >= 2 && r == 0) tri(a, b + 1, b);
+        else if (rings >= 2 && r == rings - 1) tri(a, a + 1, b + 1);
+        else quad(a, a + 1, b + 1, b);
     }
 }
 

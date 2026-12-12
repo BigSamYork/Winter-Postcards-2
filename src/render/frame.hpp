@@ -2,6 +2,8 @@
 // Everything the renderer needs to draw one postcard frame. Filled by the world
 // layer; contains no API objects except mesh handles.
 #include "mesh.hpp"
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace wp {
@@ -35,10 +37,45 @@ struct DrawItem {
     Instance inst;
     bool shadow = true;
     bool reflect = true;
+    bool isStatic = false;   // part of the card's fixed set (its far-cascade shadow depth may be cached)
 };
 
 struct PointLight { V3 pos; float radius = 10; V3 color; float flicker = 0; };
 constexpr int kMaxLights = 48;  // must match the light arrays in shaders/scene.hlsl
+
+// Screen-tile light lists (shaders/scene.hlsl lightMaskAt): a pixel of the main or reflection pass loops only over the
+// point lights whose sphere can reach its tile. Tiles split NDC into kLightTilesX x kLightTilesY; tile t's 48-bit mask
+// is tiles[t / 2][(t % 2) * 2 + light / 32]. Exact: a light only lights points inside its sphere, and those project
+// inside the projection of the sphere's box. info = (tiles x, tiles y, on, 0); all-zero info means "every light".
+constexpr int kLightTilesX = 16, kLightTilesY = 8;
+inline void buildLightTiles(const M4& vp, const std::vector<PointLight>& lights, size_t n, uint32_t tiles[][4], float info[4]) {
+    for (int t = 0; t < kLightTilesX * kLightTilesY / 2; t++) tiles[t][0] = tiles[t][1] = tiles[t][2] = tiles[t][3] = 0;
+    info[0] = float(kLightTilesX); info[1] = float(kLightTilesY); info[2] = 1; info[3] = 0;
+    for (size_t i = 0; i < n && i < size_t(kMaxLights); i++) {
+        const V3 c = lights[i].pos; const float r = lights[i].radius;
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f; bool everywhere = false;
+        for (int k = 0; k < 8; k++) {
+            V3 p{c.x + (k & 1 ? r : -r), c.y + (k & 2 ? r : -r), c.z + (k & 4 ? r : -r)};
+            float cx = vp.m[0][0] * p.x + vp.m[0][1] * p.y + vp.m[0][2] * p.z + vp.m[0][3];
+            float cy = vp.m[1][0] * p.x + vp.m[1][1] * p.y + vp.m[1][2] * p.z + vp.m[1][3];
+            float cw = vp.m[3][0] * p.x + vp.m[3][1] * p.y + vp.m[3][2] * p.z + vp.m[3][3];
+            if (cw < 1e-4f) { everywhere = true; break; }   // the box reaches behind the eye
+            x0 = std::min(x0, cx / cw); x1 = std::max(x1, cx / cw); y0 = std::min(y0, cy / cw); y1 = std::max(y1, cy / cw);
+        }
+        int tx0 = 0, tx1 = kLightTilesX - 1, ty0 = 0, ty1 = kLightTilesY - 1;
+        if (!everywhere) {
+            const float e = 2e-3f;   // margin for the shader's own rounding at tile edges
+            if (x1 < -1 - e || x0 > 1 + e || y1 < -1 - e || y0 > 1 + e) continue;
+            auto tileOf = [](float ndc, int n) { return std::clamp(int(std::floor((ndc * .5f + .5f) * float(n))), 0, n - 1); };
+            tx0 = tileOf(x0 - e, kLightTilesX); tx1 = tileOf(x1 + e, kLightTilesX);
+            ty0 = tileOf(y0 - e, kLightTilesY); ty1 = tileOf(y1 + e, kLightTilesY);
+        }
+        for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
+            int t = ty * kLightTilesX + tx;
+            tiles[t >> 1][(t & 1) * 2 + int(i >> 5)] |= 1u << (i & 31);
+        }
+    }
+}
 
 struct Particle { V3 pos; float size = .1f; V3 color{1, 1, 1}; float alpha = 1; int kind = 0; }; // kind: 0 soft, 1 glow (additive), 2 flame, 3 smoke, 4 waterfall spray
 
@@ -106,8 +143,12 @@ struct FrameDesc {
     V3 shadowFocus{0, 0, -15}; float shadowRadius = 22;  // near cascade
     V3 shadowFarFocus{0, 0, -60}; float shadowFarRadius = 90;
     float flicker = 0;      // practical light flicker 0..1 (miniature)
+    // Identity of the fixed set (isStatic draws): while it and the far cascade's light matrix stay the same, the
+    // renderer may reuse that cascade's static-caster depth (null: never cached).
+    const void* staticKey = nullptr;
 
     void add(const GpuMesh* m, const Instance& i, bool shadow = true) { if (m && m->count) draws.push_back({m, i, shadow, true}); }
+    void addStatic(const GpuMesh* m, const Instance& i, bool shadow = true) { if (m && m->count) draws.push_back({m, i, shadow, true, true}); }
 };
 
 } // namespace wp

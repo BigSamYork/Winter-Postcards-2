@@ -1261,19 +1261,12 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         auto shore = [&](float x, float d) { float px = 640 + x * lens.focal / std::max(d, .5f); return mix(7.6f, 11.5f, smoothstep(0, 800, px)) + .25f * noise1(px * .02f, 226); };
         k.stat.grid(-45, -14, 45, 3, 360, 68, [&](float x, float z) {
             float d = -z, ds = shore(x, d), drift = .07f * fbm2(x * .25f, z * .6f, 3, 22) * smoothstep(ds - 3, ds - .5f, d);
-            return .05f * fbm2(x * .2f, z * .2f, 3, 22) + drift - .45f * smoothstep(ds - .3f, ds + 1.2f, d);
+            return .05f * fbm2(x * .2f, z * .2f, 3, 22) + drift - .7f * smoothstep(ds - .3f, ds + 1.2f, d);   // bed well under the still lake (-.4)
         }, [](float, float, float, V3) { return Paint{SNOW, M_SNOW}; });
-        // Open alpine lake water to the far shore (row ~318, 18.8 m) reusing the Polar Bear ocean-wave Gerstner
-        // system (wkind == 3, setOceanWave) with calibrated diagonal shore-lap foam and lively aurora/peak reflections.
-        water.grid(-60, -18.8f, 60, -7, 220, 84, [](float, float) { return -.4f; }, [](float x, float, float z, V3) {
+        // Open alpine lake water to the far shore (row ~318, 18.8 m): still water (session 16 removed the waves), a calm
+        // mirror for the aurora and the peaks.
+        water.grid(-60, -18.8f, 60, -7, 110, 42, [](float, float) { return -.4f; }, [](float x, float, float z, V3) {
             return Paint{mix(rgb(0x14263a), rgb(0x28405a), smoothstep(8.5f, 18.8f, -z) * (.85f + .15f * noise2(x * .4f, z * 1.2f, 228))), M_WATER}; });
-        for (auto& v : water.v) {
-            if (v.c[3] != M_WATER) continue;
-            float d = -v.p[2], ds = shore(v.p[0], d);
-            float shoreD = std::max(0.f, d - ds);
-            setOceanWave(v, shoreD, 0.f);
-            v.w[2] = uint8_t(std::lround(0.24f * 255.f));  // gentler alpine lake wave scale (Session 15 Item 1.2)
-        }
         e.reflections = true; e.waterLevel = -.4f;
         k.stat.grid(-60, -40, 60, -6, 60, 34, [](float, float z) { float d = -z; return -.6f - std::max(0.f, d - 18.9f) * 15; },
                     [](float, float, float, V3) { return Paint{rgb(0x2a3040), M_ROCK}; });
@@ -3031,7 +3024,28 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
         if (m.v.empty()) return nullptr;
         auto* g = new GpuMesh(); g->upload(gpu, m); return g;  // owned for the lifetime of the program
     };
+    // Emissive bulbs (fairy lights, catenaries, lamp globes) become their own mesh that casts no shadow: they are small
+    // and self-lit, so their shadows never show, and on lit plates they are a fifth of the set's triangles.
+    MeshData lamps;
+    {
+        auto isLamp = [](const Vertex& x) { return x.c[3] == M_LAMP || x.c[3] == M_BLINKLAMP; };
+        MeshData rest;
+        std::vector<uint32_t> mapRest(k.stat.v.size(), UINT32_MAX), mapLamp(k.stat.v.size(), UINT32_MAX);
+        auto take = [](MeshData& dst, std::vector<uint32_t>& map, const MeshData& src, uint32_t vi) {
+            if (map[vi] == UINT32_MAX) { map[vi] = uint32_t(dst.v.size()); dst.v.push_back(src.v[vi]); }
+            return map[vi];
+        };
+        for (size_t t = 0; t + 2 < k.stat.i.size(); t += 3) {
+            uint32_t a = k.stat.i[t], b = k.stat.i[t + 1], c = k.stat.i[t + 2];
+            bool lamp = isLamp(k.stat.v[a]) && isLamp(k.stat.v[b]) && isLamp(k.stat.v[c]);
+            MeshData& dst = lamp ? lamps : rest; auto& map = lamp ? mapLamp : mapRest;
+            uint32_t na = take(dst, map, k.stat, a), nb = take(dst, map, k.stat, b), nc = take(dst, map, k.stat, c);
+            dst.tri(na, nb, nc);
+        }
+        if (!lamps.i.empty()) { rest.computeBounds(); lamps.computeBounds(); k.stat = std::move(rest); }
+    }
     out->stat = upload(k.stat);
+    out->statLamps = lamps.i.empty() ? nullptr : upload(lamps);
     out->water = upload(water);
     out->inst = std::move(k.inst);
     out->lights = std::move(k.lights);
