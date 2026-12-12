@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -116,13 +117,22 @@ Backdrop build(Gpu& g, int id) {
     return out;
 }
 
+// One slot per backdrop id: the map lock is held only to find or publish the slot, and each backdrop is decoded,
+// mipmapped and uploaded outside it (call_once), so a card that is playing never waits for the next card's
+// backdrop to build; two requests for the same id still build it once (as World::set).
 Backdrop& cached(Gpu& g, int id) {
+    struct Slot { std::once_flag once; Backdrop b; };
     static std::mutex lock;
-    static std::map<int, Backdrop> cache;
-    std::lock_guard<std::mutex> hold(lock);
-    auto it = cache.find(id);
-    if (it == cache.end()) it = cache.emplace(id, build(g, id)).first;
-    return it->second;
+    static std::map<int, std::unique_ptr<Slot>> cache;
+    Slot* s;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        auto& p = cache[id];
+        if (!p) p = std::make_unique<Slot>();
+        s = p.get();
+    }
+    std::call_once(s->once, [&] { s->b = build(g, id); });
+    return s->b;
 }
 } // namespace
 

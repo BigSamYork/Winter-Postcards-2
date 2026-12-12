@@ -118,6 +118,7 @@ struct GpuMesh {
     V3 lo{}, hi{};
     bool cutout = false;   // has alpha-tested pixels (M_PHOTOTREE): the depth pre-pass must run the clip shader
     uint32_t lampCount = 0; // indices in emissive bulb triangles (M_LAMP / M_BLINKLAMP); D3D11 only, for wp-tool bench
+    bool reflective = false; // has ice or water (M_ICE / M_WATER), which samples the planar reflection; D3D11 only
     void upload(Gpu& gpu, const MeshData& d);
     void release();
 };

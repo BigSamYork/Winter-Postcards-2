@@ -31,8 +31,6 @@ cbuffer Scene : register(b0) {
     float4 backdropA;   // photo backdrop (src/render/backdrop.hpp): card px of its top-left, card px per photo px, on
     float4 backdropB;   // rgb gain on the inverse-tonemapped photo, sun over it
     float4 backdropC;   // the card's lens: focal, horizon (close-ups turn the camera; the photograph stays on the card); saturation
-    float4 lightTileInfo;   // screen-tile light lists (buildLightTiles, src/render/frame.hpp): tiles x, y, on
-    uint4 lightTiles[64];   // 16 x 8 tiles, two per row: tile t's light bits are .xy (t even) or .zw (t odd)
 };
 
 StructuredBuffer<float4> bones : register(t0);
@@ -330,31 +328,18 @@ float3 lightSurface(Surf s, float3 wp, float3 V, float sh) {
     col += s.albedo * amb;
     // Rim light (feature-animation edge light, stronger in storybook style).
     col += rimColor.rgb * s.rim * pow(1 - nv, 4) * (STYLE > .5 ? .35 : 1.0) * (0.4 + 0.6 * up);
-    // Point lights: only those whose sphere reaches this pixel's screen tile (an exact pre-filter of the range test).
+    // Point lights.
     int nlights = (int)counts.x;
-    uint2 lmask = uint2(nlights >= 32 ? 0xffffffffu : (1u << uint(nlights)) - 1u, nlights > 32 ? (1u << uint(nlights - 32)) - 1u : 0u);
-    if (lightTileInfo.z > .5) {
-        float4 lc = mul(viewProj, float4(wp, 1));
-        float2 ndc = lc.xy / max(lc.w, 1e-5);
-        int tx = clamp(int(floor((ndc.x * .5 + .5) * 16)), 0, 15), ty = clamp(int(floor((ndc.y * .5 + .5) * 8)), 0, 7);
-        uint t = uint(ty * 16 + tx);
-        uint4 q = lightTiles[t >> 1];
-        lmask &= (t & 1u) ? q.zw : q.xy;
-    }
-    [loop] for (int i = 0; i < nlights; i++) {
-        // The light index stays uniform across the wave (constant-buffer reads broadcast); only the bit test diverges.
-        if ((((i < 32 ? lmask.x : lmask.y) >> uint(i & 31)) & 1u) == 0) continue;
-        {
-            float3 d = lightPos[i].xyz - wp; float dist = length(d); float r = lightPos[i].w;
-            if (dist > r) continue;
-            float3 l = d / dist;
-            float att = saturate(1 - dist / r); att *= att; att /= (1 + dist * dist * 0.4);
-            float fl = 1 - lightCol[i].w * (0.18 * sin(TIME * 17.0 + i * 3.1) + 0.12 * sin(TIME * 31.0 + i * 1.7));
-            float pl = saturate((dot(N, l) + s.wrap) / (1 + s.wrap));
-            float3 hh = normalize(l + V);
-            col += lightCol[i].rgb * fl * att * (s.albedo * pl + D_GGX(saturate(dot(N, hh)), a) * F * 0.08 * saturate(dot(N, l)));
-            if (s.aniso > 0) { float t1 = dot(T1, hh); col += lightCol[i].rgb * fl * att * pow(saturate(sqrt(1 - t1 * t1)), 260) * .08 * saturate(dot(N, l) * 2 + .3) * s.aniso; }
-        }
+    for (int i = 0; i < nlights; i++) {
+        float3 d = lightPos[i].xyz - wp; float dist = length(d); float r = lightPos[i].w;
+        if (dist > r) continue;
+        float3 l = d / dist;
+        float att = saturate(1 - dist / r); att *= att; att /= (1 + dist * dist * 0.4);
+        float fl = 1 - lightCol[i].w * (0.18 * sin(TIME * 17.0 + i * 3.1) + 0.12 * sin(TIME * 31.0 + i * 1.7));
+        float pl = saturate((dot(N, l) + s.wrap) / (1 + s.wrap));
+        float3 hh = normalize(l + V);
+        col += lightCol[i].rgb * fl * att * (s.albedo * pl + D_GGX(saturate(dot(N, hh)), a) * F * 0.08 * saturate(dot(N, l)));
+        if (s.aniso > 0) { float t1 = dot(T1, hh); col += lightCol[i].rgb * fl * att * pow(saturate(sqrt(1 - t1 * t1)), 260) * .08 * saturate(dot(N, l) * 2 + .3) * s.aniso; }
     }
     // Glints (snow crystals, glitter).
     if (s.glint > 0 && !REFLECT_PASS) {

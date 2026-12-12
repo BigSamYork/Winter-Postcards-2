@@ -15,6 +15,8 @@
 #include <cstdio>
 #include <chrono>
 #include <string>
+#include <thread>
+#include <atomic>
 
 using namespace wp;
 
@@ -843,6 +845,28 @@ static int gaitStudy(int argc, wchar_t** argv) {
     return 0;
 }
 
+// backdrop-wait: while a worker thread builds every other backdrop (the player's preparer), the main thread keeps
+// asking for one that is already built (the render thread, every frame) and reports how long those requests waited.
+static int backdropWait() {
+    Gpu gpu; gpu.create(false);
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    backdropTexture(gpu, 1);
+    std::atomic<bool> done{false}; double buildMs = 0;
+    std::thread worker([&] {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        double t0 = now();
+        for (int id = 2; id <= 15; id++) backdropTexture(gpu, id);
+        buildMs = (now() - t0) * 1e3; done = true;
+        CoUninitialize();
+    });
+    std::vector<double> waits;
+    while (!done) { double t0 = now(); backdropTexture(gpu, 1); waits.push_back((now() - t0) * 1e3); }
+    worker.join();
+    printf("built 14 backdrops in %.0f ms on a worker; %zu requests for a ready one: median %.3f ms, p99 %.3f ms, max %.1f ms\n", buildMs,
+           waits.size(), pct(waits, 50), pct(waits, 99), waits.empty() ? 0. : *std::max_element(waits.begin(), waits.end()));
+    return 0;
+}
+
 // route <seed> [count]: lists a seeded route's transitions and verifies all anti-repetition and weight rules.
 static int routeStudy(int argc, wchar_t** argv) {
     uint32_t seed = uint32_t(wcstoul(argv[2], nullptr, 0));
@@ -1102,6 +1126,7 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc >= 3 && std::wstring(argv[1]) == L"route") return routeStudy(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"gait") return gaitStudy(argc, argv);
+        if (argc >= 2 && std::wstring(argv[1]) == L"backdrop-wait") return backdropWait();
         if (argc >= 3 && std::wstring(argv[1]) == L"bench-wipe") return benchWipe(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"transition-batch") return transitionBatch(argc, argv);
         if (argc >= 9 && std::wstring(argv[1]) == L"transition") return transitionSheet(argc, argv);

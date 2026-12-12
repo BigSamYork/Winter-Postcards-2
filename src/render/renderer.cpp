@@ -13,8 +13,6 @@ struct alignas(16) SceneCB {
     float skyZenith[4], skyHorizon[4], skyHaze[4], skySunDir[4], skySunCol[4], skyMoonDir[4], skyAurora[4], skyMisc[4];
     float skyMeteorA[4], skyMeteorB[4];
     float backdropA[4], backdropB[4], backdropC[4];   // photo backdrop: x0, y0, scale, on; rgb gain, sun; card focal, horizon
-    float lightTileInfo[4];                           // buildLightTiles (frame.hpp); zero: every light everywhere
-    uint32_t lightTiles[kLightTilesX * kLightTilesY / 2][4];
 };
 struct alignas(16) PostCB { float texel[4], grade0[4], grade1[4], lift[4], gain[4], dof[4], frame[4], transitionExtra[4]; };
 static_assert(sizeof(SceneCB) % 16 == 0, "SceneCB must be 16-byte aligned");
@@ -108,6 +106,7 @@ void Renderer::init(Gpu& g, int width, int height, int msaa) {
 
     D3D11_RASTERIZER_DESC rd{}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE; rd.MultisampleEnable = TRUE;
     check(d.CreateRasterizerState(&rd, &rsSolid), "raster");
+    rd.ScissorEnable = TRUE; check(d.CreateRasterizerState(&rd, &rsScissor), "scissor raster"); rd.ScissorEnable = FALSE;
     rd.DepthBias = 800; rd.SlopeScaledDepthBias = 2.0f; rd.DepthBiasClamp = 0.01f; rd.MultisampleEnable = FALSE;
     check(d.CreateRasterizerState(&rd, &rsShadow), "shadow raster");
 
@@ -314,7 +313,6 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
         cb.lensP[0] = f.lens.focal; cb.lensP[1] = f.lens.horizon; cb.lensP[2] = f.lens.eye; cb.lensP[3] = f.reflections ? 1.f : 0.f;
         size_t nl = std::min<size_t>(f.lights.size(), size_t(kMaxLights));
         for (size_t i = 0; i < nl; i++) { put4(cb.lightPos[i], f.lights[i].pos, f.lights[i].radius); put4(cb.lightCol[i], f.lights[i].color, f.lights[i].flicker); }
-        buildLightTiles(viewProj, f.lights, nl, cb.lightTiles, cb.lightTileInfo);
         cb.counts[0] = float(nl); cb.counts[2] = 1; cb.counts[3] = textures && matTex.loaded > 0 ? 1.f : 0.f;
         const auto& s = f.sky;
         put4(cb.skyZenith, s.zenith, s.sunSize); put4(cb.skyHorizon, s.horizon, s.sunGlow); put4(cb.skyHaze, s.groundHaze, s.moon);
@@ -350,13 +348,17 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
         c->VSSetShader(vsShadow.Get(), nullptr, 0); c->PSSetShader(nullptr, nullptr, 0);
         UINT stride[2] = {sizeof(Vertex), sizeof(GpuInstance)}, off[2] = {0, 0};
         std::vector<int> casters; casters.reserve(order.size());
-        // Draws one group of casters (0 all, 1 static only, 2 moving only) into the bound cascade.
-        auto drawCasters = [&](int k, int which) {
+        for (int k = 0; k < 2; k++) {
+            // Casters inside this cascade's box (instance index == position in sorted order).
+            cullMask(svp[k], visMask);
             casters.clear();
-            for (size_t q = 0; q < order.size(); q++) {
-                const DrawItem& d = f.draws[size_t(order[q])];
-                if (visMask[q] && d.shadow && (which == 0 || (which == 1) == d.isStatic)) casters.push_back(int(q));
-            }
+            for (size_t q = 0; q < order.size(); q++) if (visMask[q] && f.draws[size_t(order[q])].shadow) casters.push_back(int(q));
+            ID3D11DepthStencilView* dsv = shadowDsv[k].Get();
+            c->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1, 0);
+            c->OMSetRenderTargets(0, nullptr, dsv);
+            D3D11_VIEWPORT v{0, 0, 2048, 2048, 0, 1}; c->RSSetViewports(1, &v);
+            fillCB(svp[k], eye, false);
+            // Draw caster runs (instance index == position in sorted order).
             size_t j = 0;
             while (j < casters.size()) {
                 size_t s = j; const GpuMesh* m = f.draws[size_t(order[size_t(casters[j])])].mesh;
@@ -365,50 +367,6 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
                 c->IASetIndexBuffer(m->ib, DXGI_FORMAT_R32_UINT, 0);
                 c->DrawIndexedInstanced(m->count, UINT(j - s), 0, 0, UINT(casters[s]));
                 auto& ps = passStats[SP_Shadow0 + k]; ps.draws++; ps.tris += size_t(m->count / 3) * (j - s); ps.lampTris += size_t(m->lampCount / 3) * (j - s);
-            }
-        };
-        for (int k = 0; k < 2; k++) {
-            // Casters inside this cascade's box (instance index == position in sorted order).
-            cullMask(svp[k], visMask);
-            ID3D11DepthStencilView* dsv = shadowDsv[k].Get();
-            D3D11_VIEWPORT v{0, 0, 2048, 2048, 0, 1}; c->RSSetViewports(1, &v);
-            fillCB(svp[k], eye, false);
-            // The far cascade's light matrix and the set's casters are fixed for a card's life (the sun, the far focus
-            // and the set never move), so its static-caster depth is kept per set and only moving casters are redrawn
-            // over a copy of it. Depth testing makes the result identical to drawing every caster.
-            FarShadow* cache = nullptr; bool hit = false;
-            if (k == 1 && f.staticKey) {
-                for (auto& e : farShadow) if (e.key == f.staticKey && memcmp(&e.svp, &svp[1], sizeof(M4)) == 0) { cache = &e; hit = true; }
-                if (!cache) {
-                    cache = &farShadow[0];
-                    for (auto& e : farShadow) if (e.lastUse < cache->lastUse) cache = &e;
-                }
-                cache->lastUse = ++farShadowClock;
-            }
-            const UINT slice = D3D11CalcSubresource(0, UINT(k), 1);
-            if (hit) {
-                c->OMSetRenderTargets(0, nullptr, nullptr);
-                c->CopySubresourceRegion(shadow.tex.Get(), slice, 0, 0, 0, cache->tex.Get(), 0, nullptr);
-                c->OMSetRenderTargets(0, nullptr, dsv);
-                drawCasters(k, 2);
-            } else if (cache) {
-                c->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1, 0);
-                c->OMSetRenderTargets(0, nullptr, dsv);
-                drawCasters(k, 1);
-                c->OMSetRenderTargets(0, nullptr, nullptr);
-                if (!cache->tex) {
-                    D3D11_TEXTURE2D_DESC td{}; td.Width = td.Height = 2048; td.MipLevels = 1; td.ArraySize = 1; td.Format = DXGI_FORMAT_R32_TYPELESS;
-                    td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT;
-                    check(gpu->dev->CreateTexture2D(&td, nullptr, &cache->tex), "far shadow cache");
-                }
-                c->CopySubresourceRegion(cache->tex.Get(), 0, 0, 0, 0, shadow.tex.Get(), slice, nullptr);
-                cache->key = f.staticKey; cache->svp = svp[1];
-                c->OMSetRenderTargets(0, nullptr, dsv);
-                drawCasters(k, 2);
-            } else {
-                c->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1, 0);
-                c->OMSetRenderTargets(0, nullptr, dsv);
-                drawCasters(k, 0);
             }
         }
         c->RSSetState(rsSolid.Get());
@@ -467,15 +425,45 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
 
     // ---- planar reflection (ice / water)
     if (f.reflections && !useFrozenRefl) {
+        // Only ice and water pixels sample the reflection, at their own screen position plus a small bend, so the
+        // half-resolution pass is scissored to the screen rectangle of the reflective draws seen by the main view
+        // (with a margin for the bend). An empty rectangle: nothing reflective is in view.
+        D3D11_RECT sc{0, 0, LONG(W / 2), LONG(H / 2)};
+        {
+            cullMask(vp, visMask);
+            float u0 = 2, v0 = 2, u1 = -1, v1 = -1; bool all = false;
+            for (size_t k = 0; k < order.size() && !all; k++) {
+                const DrawItem& d = f.draws[size_t(order[k])];
+                if (!visMask[k] || !d.mesh->reflective) continue;
+                if (d.inst.boneOffset >= 0) { all = true; break; }
+                for (int q = 0; q < 8; q++) {
+                    V3 p = d.inst.world.point({q & 1 ? d.mesh->hi.x : d.mesh->lo.x, q & 2 ? d.mesh->hi.y : d.mesh->lo.y, q & 4 ? d.mesh->hi.z : d.mesh->lo.z});
+                    float cx = vp.m[0][0] * p.x + vp.m[0][1] * p.y + vp.m[0][2] * p.z + vp.m[0][3];
+                    float cy = vp.m[1][0] * p.x + vp.m[1][1] * p.y + vp.m[1][2] * p.z + vp.m[1][3];
+                    float cw = vp.m[3][0] * p.x + vp.m[3][1] * p.y + vp.m[3][2] * p.z + vp.m[3][3];
+                    if (cw < 1e-4f) { all = true; break; }   // reaches behind the eye
+                    float u = cx / cw * .5f + .5f, v = .5f - cy / cw * .5f;
+                    u0 = std::min(u0, u); u1 = std::max(u1, u); v0 = std::min(v0, v); v1 = std::max(v1, v);
+                }
+            }
+            if (!all) {
+                const float margin = .1f, rw = float(W / 2), rh = float(H / 2);
+                if (u1 < u0) sc = {0, 0, 0, 0};
+                else sc = {LONG(std::clamp(std::floor((u0 - margin) * rw), 0.f, rw)), LONG(std::clamp(std::floor((v0 - margin) * rh), 0.f, rh)),
+                           LONG(std::clamp(std::ceil((u1 + margin) * rw), 0.f, rw)), LONG(std::clamp(std::ceil((v1 + margin) * rh), 0.f, rh))};
+            }
+        }
         M4 R; R.m[1][1] = -1; R.m[1][3] = 2 * f.waterLevel;
         V3 reye{eye.x, 2 * f.waterLevel - eye.y, eye.z};
         float clr[4] = {0, 0, 0, 0}; c->ClearRenderTargetView(reflection.rtv.Get(), clr);
         c->ClearDepthStencilView(reflDepth.dsv.Get(), D3D11_CLEAR_DEPTH, 0, 0);
         c->OMSetRenderTargets(1, reflection.rtv.GetAddressOf(), reflDepth.dsv.Get());
         D3D11_VIEWPORT v{0, 0, float(W / 2), float(H / 2), 0, 1}; c->RSSetViewports(1, &v);
+        c->RSSetState(rsScissor.Get()); c->RSSetScissorRects(1, &sc);
         fillCB(vp * R, reye, true);
         cullMask(vp * R, visMask);
         drawScene(true, reflection.rtv.Get(), reflDepth.dsv.Get(), &visMask); drawSky();
+        c->RSSetState(rsSolid.Get());
         if (captureRefl) {
             c->OMSetRenderTargets(0, nullptr, nullptr);
             c->CopyResource(reflFrozen.tex.Get(), reflection.tex.Get());

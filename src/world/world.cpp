@@ -202,11 +202,10 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
 
     // Static set.
     Instance si; si.variation = 0;
-    f.staticKey = &S;
-    if (S.stat) f.addStatic(S.stat, si);
-    if (S.statLamps) f.addStatic(S.statLamps, si, false);
-    if (S.water) { Instance w; w.emissive = E.waterGlow; f.addStatic(S.water, w, false); }
-    for (auto& p : S.inst) { Instance i; i.world = p.m; i.tint = p.tint; i.variation = p.var; f.addStatic(p.mesh, i, p.shadow); }
+    if (S.stat) f.add(S.stat, si);
+    if (S.statLamps) f.add(S.statLamps, si, false);
+    if (S.water) { Instance w; w.emissive = E.waterGlow; f.add(S.water, w, false); }
+    for (auto& p : S.inst) { Instance i; i.world = p.m; i.tint = p.tint; i.variation = p.var; f.add(p.mesh, i, p.shadow); }
 
     // Campfires (visits + permanent canyon fires).
     const GpuMesh* pit = firePit(lib, in.plate, in.style);

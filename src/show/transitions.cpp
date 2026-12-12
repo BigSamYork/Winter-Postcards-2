@@ -336,10 +336,10 @@ FadePlan pickTransition(const Card& from, const Card& to, uint32_t seed, const T
         {Transition::Bokeh,           20},
         {Transition::Ember,           16},
         {Transition::Crossfade,       14},
-        // 3D Actor Wipes
+        // 3D Actor Wipes (Santa's sled sweep is retired from the show, session 16: at ~15 ms of extra GPU work per
+        // fade frame on Iris Xe it cost ~4 ms more than any other wipe; it stays available to wp-tool).
         {Transition::WipeClaudia,     18},
         {Transition::WipeHorseSleigh, 18},
-        {Transition::WipeSantaSleigh, 18},
         {Transition::WipeDeer,        16},
         {Transition::WipeBear,        15},
         {Transition::WipeOwl,         15},
