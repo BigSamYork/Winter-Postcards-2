@@ -2,6 +2,19 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 17
+- **The worst card, Santa's walk (plate 11), is ~23 % faster at the median and ~32 % at p95 in Storybook**
+  (`docs/PERFORMANCE-IMPROVEMENT-PLAN.md`, "Session 17"):
+  - Static sets, their bulbs and their water are cut into spatial chunks (`SetData::statChunks`, `lampChunks`,
+    `waterChunks`), each culled per pass on its own.
+  - Direct3D shades each draw only with the point lights that reach it (`Renderer::setDrawLights`, cbuffer
+    `DrawLights`); lights per shaded triangle on plate 11 fell from 38 to 17.
+  - Skinned actors get real bounding spheres from their bones, so they are culled from shadows and the reflection.
+  - Actors under 100 picture pixels tall use a coarser build of their mesh (`actorLod`, `buildActorMesh(..., lod)`,
+    `gSdfCellScale`): Claudia's ~290 k-triangle hero mesh no longer draws at full detail far down the street.
+  - Lit spruces' bulbs no longer cast shadows.
+  - `bench` reports point lights per shaded triangle and the largest meshes.
+
 ### Session 16
 - **Performance (`docs/PERFORMANCE-IMPROVEMENT-PLAN.md`, results in its "Session 16 results" section):**
   - **Benchmark tooling first:** `bench` now reports the draws and triangles each pass submits (with the emissive-bulb

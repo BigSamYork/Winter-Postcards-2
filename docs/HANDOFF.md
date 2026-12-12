@@ -1,8 +1,19 @@
-# HANDOFF: Winter Postcards 2 (session 16)
+# HANDOFF: Winter Postcards 2 (session 17)
 
 Read this first, then `PLAN.md` and `CHANGELOG.md`. Everything listed as done below was compiled (0 warnings under
 MSVC and `fxc /WX`), rendered and visually inspected, measured by `wp-tool study` & `wp-tool route`, and scanned clean
 by Windows Defender.
+
+## Session 17 (`session-17`, forked from `main` at `d73c619`)
+- **Worst card (plate 11) performance:** spatial chunks for set, bulbs and water; per-draw point-light lists
+  (D3D11 only, `#ifndef __spirv__` in `scene.hlsl`); bone-derived bounding spheres for skinned actors; actor level of
+  detail (`World::actorLod`, 100 px threshold, 2.2x SDF cells); lit-spruce bulbs out of the shadows. Plate 11:
+  56.9 -> 43.7 ms median, 72.5 -> 49.4 ms p95 (Storybook, Iris Xe, 1920 x 900). Details and the remaining ideas in
+  `docs/PERFORMANCE-IMPROVEMENT-PLAN.md` ("Session 17").
+  - Actor meshes now come in two builds per key (`actorKey(..., lod)`); `World::prepare` pre-warms exactly the
+    builds compose will ask for, and preparation time did not grow measurably.
+  - The level of detail changes far figures by a pixel or so of silhouette at 3x zoom; every other change is exact
+    (regression shots of 15 cards x 2 styles; `wp-tool study` identical).
 
 ## Session 16 (`session-16`, forked from `main` at `10cb867`)
 - **Performance** per `docs/PERFORMANCE-IMPROVEMENT-PLAN.md` (its "Session 16 results" section has the numbers and

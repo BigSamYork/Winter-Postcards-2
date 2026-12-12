@@ -159,3 +159,35 @@ which would change the look; the live player's dynamic resolution keeps covering
 Not done here: §3 Linux (decode backdrops on the preparer) and macOS (per-frame Metal buffer ring) need a Linux or
 Mac with a real GPU to measure; the shared changes above (bulb split, sphere triangles) reach both ports. The live
 presented-frame trace (§1) remains to be captured.
+
+## Session 17: the worst card (Santa's walk, plate 11)
+
+Plate 11 (Santa's walk, the parcel courier, the lantern walk) was the slowest card at ~57 ms. Shader experiments
+showed the point-light loop cost ~10.5 ms of its ~29 ms main pass; the new `bench` diagnostics then showed that its
+1.88 M triangles per pass were mostly **characters** (Claudia's hero mesh is ~290 k triangles and appeared three
+times, ~40 actors in all), that skinned actors were never culled, and that each pixel still looped over 38 of the
+48 lights on average.
+
+| Change | Exact? |
+|---|---|
+| The static set, its emissive bulbs and its water are cut into spatial chunks (10 m cells near the lens, 30 m to 120 m, 120 m to 400 m, one piece beyond), so each chunk is culled per pass on its own | yes |
+| Per-draw point-light lists (D3D11): each shaded draw loops only over the lights whose sphere reaches its bounds (padded for wave and boil displacement); the light index stays uniform across the draw, unlike the screen tiles tried in session 16. The SPIR-V builds loop over every light | yes |
+| Skinned actors get a world bounding sphere from their mesh box carried by each of their 17 bones, so they are culled from shadow cascades and the reflection, and get light lists | yes |
+| Actor level of detail: actors under 100 picture pixels tall (a 1.7 m figure at their scale) use a build whose SDF parts are polygonised with 2.2x cells (2-3 cm on a person, under two pixels there); bodies and garments switch together | near (silhouette differences of a pixel at 3x zoom) |
+| The bulbs of lit spruces (instanced) cast no shadows, as the set's bulbs since session 16 | images within 12/255 on < 0.08 % of pixels |
+
+Plate 11 at 1920 x 900, median over 4 interleaved runs against `main` at `d73c619`:
+
+| Style | Before p50 / p95 (ms) | After p50 / p95 (ms) | main / reflection / shadows (ms) |
+|---|---:|---:|---|
+| Storybook | 56.9 / 72.5 | **43.7 / 49.4** | 34.8 -> 27.1 / 11.0 -> 6.7 / 7.8 -> 3.9 |
+| Miniature | 55.7 / 58.4 | **44.1 / 58.1** | 32.9 -> 28.1 / 9.8 -> 6.3 / 6.9 -> 3.9 |
+
+Triangles per pass fell from 1.88 M to 1.02 M (shadow cascades 1.54 M -> 0.68 M) and lights per shaded triangle
+from 38 to 17. Over the standard cases (3 interleaved rounds) Ribbon Rink's p95 fell 17-26 % and the 1280 x 600
+Santa wipe's 8-25 %; Deer and the Glacier fir, re-run over 4 rounds, are unchanged within noise (Deer shadows
+3.2 -> 2.4 ms). Preparation time and `wp-tool study` are unchanged.
+
+Still open: a quarter-resolution reflection for ice-only plates (§2 of the recommendation; it would soften the wet
+street a little and needs a side-by-side review), and level of detail for distant set pieces once `bench`'s
+largest-mesh list points at them.
