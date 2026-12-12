@@ -2,6 +2,38 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 18
+- **Automatic startup performance benchmark & Low / Medium / High fidelity switch (`WP_Auto_Performance_Adjustment`):**
+  - **Startup hardware test (`player_main.cpp`, `wp-tool auto-bench`):** on normal startup, runs a bounded offscreen
+    benchmark on Ribbon Rink (`15/13` at `1280 × 600` Medium settings; instant `Low` fast-path on software WARP /
+    Basic Render Driver) and selects **High** (`<= 11.0 ms` / `>= 90 fps`), **Medium** (`11.0–28.5 ms` / `35–90 fps`),
+    or **Low** (`> 28.5 ms` / `< 35 fps`). Live manual override keys **L**, **M**, **H** and **Q** (cycle) switch
+    fidelity without stalling the render thread; `/low`, `/medium`, `/high` and `/auto` override from the command line.
+  - **Medium fidelity (baseline):** preserves Session 17's exact visuals, `4×` MSAA, `2 × 2048²` 8-tap shadows, half-res
+    scissored planar reflections, `48` point lights, and dynamic render scale ladder (`0.0` pixel MAE vs baseline).
+    D3D11 mesh shading is compile-time specialized (`PS_MeshLow`, `PS_Mesh`, `PS_MeshHigh`) so High's extra shader work
+    adds zero register pressure to Medium or Low.
+  - **Low fidelity (older mini PC without discrete GPU + `1280 × 800` projector):** sub-native render scale ladder
+    (`0.68–0.35`) paired with an embedded FSR 1.0–style 12-tap Edge-Adaptive Spatial Upsampling (`sampleEasu`) +
+    Contrast-Adaptive Sharpening (`applyRcas`) pass in `shaders/post.hlsl`, `1×` AA (no MSAA resolve), single `1024²`
+    1-tap shadow cascade, analytic reflection fallback (skipping the planar reflection pass), `12` max point lights,
+    all-coarse actor LOD, distant bulb & sub-2 px prop culling, 3-mip bloom, reduced snow/particles/aurora slices, and
+    `IDXGISwapChain2::SetMaximumFrameLatency(1)`. Ribbon Rink (`15/13`): `18.81 -> 9.24 ms` (`107 fps` at `870 × 408`);
+    Banff Avenue (`5/11`): `27.93 -> 10.06 ms` (`97 fps`, prep `4.03 -> 1.14 s`).
+  - **High fidelity (desktop / RTX 2080 SUPER):**
+    - **Real-time 3D footsteps in the snow (`World::FootprintState`):** deterministic anatomical boot soles, 5-toe Yeti
+      tracks, padded polar-bear/cub paw prints, and cloven reindeer/sheep/donkey hoofprints with recessed cool-blue
+      cavities and sunlit snow lips stamped at exact planted limb contacts on snow-covered ground, gently filling in
+      under falling snow over time.
+    - **New reflections:** full-resolution (`W × H`) mipmapped planar reflections (`GenerateMips`, mirror-plane self-clip
+      guard in `VS_Mesh`) enabled on Santa's Workshop polished honey-pine floor (Plate 33), Peppermint Market (Plate 25),
+      and Downtown Trempealeau Main Street (Plate 21), plus roughness-filtered Fresnel reflections on glass windows,
+      ornaments, sleigh lacquer, polished metals, and wet paving.
+    - **New light sources & shadow/AA upgrades:** up to `80` point lights per card (`kMaxLights = 80`), adding warm
+      boutique/cottage window-spill snow pools, mantel candlesticks & hearth floor bounce, and dynamic actor-carried
+      lights (carried lanterns, Santa's sleigh, horse cutter brass lamps, locomotive headlamp/firebox, excursion coaches),
+      plus `8×` MSAA (where supported), `2 × 4096²` 16-tap soft shadows, `16×` anisotropic filtering, and native RCAS.
+
 ### Session 17
 - **The worst card, Santa's walk (plate 11), is ~23 % faster at the median and ~32 % at p95 in Storybook**
   (`docs/PERFORMANCE-IMPROVEMENT-PLAN.md`, "Session 17"):

@@ -74,9 +74,9 @@ float4 PS_Dof(VO i) : SV_Target {
     float coc = cocAt(i.uv, center.a);
     float2 px = texel.xy; // full-res texel
     float3 acc = center.rgb; float wsum = 1;
-    const int N = 40;
+    const int N = frame.z < 0.5 ? 10 : (frame.z > 1.5 ? 56 : 40);
     [loop] for (int k = 1; k < N; k++) {
-        float r = sqrt((k + .5) / N); float a = k * 2.39996;
+        float r = sqrt((k + .5) / float(N)); float a = k * 2.39996;
         float2 o = float2(cos(a), sin(a)) * r * coc;
         float4 s = src0.SampleLevel(linearClamp, i.uv + o * px, 0);
         float sc = cocAt(i.uv + o * px, s.a);
@@ -809,12 +809,106 @@ float quantizeProgress(float tRaw, bool mini) {
     return floor(tRaw * steps + 0.0001) / steps;
 }
 
+// ---------------------------------------------------------------- FSR-style spatial upsampling (EASU + RCAS)
+// Edge-Adaptive Spatial Upsampling + Robust Contrast-Adaptive Sharpening:
+//   grade0.z == 0: exact baseline SampleLevel (Medium)
+//   grade0.z == 1: directional edge-adaptive Lanczos2 upscaling + RCAS (Low / sub-native scales)
+//   grade0.z == 2: native 5-tap RCAS optical crispness (High)
+float lumaFast(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+
+float easuTapWeight(float2 d, float2 dir, float2 stretch) {
+    float2 r = float2(dot(d, dir), dot(d, float2(-dir.y, dir.x))) * stretch;
+    float d2 = min(dot(r, r), 4.0);
+    // Smooth windowed Lanczos2 approximation without ringing outside local clamp box.
+    float w1 = (25.0 / 16.0 * (0.4 * d2 - 1.0) * (0.4 * d2 - 1.0) - (25.0 / 16.0 - 1.0));
+    float w2 = (1.0 - 0.25 * d2);
+    return w1 * w2 * w2;
+}
+
+float3 sampleEasu(Texture2D<float4> tex, float2 uv) {
+    float2 pos = uv * texel.zw - 0.5;
+    float2 baseP = floor(pos);
+    float2 f = pos - baseP;
+    float2 tc0 = (baseP + 0.5) * texel.xy;
+
+    // 12-tap cross-neighborhood around the 2x2 interpolation footprint.
+    float3 b = tex.SampleLevel(linearClamp, tc0 + float2( 0, -1) * texel.xy, 0).rgb;
+    float3 c = tex.SampleLevel(linearClamp, tc0 + float2( 1, -1) * texel.xy, 0).rgb;
+    float3 e = tex.SampleLevel(linearClamp, tc0 + float2(-1,  0) * texel.xy, 0).rgb;
+    float3 f0= tex.SampleLevel(linearClamp, tc0 + float2( 0,  0) * texel.xy, 0).rgb;
+    float3 g = tex.SampleLevel(linearClamp, tc0 + float2( 1,  0) * texel.xy, 0).rgb;
+    float3 h = tex.SampleLevel(linearClamp, tc0 + float2( 2,  0) * texel.xy, 0).rgb;
+    float3 i = tex.SampleLevel(linearClamp, tc0 + float2(-1,  1) * texel.xy, 0).rgb;
+    float3 j = tex.SampleLevel(linearClamp, tc0 + float2( 0,  1) * texel.xy, 0).rgb;
+    float3 k = tex.SampleLevel(linearClamp, tc0 + float2( 1,  1) * texel.xy, 0).rgb;
+    float3 l = tex.SampleLevel(linearClamp, tc0 + float2( 2,  1) * texel.xy, 0).rgb;
+    float3 n = tex.SampleLevel(linearClamp, tc0 + float2( 0,  2) * texel.xy, 0).rgb;
+    float3 o = tex.SampleLevel(linearClamp, tc0 + float2( 1,  2) * texel.xy, 0).rgb;
+
+    float lb = lumaFast(b), lc = lumaFast(c);
+    float le = lumaFast(e), lf = lumaFast(f0), lg = lumaFast(g), lh = lumaFast(h);
+    float li = lumaFast(i), lj = lumaFast(j),  lk = lumaFast(k), ll = lumaFast(l);
+    float ln = lumaFast(n), lo = lumaFast(o);
+
+    // Local edge gradient & anisotropy across the 2x2 quad.
+    float2 grad = float2((lg - le) + (lk - li) + (lh - lf) + (ll - lj),
+                         (lj - lb) + (lk - lc) + (ln - lf) + (lo - lg));
+    float gLen = length(grad);
+    float2 dir = gLen > 1e-4 ? float2(-grad.y, grad.x) / gLen : float2(1.0, 0.0);
+    float edgeAmt = saturate(gLen * 2.2);
+    float2 stretch = float2(lerp(1.0, 0.72, edgeAmt), lerp(1.0, 1.32, edgeAmt));
+
+    float3 acc = 0; float wsum = 0;
+    #define ACC_TAP(col, ox, oy) { float w = easuTapWeight(float2(ox, oy) - f, dir, stretch); acc += (col) * w; wsum += w; }
+    ACC_TAP(b,  0.0, -1.0); ACC_TAP(c,  1.0, -1.0);
+    ACC_TAP(e, -1.0,  0.0); ACC_TAP(f0, 0.0,  0.0); ACC_TAP(g, 1.0, 0.0); ACC_TAP(h, 2.0, 0.0);
+    ACC_TAP(i, -1.0,  1.0); ACC_TAP(j,  0.0,  1.0); ACC_TAP(k, 1.0, 1.0); ACC_TAP(l, 2.0, 1.0);
+    ACC_TAP(n,  0.0,  2.0); ACC_TAP(o,  1.0,  2.0);
+    #undef ACC_TAP
+
+    // Anti-ringing clamp strictly inside the 2x2 core footprint min/max.
+    float3 mn = min(min(f0, g), min(j, k));
+    float3 mx = max(max(f0, g), max(j, k));
+    return clamp(acc / max(wsum, 1e-5), mn, mx);
+}
+
+float3 applyRcas(Texture2D<float4> tex, float2 uv, float3 center, float strength) {
+    float3 outCol = center;
+    [branch] if (strength > 0.001) {
+        float2 stepUv = texel.xy * 0.85;
+        float3 n = tex.SampleLevel(linearClamp, uv + float2( 0, -stepUv.y), 0).rgb;
+        float3 s = tex.SampleLevel(linearClamp, uv + float2( 0,  stepUv.y), 0).rgb;
+        float3 w = tex.SampleLevel(linearClamp, uv + float2(-stepUv.x,  0), 0).rgb;
+        float3 e = tex.SampleLevel(linearClamp, uv + float2( stepUv.x,  0), 0).rgb;
+        float3 mn = min(center, min(min(n, s), min(w, e)));
+        float3 mx = max(center, max(max(n, s), max(w, e)));
+        float contrast = max(lumaFast(mx) - lumaFast(mn), 0.0);
+        // Attenuate sharpening on high-contrast silhouette edges and near-flat sky gradients to prevent halos/noise.
+        float adapt = smoothstep(0.012, 0.06, contrast) * (1.0 - smoothstep(0.35, 0.85, contrast));
+        float lobe = -0.18 * strength * adapt;
+        float3 res = (center + lobe * (n + s + w + e)) / max(1.0 + 4.0 * lobe, 0.25);
+        outCol = clamp(res, mn, mx);
+    }
+    return outCol;
+}
+
+float3 samplePresent(Texture2D<float4> tex, float2 uv) {
+    float3 outCol = 0;
+    [branch] if (grade0.z < 0.5) {
+        outCol = tex.SampleLevel(linearClamp, uv, 0).rgb;
+    } else {
+        float3 c = (grade0.z < 1.5) ? sampleEasu(tex, uv) : tex.SampleLevel(linearClamp, uv, 0).rgb;
+        outCol = applyRcas(tex, uv, c, grade0.w);
+    }
+    return outCol;
+}
+
 // ---------------------------------------------------------------- crossfade / present
 float4 PS_Blend(VO i) : SV_Target {
-    float3 a = src0.SampleLevel(linearClamp, i.uv, 0).rgb;
+    float3 a = samplePresent(src0, i.uv);
     float tRaw = saturate(frame.x);
     if (tRaw <= 0) return float4(a, 1);
-    float3 b = src1.SampleLevel(linearClamp, i.uv, 0).rgb;
+    float3 b = samplePresent(src1, i.uv);
     if (tRaw >= 1) return float4(b, 1);
     int tid = (int)round(frame.y);
     bool mini = grade1.z > 0.5;

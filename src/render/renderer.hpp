@@ -16,6 +16,11 @@ class Renderer {
 public:
     void init(Gpu& gpu, int width, int height, int msaa = 4);
     void resize(int width, int height);
+    void setQuality(Quality q);
+    void warmQualityShaders();
+    Quality currentQuality() const { return quality; }
+    int sampleCount() const { return samples; }
+    int shadowResolution() const { return shadowSize; }
     // Renders a postcard into the given LDR slot (0 or 1).
     void render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderReuse reuse = RenderReuse::None);
     // Renders a foreground wipe actor into wipeTex (premultiplied RGBA, transparent background).
@@ -58,7 +63,8 @@ public:
     bool textures = true;
 
 private:
-    int W = 0, H = 0, samples = 4;
+    int W = 0, H = 0, samples = 4, shadowSize = 2048;
+    Quality quality = Quality::Medium;
 #ifdef _WIN32
     ComPtr<ID3D11Query> qDisjoint, qStamp[12];
     bool timingsPending = false;
@@ -67,7 +73,7 @@ private:
     M4 frozenSvp[2];
     bool hasFrozenShadow = false, hasFrozenRefl = false;
     ComPtr<ID3D11VertexShader> vsMesh, vsShadow, vsSky, vsSnow, vsPart, vsFull;
-    ComPtr<ID3D11PixelShader> psMesh, psDepthClip, psSky, psSnow, psPart, psPrefilter, psDown, psUp, psDof, psComposite, psBlend;
+    ComPtr<ID3D11PixelShader> psMesh, psMeshLow, psMeshHigh, psDepthClip, psSky, psSnow, psPart, psPrefilter, psDown, psUp, psDof, psComposite, psBlend;
     ComPtr<ID3D11DepthStencilView> shadowDsv[2];
     ComPtr<ID3D11InputLayout> meshLayout, partLayout;
     ComPtr<ID3D11Buffer> sceneCB, postCB, instanceVB, partVB, boneBuf;
@@ -80,13 +86,15 @@ private:
     size_t instanceCap = 0, partCap = 0, boneCap = 0;
 
     void createTargets();
+    void createShadowTargets();
+    void createMaterialSampler();
     void ensureInstances(size_t n);
     void ensureBones(size_t n);
     // Per-draw point-light lists (cbuffer DrawLights, b2; D3D11 only): the lights whose sphere reaches a draw's bounds,
     // so a set chunk is shaded with the few lights near it instead of all of them.
     ComPtr<ID3D11Buffer> drawLightsCB;
     std::vector<float> drawBound;           // world bounding sphere per sorted draw (x, y, z, r; r < 0: unbounded)
-    uint32_t drawLightsSent[49] = {};       // the list last uploaded ([0] count, 0xffffffff: every light)
+    uint32_t drawLightsSent[kMaxLights + 1] = {}; // the list last uploaded ([0] count, 0xffffffff: every light)
     bool drawLightsKnown = false;
     void setDrawLights(const FrameDesc& f, const std::vector<int>& order, size_t start, size_t end, bool everyLight);
     void drawMeshes(const FrameDesc& f, const std::vector<int>& order, bool depthOnly, const std::vector<char>* vis = nullptr, PassStat* stat = nullptr, bool lightLists = true);

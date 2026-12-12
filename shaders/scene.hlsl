@@ -15,8 +15,8 @@ cbuffer Scene : register(b0) {
     float4 fogParams;   // heightFalloff, startDist, waterLevel, reflectionPass(1)/mainPass(0)
     float4 screen;      // w, h, 1/w, 1/h
     float4 lensP;       // focal, horizon, eye, reflectionsAvailable
-    float4 lightPos[48];   // kMaxLights (src/render/frame.hpp)
-    float4 lightCol[48];
+    float4 lightPos[80];   // kMaxLights (src/render/frame.hpp)
+    float4 lightCol[80];
     float4 counts;      // numLights, numSnow, shadowsOn, material textures on
     float4 skyZenith;   // rgb, sunSize
     float4 skyHorizon;  // rgb, sunGlow
@@ -25,12 +25,12 @@ cbuffer Scene : register(b0) {
     float4 skySunCol;   // rgb, aurora
     float4 skyMoonDir;  // xyz, clouds
     float4 skyAurora;   // rgb, cloudShade
-    float4 skyMisc;     // meteor, milkyWay, fluidTime, _
+    float4 skyMisc;     // meteor, milkyWay, fluidTime, quality (0 low, 1 medium, 2 high)
     float4 skyMeteorA;  // startDir.xyz, brightness
     float4 skyMeteorB;  // endDir.xyz, tint
     float4 backdropA;   // photo backdrop (src/render/backdrop.hpp): card px of its top-left, card px per photo px, on
     float4 backdropB;   // rgb gain on the inverse-tonemapped photo, sun over it
-    float4 backdropC;   // the card's lens: focal, horizon (close-ups turn the camera; the photograph stays on the card); saturation
+    float4 backdropC;   // the card's lens: focal, horizon; saturation; shadowInvSize
 };
 #ifndef __spirv__
 // The point lights whose sphere reaches this draw's bounds (src/render/renderer.cpp setDrawLights; D3D11 only):
@@ -38,7 +38,7 @@ cbuffer Scene : register(b0) {
 // loop over every light.
 cbuffer DrawLights : register(b2) {
     uint4 drawLightCount;
-    uint4 drawLight[48];
+    uint4 drawLight[80];
 };
 #endif
 
@@ -108,6 +108,8 @@ static const float PI = 3.14159265;
 #define STYLE (sunDir.w)
 #define TIME (camPos.w)
 #define FTIME (skyMisc.z)
+#define QUALITY (skyMisc.w)
+static int gQualityTier = 1; // compile-time specialized in PS_MeshLow (0), PS_Mesh (1), PS_MeshHigh (2) on D3D11
 
 // Gerstner ocean swell helper (shared by VS_Mesh displacement and PS_Mesh ocean shading on water kind 3).
 // Returns (disp.x, disp.y, disp.z, crest) and outputs analytic surface slope (dH/dx, dH/dz).
@@ -263,7 +265,9 @@ PSIn VS_Mesh(VSIn v) {
     // Skinned instances: the spare bone indices of single-bone vertices carry a hair strand direction (setStrand).
     o.flow = rigid ? v.bw : float4(v.bi.yzw, 0) / 255.0;
     o.wkind = rigid ? float2(v.bi.y, v.bi.z) : 0;
-    o.clip = fogParams.w > .5 ? wp.y - fogParams.z + 0.01 : 1;
+    // On High quality, clip the mirror floor/street plane itself out of the reflection pass so two-sided ground at
+    // y == waterLevel never occludes the mirrored buildings, trees, fireplaces, and actors standing above it.
+    o.clip = fogParams.w > .5 ? (wp.y - fogParams.z + (QUALITY > 1.5 ? -0.04 : 0.01)) : 1;
     return o;
 }
 
@@ -276,15 +280,29 @@ float4 VS_Shadow(VSIn v, uint inst : SV_InstanceID) : SV_Position {
 #define REFLECT_PASS (fogParams.w > .5)
 float shadowAt(float3 wp, float3 n) {
     if (counts.z < .5) return 1;
-    [loop] for (int c = 0; c < 2; c++) {
+    bool lowQ = gQualityTier == 0;
+    bool highQ = gQualityTier == 2;
+    int maxC = lowQ ? 1 : 2;
+    float invSz = backdropC.w > 0 ? backdropC.w : (1.0 / 2048.0);
+    [unroll] for (int c = 0; c < 2; c++) {
+        if (c >= maxC) break;
         // Normal offset (geometric normal) of ~2 texels of this cascade removes acne on bumpy snow.
-        float3 p = wp + n * (c == 0 ? 0.05 : 0.2);
+        float nOff = c == 0 ? (highQ ? 0.032 : 0.05) : (highQ ? 0.14 : 0.2);
+        float3 p = wp + n * nOff;
         float4 s = mul(shadowVP[c], float4(p, 1));
         float2 uv = float2(s.x * .5 + .5, .5 - s.y * .5);
         if (all(uv > 0.01) && all(uv < 0.99) && s.z < 1) {
-            float bias = c == 0 ? 0.0008 : 0.0016;
-            if (REFLECT_PASS) return shadowMap.SampleCmpLevelZero(shadowCmp, float3(uv, c), s.z - bias);
+            float bias = c == 0 ? (highQ ? 0.00055 : 0.0008) : (highQ ? 0.0011 : 0.0016);
+            if (REFLECT_PASS || lowQ) return shadowMap.SampleCmpLevelZero(shadowCmp, float3(uv, c), s.z - bias);
             float soft = STYLE > .5 ? 1.0 : 1.8;
+            if (highQ) {
+                float texel = soft * 1.45 * invSz, sum = 0;
+                [unroll] for (int k = 0; k < 16; k++) {
+                    float r = sqrt((k + .5) / 16.0) * 2.5, a = k * 2.39996;
+                    sum += shadowMap.SampleCmpLevelZero(shadowCmp, float3(uv + float2(cos(a), sin(a)) * r * texel, c), s.z - bias);
+                }
+                return sum / 16.0;
+            }
             float texel = soft / 2048.0, sum = 0;
             // 8 bilinear-PCF taps on a golden-angle spiral (each tap filters 2x2 texels).
             [unroll] for (int k = 0; k < 8; k++) {
@@ -339,6 +357,8 @@ float3 lightSurface(Surf s, float3 wp, float3 V, float sh) {
     col += rimColor.rgb * s.rim * pow(1 - nv, 4) * (STYLE > .5 ? .35 : 1.0) * (0.4 + 0.6 * up);
     // Point lights (D3D11: only the ones listed for this draw; the index stays uniform across the draw).
     int nlights = (int)counts.x;
+    bool lowQ = gQualityTier == 0;
+    bool highQ = gQualityTier == 2;
 #ifndef __spirv__
     const bool listed = drawLightCount.x != 0xffffffffu;
     int nloop = listed ? min((int)drawLightCount.x, nlights) : nlights;
@@ -357,20 +377,35 @@ float3 lightSurface(Surf s, float3 wp, float3 V, float sh) {
         float att = saturate(1 - dist / r); att *= att; att /= (1 + dist * dist * 0.4);
         float fl = 1 - lightCol[i].w * (0.18 * sin(TIME * 17.0 + i * 3.1) + 0.12 * sin(TIME * 31.0 + i * 1.7));
         float pl = saturate((dot(N, l) + s.wrap) / (1 + s.wrap));
+        if (lowQ) {
+            col += lightCol[i].rgb * fl * att * (s.albedo * pl);
+            continue;
+        }
         float3 hh = normalize(l + V);
         col += lightCol[i].rgb * fl * att * (s.albedo * pl + D_GGX(saturate(dot(N, hh)), a) * F * 0.08 * saturate(dot(N, l)));
         if (s.aniso > 0) { float t1 = dot(T1, hh); col += lightCol[i].rgb * fl * att * pow(saturate(sqrt(1 - t1 * t1)), 260) * .08 * saturate(dot(N, l) * 2 + .3) * s.aniso; }
     }
     // Glints (snow crystals, glitter).
-    if (s.glint > 0 && !REFLECT_PASS) {
+    if (s.glint > 0 && !REFLECT_PASS && !lowQ) {
         float3 cell = floor(wp * (STYLE > .5 ? 260 : 180));
         float h = hash13(cell);
         float3 gn = normalize(float3(hash13(cell + 1.7), hash13(cell + 5.1), hash13(cell + 9.3)) * 2 - 1 + N * 1.2);
         float g = pow(saturate(dot(reflect(-V, gn), L)), 900) * step(0.82, h);
         float3 gc = STYLE > .5 ? lerp(float3(1, .85, .6), float3(.7, .85, 1), hash13(cell + 3.3)) : float3(1, 1, 1);
         col += gc * g * s.glint * sun * 3.5 * sh;
-        // Point-light glints too (warm sparkles around lamps).
-        if (nlights > 0) {
+        // Point-light glints too (warm sparkles around lamps; up to 4 nearest/active lights on High).
+        if (highQ) {
+            int gMax = min(nloop, 4);
+            [loop] for (int gj = 0; gj < gMax; gj++) {
+#ifndef __spirv__
+                int gi = listed ? (int)drawLight[gj].x : gj;
+#else
+                int gi = gj;
+#endif
+                float3 d = lightPos[gi].xyz - wp; float dl = length(d);
+                if (dl < lightPos[gi].w) col += lightCol[gi].rgb * pow(saturate(dot(reflect(-V, gn), d / max(dl, 1e-3))), 550) * step(0.85, h) * s.glint * 1.85;
+            }
+        } else if (nlights > 0) {
             float3 d = lightPos[0].xyz - wp; float dl = length(d);
             if (dl < lightPos[0].w) col += lightCol[0].rgb * pow(saturate(dot(reflect(-V, gn), d / dl)), 600) * step(0.86, h) * s.glint * 2;
         }
@@ -381,6 +416,7 @@ float3 lightSurface(Surf s, float3 wp, float3 V, float sh) {
 // ------------------------------------------------------------------ materials
 float3 bumpNormal(float3 n, float3 p, float freq, float amp) {
     if (REFLECT_PASS) return n;  // reflections are blurred; skip micro detail
+    if (gQualityTier == 0 && length(p - camPos.xyz) > 18.0 && freq > 2.0) return n;
     float3 g = vnoiseD(p * freq).xyz;
     g -= n * dot(g, n);
     return normalize(n - g * amp);
@@ -453,22 +489,27 @@ void applyTex(inout Surf s, Tex t, float layer, float3 N, float ka, float kn, fl
 // Landscape-scale surfaces: a near tiling and a far tiling (8x larger, offset) blended by distance, so the
 // repeat never shows as a regular grid on far walls; the far tiling also breaks up the near one.
 Tex texDist(float layer, float3 wp, float3 N, float tile, float d0, float d1) {
-    float f = saturate((length(wp - camPos.xyz) - d0) / (d1 - d0));
-    Tex a, b;
-    a.alb = 0; a.n = N; a.rough = .8;
-    [branch] if (f < .999) a = texWorld(layer, wp, N, tile);
-    b = a;
-    {   // rotated a quarter turn about y (keeps strata level) so the two tilings do not line up
+    Tex r;
+    r.alb = 0; r.n = N; r.rough = .8;
+    if (gQualityTier == 0) {
+        r = texWorld(layer, wp, N, tile * 1.8);
+    } else {
+        float f = saturate((length(wp - camPos.xyz) - d0) / (d1 - d0));
+        Tex a, b;
+        a.alb = 0; a.n = N; a.rough = .8;
+        [branch] if (f < .999) a = texWorld(layer, wp, N, tile);
         float3 q = float3(1, 1, -1), ts = tile * 8;
         b = triTex(layer, (wp.zyx * q + 91.7) / ts, N.zyx * q, gWdx.zyx * q / ts, gWdy.zyx * q / ts, 4);
         b.n = b.n.zyx * float3(-1, 1, 1);
+        if (f >= .999) {
+            r = b;
+        } else {
+            float3 mean = max(texMean(layer), .02);
+            r.alb = lerp(a.alb * lerp(1, b.alb / mean, .6), b.alb, f);
+            r.n = normalize(lerp(normalize(a.n + (b.n - N) * .6), b.n, f));
+            r.rough = lerp(a.rough, b.rough, f);
+        }
     }
-    if (f >= .999) return b;
-    float3 mean = max(texMean(layer), .02);
-    Tex r;
-    r.alb = lerp(a.alb * lerp(1, b.alb / mean, .6), b.alb, f);
-    r.n = normalize(lerp(normalize(a.n + (b.n - N) * .6), b.n, f));
-    r.rough = lerp(a.rough, b.rough, f);
     return r;
 }
 
@@ -1173,6 +1214,45 @@ Surf material(PSIn i, float3 V) {
 
 bool keepsFarRelief(float m) { return m == 34 || m == 36 || m == 39 || (TEX_ON && m == 31); }  // landscape rock, distant forest
 
+// High-fidelity environment & point-light specular reflections for glossy architectural glass, ornaments,
+// lacquered sleighs, polished metals, waxed workshop floorboards, and wet town streets.
+float3 envReflectHigh(float3 wp, float3 R, float rough, float sh) {
+    float up = R.y;
+    float3 env = lerp(skyHorizon.rgb, skyZenith.rgb, pow(saturate(up), 0.55));
+    env = lerp(env, skyHaze.rgb, saturate(1.0 - abs(up) * 6.0) * 0.5);
+    if (up < 0.0) env = lerp(skyHaze.rgb * 0.75, groundAmb.rgb * 0.85, saturate(-up * 3.5));
+    if (skySunCol.w > 0.0 && up > 0.0) {
+        env += skyAurora.rgb * skySunCol.w * 0.22 * smoothstep(0.02, 0.35, up) * exp(-up * 2.2);
+    }
+    float3 sd = normalize(skySunDir.xyz);
+    float specExp = lerp(240.0, 14.0, saturate(rough));
+    env += skySunCol.rgb * pow(saturate(dot(R, sd)), specExp) * (1.2 - 0.85 * saturate(rough)) * sh;
+    int nlights = (int)counts.x;
+#ifndef __spirv__
+    const bool listed = drawLightCount.x != 0xffffffffu;
+    int nloop = min(listed ? min((int)drawLightCount.x, nlights) : nlights, 16);
+#else
+    int nloop = min(nlights, 16);
+#endif
+    float lExp = lerp(180.0, 12.0, saturate(rough));
+    float lGain = lerp(0.55, 0.08, saturate(rough));
+    [loop] for (int j = 0; j < nloop; j++) {
+#ifndef __spirv__
+        int i = listed ? (int)drawLight[j].x : j;
+#else
+        int i = j;
+#endif
+        float3 d = lightPos[i].xyz - wp;
+        float dist = length(d);
+        float rad = lightPos[i].w;
+        if (dist > rad || dist < 1e-3) continue;
+        float att = saturate(1.0 - dist / rad);
+        att *= att;
+        env += lightCol[i].rgb * att * pow(saturate(dot(R, d / dist)), lExp) * lGain;
+    }
+    return env;
+}
+
 float4 shadeSurface(PSIn i, bool front) {
     float3 V = normalize(camPos.xyz - i.wpos);
     Surf s = material(i, V);
@@ -1192,6 +1272,7 @@ float4 shadeSurface(PSIn i, bool front) {
     if (ngv > 0 && nvb < .08) s.n = normalize(s.n + V * (.08 - nvb));
     float sh = shadowAt(i.wpos, Ng);
     float m = i.mat.x;
+    bool highQ = gQualityTier == 2;
     float3 col;
     if (m == 6 || m == 7) {
         // Ice / water: reflection + body colour.
@@ -1204,7 +1285,8 @@ float4 shadeSurface(PSIn i, bool front) {
         if (lensP.w > .5 && fogParams.w < .5) {
             float2 bend = m == 7 ? (river ? N.xz * .035 : ocean ? float2(N.x * .028, N.z * .085) : float2(N.x * .012, N.z * .07)) : N.xz * .006;
             float2 uv = saturate(i.pos.xy * screen.zw + bend);
-            refl = reflectionTex.SampleLevel(linearClamp, uv, m == 6 ? 0.8 : ocean ? 0.4 : 0).rgb;
+            float mip = highQ ? (m == 6 ? saturate(s.rough) * 5.0 : ocean ? 0.3 : 0.0) : (m == 6 ? 0.8 : ocean ? 0.4 : 0.0);
+            refl = reflectionTex.SampleLevel(linearClamp, uv, mip).rgb;
         } else {
             float3 r = reflect(-V, N); refl = lerp(skyHorizon.rgb, skyZenith.rgb, saturate(r.y * 2)) * 1.2;
             // A river down a gorge mirrors the walls above it, and the sky only in a narrow strip.
@@ -1224,13 +1306,46 @@ float4 shadeSurface(PSIn i, bool front) {
         } else col = lerp(body, refl, fres * (m == 7 ? .95 : .65));
         float3 L = normalize(sunDir.xyz), H = normalize(L + V);
         col += sunColor.rgb * pow(saturate(dot(N, H)), ocean ? 220 : 400) * (ocean ? 1.8 : 2.0) * sh * (1 - s.foam);
-    } else col = lightSurface(s, i.wpos, V, sh);
+    } else {
+        col = lightSurface(s, i.wpos, V, sh);
+        if (highQ && fogParams.w < .5) {
+            float3 N = s.n;
+            float nv = saturate(dot(N, V));
+            float3 R = reflect(-V, N);
+            if (m == 51 && Ng.y > 0.8 && i.wpos.y < 0.25) {
+                // Seasoned waxed honey-pine floorboards (Santa's Workshop): soft roughness-filtered planar + hearth reflection.
+                float fresW = 0.14 + 0.36 * pow(1.0 - nv, 3.2);
+                float3 reflW = envReflectHigh(i.wpos, R, 0.32, sh);
+                if (lensP.w > 0.5) {
+                    float2 uv = saturate(i.pos.xy * screen.zw + N.xz * 0.014);
+                    reflW = lerp(reflW * 0.25, reflectionTex.SampleLevel(linearClamp, uv, 1.5).rgb, 0.90);
+                }
+                col = lerp(col, reflW * float3(1.06, 0.92, 0.76), saturate(fresW * 0.88));
+            } else if (m == 38 && Ng.y > 0.8) {
+                // Wet / frosted town asphalt & stone paving (Banff Ave, Market, Trempealeau Main St): damp winter street reflections.
+                float fresP = 0.11 + 0.42 * pow(1.0 - nv, 3.2);
+                float3 reflP = envReflectHigh(i.wpos, R, 0.38, sh);
+                if (lensP.w > 0.5 && abs(i.wpos.y - fogParams.z) < 0.45) {
+                    float2 uv = saturate(i.pos.xy * screen.zw + N.xz * 0.018);
+                    reflP = reflectionTex.SampleLevel(linearClamp, uv, 1.4).rgb;
+                }
+                col = lerp(col, reflP, saturate(fresP * 0.85));
+            } else if (m == 13 || m == 14 || m == 15 || m == 22 || m == 26 || m == 27 || m == 28 || m == 56) {
+                // Blown-glass ornaments, window panes, sleigh lacquer, gold & polished steel: crisp Fresnel reflections.
+                float f0 = (m == 26 || m == 27 || m == 13) ? 0.35 : (m == 22 ? 0.08 : 0.05);
+                float fresG = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);
+                float3 envG = envReflectHigh(i.wpos, R, s.rough, sh);
+                if (m == 26) envG *= float3(1.05, 0.86, 0.48); // gold tint
+                col += envG * fresG * saturate(1.0 - s.rough * 0.85) * (m == 22 ? 0.45 : 0.55);
+            }
+        }
+    }
     col = fogApply(col, i.wpos);
     float depth = length(i.wpos - camPos.xyz);
     return float4(col, depth);
 }
 
-float4 PS_Mesh(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
+float4 evalMesh(PSIn i, bool front) {
     if (i.col.a < .999) {
         // Ordered dither for fades of whole objects (no sorting needed).
         float d = hash12(floor(i.pos.xy));
@@ -1245,6 +1360,27 @@ float4 PS_Mesh(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
     if (counts.y > 0.5) c.a = 1.0;
     return c;
 }
+
+float4 PS_Mesh(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
+#ifdef __spirv__
+    gQualityTier = (int)round(QUALITY);
+#else
+    gQualityTier = 1;
+#endif
+    return evalMesh(i, front);
+}
+
+#ifndef __spirv__
+float4 PS_MeshLow(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
+    gQualityTier = 0;
+    return evalMesh(i, front);
+}
+
+float4 PS_MeshHigh(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
+    gQualityTier = 2;
+    return evalMesh(i, front);
+}
+#endif
 
 // Depth pre-pass for dithered (fading) instances: same coverage as PS_Mesh.
 void PS_DepthClip(PSIn i) {
@@ -1289,8 +1425,9 @@ float3 skyColor(float3 d) {
         float at = FTIME;
         float3 acc = 0;
         float horizFade = smoothstep(0.02, 0.14, up);
-        [loop] for (int k = 0; k < 24; k++) {
-            float u = (k + 0.5) / 24.0;
+        int aSteps = QUALITY < 0.5 ? 8 : (QUALITY > 1.5 ? 32 : 24);
+        [loop] for (int k = 0; k < aSteps; k++) {
+            float u = (k + 0.5) / float(aSteps);
             // Altitude projection: evaluating the same 2D meandering ribbon across rising altitude slices z produces
             // true perspective-foreshortened vertical curtains sweeping cleanly toward the magnetic zenith.
             float zAlt = 1.0 + u * 1.45;
@@ -1346,7 +1483,7 @@ float3 skyColor(float3 d) {
 
             acc += aCol * dens;
         }
-        col += acc * skySunCol.w * 0.105 * horizFade;
+        col += acc * skySunCol.w * (0.105 * 24.0 / float(aSteps)) * horizFade;
     }
     // Clouds (thin layered).
     if (skyMoonDir.w > 0 && up > 0.0) {
@@ -1564,7 +1701,7 @@ FlakeOut VS_Snow(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
     float2 corner = float2((vid & 1) ? 1 : -1, (vid & 2) ? 1 : -1);
     o.col = skyAmb.rgb * 1.6 + sunColor.rgb * .25;
     // A few big six-armed crystals drift down close to the lens whenever it snows (more of them in heavier snow).
-    uint crystals = (uint)ceil(saturate(groundAmb.w) * 9.0);
+    uint crystals = QUALITY < 0.5 ? 0u : (uint)ceil(saturate(groundAmb.w) * (QUALITY > 1.5 ? 14.0 : 9.0));
     if (iid < crystals) {
         float d = lerp(0.75, 2.4, h3);
         float top = lensP.y / lensP.x * d + 0.08, bottom = -(600 - lensP.y) / lensP.x * d - 0.08;

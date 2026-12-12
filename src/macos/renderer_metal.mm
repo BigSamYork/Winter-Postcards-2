@@ -325,6 +325,14 @@ void Renderer::resize(int width, int height) {
     createTargets();
 }
 
+void Renderer::warmQualityShaders() {}
+
+void Renderer::setQuality(Quality q) {
+    if (q == quality) return;
+    quality = q;
+    if (W > 0 && H > 0) createTargets();
+}
+
 void Renderer::createTargets() {
     @autoreleasepool {
         impl->hasFrozenShadow = false;
@@ -437,13 +445,14 @@ void Renderer::render(const FrameDesc& f, int slot, uint32_t frameIndex, RenderR
             put4(cb.skySunDir, normalize(s.sunDir), s.stars); put4(cb.skySunCol, s.sunColor, s.aurora); put4(cb.skyMoonDir, normalize(s.moonDir), s.clouds);
             put4(cb.skyAurora, s.auroraColor, s.cloudShade);
             cb.skyMisc[0] = s.meteor; cb.skyMisc[1] = s.milkyWay; cb.skyMisc[2] = wrapShaderTime(f.fluidTime > 0 ? double(f.fluidTime) : f.time);
+            cb.skyMisc[3] = float(int(quality));
             put4(cb.skyMeteorA, s.meteorStart, s.meteorBright);
             put4(cb.skyMeteorB, s.meteorEnd, s.meteorTint);
             const auto& bd = f.backdrop;
             cb.backdropA[0] = bd.x0; cb.backdropA[1] = bd.y0; cb.backdropA[2] = bd.scale; cb.backdropA[3] = backdropTex ? 1.f : 0.f;
             put4(cb.backdropB, bd.tint * (bd.exposure / std::max(f.post.exposure, 1e-3f)), bd.sun);
             cb.backdropC[0] = bd.focal > 0 ? bd.focal : f.lens.focal; cb.backdropC[1] = bd.focal > 0 ? bd.horizon : f.lens.horizon;
-            cb.backdropC[2] = bd.saturation;
+            cb.backdropC[2] = bd.saturation; cb.backdropC[3] = 1.f / float(shadowSize);
             return cb;
         };
 

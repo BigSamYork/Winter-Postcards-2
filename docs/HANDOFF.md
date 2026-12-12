@@ -1,8 +1,33 @@
-# HANDOFF: Winter Postcards 2 (session 17)
+# HANDOFF: Winter Postcards 2 (session 18)
 
 Read this first, then `PLAN.md` and `CHANGELOG.md`. Everything listed as done below was compiled (0 warnings under
-MSVC and `fxc /WX`), rendered and visually inspected, measured by `wp-tool study` & `wp-tool route`, and scanned clean
-by Windows Defender.
+MSVC and `fxc /WX`), rendered and visually inspected, measured by `wp-tool auto-bench` / `bench` / `route`, and scanned
+clean by Windows Defender.
+
+## Session 18 (`session-18`, forked from `session-17` at `61a6379`)
+- **Automatic startup performance switch & Low / Medium / High fidelity tiers (`WP_Auto_Performance_Adjustment.docx`):**
+  - **Startup benchmark (`player_main.cpp`, `wp-tool auto-bench`):** runs a bounded offscreen hardware test on Ribbon Rink
+    (`15/13` at `1280 x 600` Medium settings; instant `Low` fast-path on software WARP / Basic Render Driver) and selects
+    `High` (`<= 11.0 ms` / `>= 90 fps`), `Medium` (`11.0-28.5 ms` / `35-90 fps`), or `Low` (`> 28.5 ms` / `< 35 fps`).
+    Manual live keys **L**, **M**, **H** and **Q** (cycle) switch non-blockingly via `targetQuality`; `/low`, `/medium`,
+    `/high`, `/auto` override on the command line.
+  - **Compile-time specialized D3D11 mesh shaders (`PS_MeshLow`, `PS_Mesh`, `PS_MeshHigh`):** avoids Intel Iris Xe
+    SIMD16->SIMD8 register pressure on Medium (`0.0000` MAE pixel parity, `18.81 ms` median on `15/13` @ `1280 x 600`)
+    while dead-code-eliminating unused branches on Low.
+  - **Low fidelity (mini PC + `1280 x 800` projector):** sub-native scale ladder (`0.68..0.35`) upscaled with 12-tap
+    FSR-style `sampleEasu` + `applyRcas` (`shaders/post.hlsl`), `1x` AA, `1 x 1024^2` 1-tap shadow cascade, skipped live
+    planar reflection pass, `12` max point lights, all-coarse actor LOD, distant bulb & `< 2.2 px` prop culling, 3-mip
+    bloom, reduced snow/particles/aurora slices, and `SetMaximumFrameLatency(1)`. On Iris Xe: Ribbon Rink `15/13`
+    `18.81 -> 9.24 ms` (`107 fps` at `870 x 408`); Banff `5/11` `27.93 -> 10.06 ms` (`97 fps`, prep `4.03 -> 1.14 s`).
+  - **High fidelity (64 GB RAM + RTX 2080 SUPER desktop):**
+    - **Real-time 3D snow footsteps (`World::FootprintState`):** anatomical left/right boot soles, 5-toe Yeti prints,
+      polar-bear/cub paw prints, and cloven reindeer/sheep/donkey hoofprints with sunlit snow lips and snowfall aging.
+    - **New reflections:** full-res (`W x H`) mipmapped planar reflections (with `VS_Mesh` mirror-plane self-clip guard)
+      on Santa's Workshop hardwood floor (`Plate 33`), Peppermint Market (`Plate 25`), and Trempealeau (`Plate 21`), plus
+      Fresnel environment/light reflections on windows, glass ornaments, sleigh lacquer, polished metals, and wet paving.
+    - **New lights & crispness:** `kMaxLights = 80`, storefront/cottage window-spill snow pools, mantel candlesticks &
+      hearth floor bounce, dynamic actor-carried lights (lanterns, sleigh, cutter, locomotive headlamp/firebox, coaches),
+      `8x` MSAA (when supported), `2 x 4096^2` 16-tap soft shadows, `16x` anisotropic filtering, and native RCAS.
 
 ## Session 17 (`session-17`, forked from `main` at `d73c619`)
 - **Worst card (plate 11) performance:** spatial chunks for set, bulbs and water; per-draw point-light lists

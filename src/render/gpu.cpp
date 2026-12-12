@@ -29,6 +29,19 @@ void Gpu::create(bool forceWarp) {
     if (FAILED(hr)) { warp = true; hr = tryCreate(D3D_DRIVER_TYPE_WARP, 0); }
 #endif
     check(hr, "D3D11CreateDevice");
+    softwareAdapter = warp;
+    ComPtr<IDXGIDevice> dxdev;
+    if (SUCCEEDED(dev.As(&dxdev))) {
+        ComPtr<IDXGIAdapter> ad;
+        if (SUCCEEDED(dxdev->GetAdapter(&ad))) {
+            DXGI_ADAPTER_DESC desc{};
+            if (SUCCEEDED(ad->GetDesc(&desc))) {
+                adapterName = desc.Description;
+                dedicatedVramMB = size_t(desc.DedicatedVideoMemory / (1024ull * 1024ull));
+                if (desc.VendorId == 0x1414 && desc.DeviceId == 0x008c) softwareAdapter = true; // Microsoft Basic Render Driver
+            }
+        }
+    }
 }
 
 ComPtr<ID3DBlob> Gpu::compile(const std::string& src, const char* name, const char* entry, const char* profile) {
@@ -87,14 +100,24 @@ void Gpu::upload(ID3D11Buffer* b, const void* data, size_t bytes) {
     memcpy(m.pData, data, bytes); ctx->Unmap(b, 0);
 }
 
-Target Gpu::color(int w, int h, DXGI_FORMAT fmt, int samples, bool srv) {
+Target Gpu::color(int w, int h, DXGI_FORMAT fmt, int samples, bool srv, bool mips) {
     Target t; t.w = w; t.h = h; t.samples = samples; t.fmt = fmt;
-    D3D11_TEXTURE2D_DESC d{}; d.Width = UINT(w); d.Height = UINT(h); d.MipLevels = 1; d.ArraySize = 1; d.Format = fmt;
+    bool genMips = mips && samples == 1 && srv;
+    D3D11_TEXTURE2D_DESC d{}; d.Width = UINT(w); d.Height = UINT(h); d.MipLevels = genMips ? 0u : 1u; d.ArraySize = 1; d.Format = fmt;
     d.SampleDesc.Count = UINT(samples); d.Usage = D3D11_USAGE_DEFAULT;
     d.BindFlags = D3D11_BIND_RENDER_TARGET | (srv ? D3D11_BIND_SHADER_RESOURCE : 0);
+    if (genMips) d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
     check(dev->CreateTexture2D(&d, nullptr, &t.tex), "color target");
-    check(dev->CreateRenderTargetView(t.tex.Get(), nullptr, &t.rtv), "RTV");
-    if (srv) check(dev->CreateShaderResourceView(t.tex.Get(), nullptr, &t.srv), "SRV");
+    D3D11_RENDER_TARGET_VIEW_DESC rtvd{}; rtvd.Format = fmt;
+    rtvd.ViewDimension = samples > 1 ? D3D11_RTV_DIMENSION_TEXTURE2DMS : D3D11_RTV_DIMENSION_TEXTURE2D;
+    check(dev->CreateRenderTargetView(t.tex.Get(), &rtvd, &t.rtv), "RTV");
+    if (srv) {
+        D3D11_SHADER_RESOURCE_VIEW_DESC srvd{}; srvd.Format = fmt;
+        srvd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        srvd.Texture2D.MostDetailedMip = 0;
+        srvd.Texture2D.MipLevels = UINT(-1);
+        check(dev->CreateShaderResourceView(t.tex.Get(), &srvd, &t.srv), "SRV");
+    }
     return t;
 }
 

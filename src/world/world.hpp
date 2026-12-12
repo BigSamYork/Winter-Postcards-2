@@ -16,6 +16,7 @@ struct SetEnv {
     float climate = 1;       // snowfall factor
     float exposure = 1;
     bool reflections = false; float waterLevel = 0;
+    bool highReflections = false; float highWaterLevel = 0; // additional planar reflections enabled on High quality
     float waterGlow = 0;     // self-lit water body (long-exposure milky river at night)
     bool night = false, aurora = false;
     float bloom = 1;         // bloom multiplier (night sets glow more)
@@ -54,6 +55,7 @@ struct SetData {
     std::vector<const GpuMesh*> waterChunks; // animated water/ice surface (optional), in spatial chunks
     std::vector<SetInst> inst;
     std::vector<LightOut> lights;
+    std::vector<LightOut> highLights;       // extra architectural window-spill, hearth & bounce lights for High quality
     std::vector<V3> chimneys;               // smoke sources
     std::vector<SetFire> fires;             // permanent campfires (canyon)
     std::vector<SetSpray> spray;            // waterfall spray clouds
@@ -73,12 +75,13 @@ struct SetData {
 struct PostcardIn {
     int story = 1, plate = 23; double time = 0; uint32_t seed = 1;
     double bearStart = -1, yetiStart = -1; double evening = 0; uint32_t showKey = 1;
-    Style style = Style::Storybook; uint32_t frameIndex = 0;
+    Style style = Style::Storybook; Quality quality = Quality::Medium; uint32_t frameIndex = 0;
 };
 
 class World {
 public:
-    World(Gpu& g, Library& l) : gpu(g), lib(l) {}
+    World(Gpu& g, Library& l);
+    ~World();
     // Not thread-safe per World instance (uses lastChoreo); call from the render thread.
     void compose(FrameDesc& f, const PostcardIn& in);
     // Builds the set and every actor mesh the card shows on its clock range [from, to],
@@ -93,9 +96,11 @@ public:
     ChoreoOut lastChoreo;  // for studies
 private:
     struct SetSlot { std::once_flag once; std::unique_ptr<SetData> data; };
+    struct FootprintState;
     Gpu& gpu; Library& lib;
     std::map<std::string, std::shared_ptr<SetSlot>> sets;
     std::mutex setLock;
+    std::unique_ptr<FootprintState> footprints;
 };
 
 // Weather (shared persistent clock): snow density 0..1 before the plate's climate.

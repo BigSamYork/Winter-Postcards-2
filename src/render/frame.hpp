@@ -9,6 +9,14 @@ namespace wp {
 enum class Style : int { Storybook = 0, Miniature = 1 };
 inline const char* styleName(Style s) { return s == Style::Storybook ? "Storybook 3D" : "Stop-Motion Miniature"; }
 
+enum class Quality : int { Low = 0, Medium = 1, High = 2 };
+inline const char* qualityName(Quality q) {
+    return q == Quality::Low ? "Low fidelity" : q == Quality::High ? "High fidelity" : "Medium fidelity";
+}
+inline const char* qualityShort(Quality q) {
+    return q == Quality::Low ? "Low" : q == Quality::High ? "High" : "Medium";
+}
+
 // Upstream lens model: 1280x600 picture, camera level at eye height, looking -z,
 // horizon at a pixel row, focal length in pixels. Optional yaw/pitch extend it.
 struct Lens {
@@ -38,7 +46,9 @@ struct DrawItem {
 };
 
 struct PointLight { V3 pos; float radius = 10; V3 color; float flicker = 0; };
-constexpr int kMaxLights = 48;  // must match the light arrays in shaders/scene.hlsl
+constexpr int kMaxLights = 80;  // must match the light arrays in shaders/scene.hlsl
+constexpr int kLowLights = 12;
+constexpr int kMedLights = 48;
 
 struct Particle { V3 pos; float size = .1f; V3 color{1, 1, 1}; float alpha = 1; int kind = 0; }; // kind: 0 soft, 1 glow (additive), 2 flame, 3 smoke, 4 waterfall spray
 
@@ -80,6 +90,7 @@ struct TransitionParams {
     float progress = 0;       // raw linear [0, 1]
     float seed = 0;           // normalized per-fade seed
     Style style = Style::Storybook;
+    Quality quality = Quality::Medium;
     float time = 0;           // continuous clock (seconds)
     float extra[4] = {};      // MatchCut: (uv0.xy, uv1.xy); ActorWipe: (edgeX, dir, soft, sparkle)
     bool hasWipe = false;     // bind wipeTex on t2
@@ -88,6 +99,7 @@ struct TransitionParams {
 struct FrameDesc {
     Lens lens;
     Style style = Style::Storybook;
+    Quality quality = Quality::Medium;
     double time = 0;        // scene clock (seconds)
     float stepTime = 0;     // time used for stop-motion stepping noise
     float fluidTime = 0;    // continuous unstepped clock (waterfall, ocean waves)

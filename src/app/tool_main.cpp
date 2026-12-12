@@ -20,6 +20,9 @@
 
 using namespace wp;
 
+static Quality gToolQuality = Quality::Medium;
+static bool gHasToolQuality = false;
+
 static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 static void baseScene(FrameDesc& f, Style st) {
@@ -181,12 +184,14 @@ static void devZoom(Lens& l) {
 
 struct Studio {
     Gpu gpu; std::unique_ptr<Renderer> r; std::unique_ptr<Library> lib; std::unique_ptr<World> world;
-    Studio(int w = 1280, int h = 600, int msaa = 4) {
-        gpu.create(false); r = std::make_unique<Renderer>(); r->init(gpu, w, h, msaa);
+    Studio(int w = 1280, int h = 600, int msaa = 4, bool forceWarp = false) {
+        gpu.create(forceWarp); r = std::make_unique<Renderer>(); r->init(gpu, w, h, msaa);
+        if (gHasToolQuality) r->setQuality(gToolQuality);
         lib = std::make_unique<Library>(gpu); world = std::make_unique<World>(gpu, *lib);
     }
     void shot(int story, int plate, double t, uint32_t seed, Style st, const std::wstring& out, double evening = 300, double bearStart = -1, double yetiStart = -1) {
-        PostcardIn in; in.story = story; in.plate = plate; in.time = t; in.seed = seed; in.style = st; in.evening = evening; in.showKey = 7;
+        PostcardIn in; in.story = story; in.plate = plate; in.time = t; in.seed = seed; in.style = st;
+        in.quality = gToolQuality; in.evening = evening; in.showKey = 7;
         in.bearStart = bearStart; in.yetiStart = yetiStart;
         FrameDesc f; world->compose(f, in);
         devZoom(f.lens);
@@ -276,8 +281,10 @@ static int bench(int argc, wchar_t** argv) {
     double start = argc > 9 ? _wtof(argv[9]) : 10.0;
     FILE* csv = argc > 10 ? openCsv(argv[10]) : nullptr;
     Studio s(w, h, msaa);
-    printf("GPU: %s, %dx%d, MSAA %d, %s\n", s.gpu.warp ? "WARP" : "hardware", w, h, msaa, styleName(st));
-    PostcardIn in; in.story = story; in.plate = plate; in.seed = 12345; in.style = st; in.evening = 300; in.showKey = 7;
+    printf("GPU: %s (%ls), %dx%d, MSAA %d, %s, %s\n", s.gpu.warp ? "WARP" : "hardware",
+           s.gpu.adapterName.empty() ? L"default" : s.gpu.adapterName.c_str(),
+           w, h, s.r->sampleCount(), styleName(st), qualityName(s.r->currentQuality()));
+    PostcardIn in; in.story = story; in.plate = plate; in.seed = 12345; in.style = st; in.quality = gToolQuality; in.evening = 300; in.showKey = 7;
     double t0 = now(); s.world->prepare(in, start - 10, start + 50); printf("prepare(%.0f..%.0f s): %.2f s\n", start - 10, start + 50, now() - t0);
     ChoreoIn ci; ci.story = story; ci.plate = plate; ci.seed = 12345; ChoreoOut co;
     t0 = now(); for (int i = 0; i < 400; i++) { ci.time = i * .15; choreograph(ci, co); }
@@ -948,8 +955,8 @@ static void renderTransitionSheet(Studio& s, const std::wstring& out, int tid, i
     for (int fIdx = 0; fIdx < frames; ++fIdx) {
         float u = (frames == 1) ? 0.5f : (0.04f + 0.92f * float(fIdx) / float(frames - 1));
         double phase = u * dur;
-        PostcardIn in0; in0.story = s0; in0.plate = p0; in0.time = tStart0 + phase; in0.seed = c0.seed; in0.style = (tid < 0) ? (st == Style::Storybook ? Style::Miniature : Style::Storybook) : st; in0.evening = 300 + phase; in0.showKey = 7; in0.frameIndex = uint32_t(fIdx + 1);
-        PostcardIn in1; in1.story = s1; in1.plate = p1; in1.time = tStart1 + phase; in1.seed = c1.seed; in1.style = st; in1.evening = 300 + phase; in1.showKey = 7; in1.frameIndex = uint32_t(fIdx + 1);
+        PostcardIn in0; in0.story = s0; in0.plate = p0; in0.time = tStart0 + phase; in0.seed = c0.seed; in0.style = (tid < 0) ? (st == Style::Storybook ? Style::Miniature : Style::Storybook) : st; in0.quality = gToolQuality; in0.evening = 300 + phase; in0.showKey = 7; in0.frameIndex = uint32_t(fIdx + 1);
+        PostcardIn in1; in1.story = s1; in1.plate = p1; in1.time = tStart1 + phase; in1.seed = c1.seed; in1.style = st; in1.quality = gToolQuality; in1.evening = 300 + phase; in1.showKey = 7; in1.frameIndex = uint32_t(fIdx + 1);
         RenderReuse outReuse = RenderReuse::None;
         if (tid >= 0 && u > 0.6f) { outReuse = outFrozen ? RenderReuse::Frozen : RenderReuse::Capture; outFrozen = true; }
         FrameDesc f0, f1;
@@ -1057,9 +1064,10 @@ static int benchWipe(int argc, wchar_t** argv) {
     FILE* csv = argc > 8 ? openCsv(argv[8]) : nullptr;
 
     Studio s(w, h, msaa);
-    printf("bench-wipe %s (%s), %dx%d MSAA %d, %s\n", transitionName(Transition(tid)), s.gpu.warp ? "WARP" : "hardware", w, h, msaa, styleName(st));
-    PostcardIn in0; in0.story = 2; in0.plate = 4; in0.seed = 11; in0.style = st; in0.evening = 300; in0.showKey = 7;
-    PostcardIn in1; in1.story = 15; in1.plate = 13; in1.seed = 22; in1.style = st; in1.evening = 300; in1.showKey = 7;
+    printf("bench-wipe %s (%s), %dx%d MSAA %d, %s, %s\n", transitionName(Transition(tid)), s.gpu.warp ? "WARP" : "hardware",
+           w, h, s.r->sampleCount(), styleName(st), qualityName(s.r->currentQuality()));
+    PostcardIn in0; in0.story = 2; in0.plate = 4; in0.seed = 11; in0.style = st; in0.quality = gToolQuality; in0.evening = 300; in0.showKey = 7;
+    PostcardIn in1; in1.story = 15; in1.plate = 13; in1.seed = 22; in1.style = st; in1.quality = gToolQuality; in1.evening = 300; in1.showKey = 7;
     s.world->prepare(in0, 10, 20); s.world->prepare(in1, 10, 20);
     if (isActorWipe(Transition(tid))) s.world->prepareWipe(Transition(tid), st, 42u);
 
@@ -1136,8 +1144,109 @@ static int benchWipe(int argc, wchar_t** argv) {
     return 0;
 }
 
+// auto-bench [warp] [sim_ms]: runs the player's startup Ribbon Rink (15/13) hardware test and prints the selected tier.
+static int autoBench(int argc, wchar_t** argv) {
+    bool forceWarp = argc >= 3 && std::wstring(argv[2]) == L"warp";
+    double tInit0 = now();
+    Studio s(1280, 600, 4, forceWarp);
+    s.r->setQuality(Quality::Medium);
+    if (s.gpu.softwareAdapter) {
+        printf("Adapter: %ls (softwareAdapter=true, VRAM=%zu MB)\n", s.gpu.adapterName.c_str(), s.gpu.dedicatedVramMB);
+        printf("Selected tier: %s (instant software-renderer fast path in %.2f s)\n", qualityName(Quality::Low), now() - tInit0);
+        return 0;
+    }
+    GpuWait sync(s.gpu);
+    ComPtr<ID3D11Query> qDj, qA, qB;
+    { D3D11_QUERY_DESC qd{D3D11_QUERY_TIMESTAMP_DISJOINT, 0}; s.gpu.dev->CreateQuery(&qd, &qDj); }
+    { D3D11_QUERY_DESC qd{D3D11_QUERY_TIMESTAMP, 0}; s.gpu.dev->CreateQuery(&qd, &qA); s.gpu.dev->CreateQuery(&qd, &qB); }
+
+    PostcardIn bin; bin.story = int(Story::Rink); bin.plate = 13; bin.time = 10.0; bin.seed = 12345u;
+    bin.evening = 300.0; bin.showKey = 7u; bin.style = Style::Storybook; bin.quality = Quality::Medium;
+    TransitionParams btr; btr.id = -1; btr.progress = 0.f; btr.style = Style::Storybook; btr.quality = Quality::Medium;
+
+    double tBench0 = now();
+    bool earlyLow = false;
+    for (int w = 0; w < 3; ++w) {
+        bin.time = 10.0 + w / 60.0; bin.frameIndex = uint32_t(w);
+        double tw0 = now();
+        FrameDesc bf; s.world->compose(bf, bin);
+        s.r->render(bf, 0, uint32_t(w));
+        s.r->presentOffscreen(btr);
+        sync();
+        double wms = (now() - tw0) * 1e3;
+        if (w == 2 && wms > 85.0) { earlyLow = true; break; }
+    }
+    double medMs = 90.0;
+    std::vector<double> samplesMs;
+    if (!earlyLow) {
+        double loop0 = now();
+        for (int k = 0; k < 8; ++k) {
+            bin.time = 10.1 + k / 60.0; bin.frameIndex = uint32_t(10 + k);
+            FrameDesc bf; s.world->compose(bf, bin);
+            double f0 = now();
+            s.gpu.ctx->Begin(qDj.Get()); s.gpu.ctx->End(qA.Get());
+            s.r->render(bf, 0, uint32_t(10 + k));
+            s.r->presentOffscreen(btr);
+            s.gpu.ctx->End(qB.Get()); s.gpu.ctx->End(qDj.Get());
+            sync();
+            double gpuMs = (now() - f0) * 1e3;
+            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{}; UINT64 a = 0, b = 0;
+            if (s.gpu.ctx->GetData(qDj.Get(), &dj, sizeof dj, 0) == S_OK && !dj.Disjoint && dj.Frequency > 0 &&
+                s.gpu.ctx->GetData(qA.Get(), &a, sizeof a, 0) == S_OK && s.gpu.ctx->GetData(qB.Get(), &b, sizeof b, 0) == S_OK && b >= a) {
+                gpuMs = double(b - a) * 1e3 / double(dj.Frequency);
+            }
+            samplesMs.push_back(gpuMs);
+            if (now() - loop0 > 0.65 && samplesMs.size() >= 4) break;
+        }
+        size_t startIdx = samplesMs.size() >= 4 ? samplesMs.size() / 2 : 0;
+        std::vector<double> settled(samplesMs.begin() + ptrdiff_t(startIdx), samplesMs.end());
+        medMs = pct(settled, 50);
+    }
+    Quality chosen = medMs <= 11.0 ? Quality::High : (medMs <= 28.5 ? Quality::Medium : Quality::Low);
+    printf("Adapter: %ls (VRAM=%zu MB)\n", s.gpu.adapterName.c_str(), s.gpu.dedicatedVramMB);
+    printf("Ribbon Rink (15/13 @ 1280x600 Medium): %zu timed frames, median %.2f ms (%.1f fps), benchmark elapsed %.2f s\n",
+           samplesMs.size(), medMs, 1000.0 / std::max(medMs, 0.01), now() - tBench0);
+    printf("Selected tier: %s (thresholds: High <= 11.0 ms, Medium <= 28.5 ms, Low > 28.5 ms)\n", qualityName(chosen));
+    return 0;
+}
+
+static Quality parseQualityToken(const std::wstring& s, bool& ok) {
+    ok = true;
+    if (s == L"low" || s == L"0") return Quality::Low;
+    if (s == L"medium" || s == L"med" || s == L"1") return Quality::Medium;
+    if (s == L"high" || s == L"2") return Quality::High;
+    ok = false;
+    return Quality::Medium;
+}
+
 int wmain(int argc, wchar_t** argv) {
     try {
+        char qEnv[32]{};
+        if (GetEnvironmentVariableA("WP_QUALITY", qEnv, sizeof qEnv) > 0) {
+            std::wstring ws; for (int k = 0; qEnv[k]; ++k) ws += wchar_t(towlower(qEnv[k]));
+            bool ok = false; Quality q = parseQualityToken(ws, ok);
+            if (ok) { gToolQuality = q; gHasToolQuality = true; }
+        }
+        std::vector<wchar_t*> filtered;
+        filtered.push_back(argv[0]);
+        for (int i = 1; i < argc; ++i) {
+            std::wstring a = argv[i];
+            for (auto& ch : a) ch = wchar_t(towlower(ch));
+            if ((a == L"--quality" || a == L"/quality") && i + 1 < argc) {
+                std::wstring v = argv[++i];
+                for (auto& ch : v) ch = wchar_t(towlower(ch));
+                bool ok = false; Quality q = parseQualityToken(v, ok);
+                if (!ok) throw std::runtime_error("Unknown --quality value (use low, medium, or high)");
+                gToolQuality = q; gHasToolQuality = true;
+            } else if (a == L"--low" || a == L"/low") { gToolQuality = Quality::Low; gHasToolQuality = true; }
+            else if (a == L"--medium" || a == L"/medium") { gToolQuality = Quality::Medium; gHasToolQuality = true; }
+            else if (a == L"--high" || a == L"/high") { gToolQuality = Quality::High; gHasToolQuality = true; }
+            else filtered.push_back(argv[i]);
+        }
+        argc = int(filtered.size());
+        argv = filtered.data();
+
+        if (argc >= 2 && std::wstring(argv[1]) == L"auto-bench") return autoBench(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"route") return routeStudy(argc, argv);
         if (argc >= 3 && std::wstring(argv[1]) == L"gait") return gaitStudy(argc, argv);
         if (argc >= 2 && std::wstring(argv[1]) == L"backdrop-wait") return backdropWait();

@@ -100,6 +100,7 @@ IDWriteTextFormat* Overlay::format(float size, bool bold) {
 namespace {
 const std::pair<const wchar_t*, const wchar_t*> kHelp[] = {
     {L"S", L"Switch style: Storybook 3D / Stop-Motion Miniature"},
+    {L"Q, L / M / H", L"Graphics fidelity: cycle, Low, Medium, High"},
     {L"Right, Space", L"Fade to the next postcard"},
     {L"N, Page Down", L"Cut to the next postcard"},
     {L"P, Pause", L"Pause / resume"},

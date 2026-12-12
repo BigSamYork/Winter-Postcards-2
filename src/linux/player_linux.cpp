@@ -234,6 +234,7 @@ int main(int argc, char** argv) {
         if (opts.hasCard) clock.force(opts.story, opts.plate, seed);
         Style style = opts.hasStyle ? opts.style : savedStyle;
         Style targetStyle = style, fromStyle = style;
+        Quality quality = Quality::Medium;
         bool garage = opts.garage, paused = false, started = false, outgoingFrozen = false;
         bool fullscreen = opts.fullscreen, pendingCue = false, pendingCut = false, snapReq = false;
         double styleFade = -1.0;
@@ -245,7 +246,7 @@ int main(int argc, char** argv) {
             PostcardIn in;
             in.story = int(p.card.story); in.plate = p.card.plate; in.time = p.clock; in.seed = p.card.seed;
             in.bearStart = p.bearStart; in.yetiStart = p.yetiStart; in.evening = clock.weather; in.showKey = clock.key;
-            in.style = s; in.frameIndex = frameIndex;
+            in.style = s; in.quality = quality; in.frameIndex = frameIndex;
             return in;
         };
         auto job = [&](const Playing& p, Style s) {
@@ -268,6 +269,10 @@ int main(int argc, char** argv) {
                     SDL_Keycode k = ev.key.keysym.sym;
                     if (k == SDLK_ESCAPE) running = false;
                     else if (k == SDLK_s) targetStyle = (targetStyle == Style::Storybook) ? Style::Miniature : Style::Storybook;
+                    else if (k == SDLK_l) { quality = Quality::Low; renderer.setQuality(quality); plannedKeys.clear(); outgoingFrozen = false; }
+                    else if (k == SDLK_m) { quality = Quality::Medium; renderer.setQuality(quality); plannedKeys.clear(); outgoingFrozen = false; }
+                    else if (k == SDLK_h) { quality = Quality::High; renderer.setQuality(quality); plannedKeys.clear(); outgoingFrozen = false; }
+                    else if (k == SDLK_q) { quality = Quality((int(quality) + 1) % 3); renderer.setQuality(quality); plannedKeys.clear(); outgoingFrozen = false; }
                     else if (k == SDLK_SPACE || k == SDLK_RIGHT) pendingCue = true;
                     else if (k == SDLK_n || k == SDLK_PAGEDOWN) pendingCut = true;
                     else if (k == SDLK_p || k == SDLK_PAUSE) paused = !paused;

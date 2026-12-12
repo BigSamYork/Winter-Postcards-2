@@ -42,32 +42,38 @@ Only `render/` and `app/` touch the graphics API. `motion/`, `show/`, `world/` a
    - The actors: each `ActorDraw` becomes a skinned draw item whose bones go into the frame's palette, with the
      mesh from the `Library`. Actors under 100 picture pixels tall use the coarse build of their mesh
      (`actorLod`: every SDF part polygonised with 2.2x cells).
-   - The elf trees (`world/glacier.cpp`) and the whale.
-   - The point lights, trimmed to the 48 that matter most near the action.
+   - The elf trees (`world/glacier.cpp`), the whale, and on `High` quality real-time 3D snow footsteps
+     (`World::FootprintState`) and dynamic actor-carried lights (lanterns, sleighs, cutter, locomotive & coaches).
+   - The point lights, trimmed to the active quality tier's cap (`12` Low, `48` Medium, `80` High) near the action.
    - The per-style grade (on the Miniature side the clock is stepped to twos first).
    The result is a `FrameDesc`: draw items, bones, lights, particles, sky, fog and post settings.
 4. **Render** (`render/renderer.cpp`): sorts the draw items by mesh so each mesh is one instanced draw, gives every
    draw a world bounding sphere (a skinned actor's from its mesh box carried by each of its 17 bones) for culling,
    and on Direct3D gives each shaded draw the list of point lights that reach that sphere (`setDrawLights`,
-   cbuffer `DrawLights`; the SPIR-V builds loop over every light). Then it runs these passes:
-   1. Two shadow cascades (near: the action; far: the set), each with frustum culling.
-   2. The planar reflection, for ice and water, scissored to where they are on screen.
+   cbuffer `DrawLights`; the SPIR-V builds loop over every light) using compile-time specialized pixel shaders per
+   quality tier (`PS_MeshLow`, `PS_Mesh`, `PS_MeshHigh`). Then it runs these passes:
+   1. Shadow cascades (`1 × 1024²` on Low, `2 × 2048²` on Medium, `2 × 4096²` on High), each with frustum culling.
+   2. The planar reflection (skipped on Low; half-res on Medium for ice/water; full-res mipmapped on High including
+      Santa's Workshop floorboards and damp winter streets), scissored to the visible reflective geometry.
    3. The meshes (a depth pre-pass, then one shading pass), then the sky where no mesh covers it.
    4. Snowfall and particles.
-   5. The MSAA resolve.
+   5. The MSAA resolve (`1×` on Low, `4×` on Medium, up to `8×` on High).
    6. Bloom, depth of field and tilt-shift (Miniature).
    7. The composite: ACES tonemap, grade, vignette, grain and gate weave, into an LDR postcard slot.
 
-   For foreground actor-wipe fades, `renderWipe()` draws the near-lens wipe actor into a premultiplied 4× MSAA
+   For foreground actor-wipe fades, `renderWipe()` draws the near-lens wipe actor into a premultiplied MSAA
    `wipeTex` target (one tight shadow cascade, no sky or fog, `counts.y = 1` for coverage alpha). During any
    card-to-card fade, once progress passes `t > 0.6`, the outgoing card captures and reuses a frozen copy of its
    shadow cascades and planar reflection (`RenderReuse::Capture` / `Frozen`) while keeping its main pass live.
    `present()` takes a `TransitionParams` struct (`frame.hpp`) and runs `PS_Blend` across the two LDR slots (and
    optional `wipeTex`) for all 17 card-to-card transitions (id ≥ 0, chosen per fade by `show/transitions.cpp`) and
-   the plain unstepped **S** style dissolve (id −1).
+   the plain unstepped **S** style dissolve (id −1), applying FSR 1.0–style edge-adaptive spatial upsampling + RCAS
+   (`sampleEasu` / `applyRcas`) when upscaling on Low and gentle native RCAS crispness on High.
 5. **Player** (`app/player_main.cpp`, `app/player.cpp`):
-   - It letterboxes the 1280:600 picture.
-   - It picks a dynamic render scale (100–50 %) that keeps one postcard inside 85 % of a 60 Hz frame.
+   - On startup (unless overridden by `/low`, `/medium`, `/high`), runs a fast offscreen benchmark on Ribbon Rink
+     (`15/13`) to select `Low`, `Medium` or `High` fidelity automatically; **L** / **M** / **H** and **Q** switch live.
+   - It letterboxes the 1280:600 picture and sets `IDXGISwapChain2::SetMaximumFrameLatency(1)`.
+   - It picks a per-tier dynamic render scale that keeps one postcard inside 85 % of a 60 Hz frame.
    - It draws the text overlay with Direct2D.
    - The `Preparer` builds the next card's set and meshes on a background thread (`World::prepare`). The journey
      clock waits to cue the next card until they are ready, so there are no hitches.

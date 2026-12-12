@@ -29,6 +29,9 @@ struct Gpu {
     ComPtr<ID3D11Device> dev;
     ComPtr<ID3D11DeviceContext> ctx;
     bool warp = false;
+    bool softwareAdapter = false;
+    size_t dedicatedVramMB = 0;
+    std::wstring adapterName;
     void create(bool forceWarp);
 
     ComPtr<ID3DBlob> compile(const std::string& src, const char* name, const char* entry, const char* profile);
@@ -38,7 +41,7 @@ struct Gpu {
     ComPtr<ID3D11Buffer> buffer(UINT bytes, UINT bind, const void* data = nullptr, bool dynamic = false, UINT structStride = 0);
     void upload(ID3D11Buffer* b, const void* data, size_t bytes);
 
-    Target color(int w, int h, DXGI_FORMAT fmt, int samples = 1, bool srv = true);
+    Target color(int w, int h, DXGI_FORMAT fmt, int samples = 1, bool srv = true, bool mips = false);
     Target depth(int w, int h, int samples = 1, bool srv = false, int slices = 1);
 };
 
