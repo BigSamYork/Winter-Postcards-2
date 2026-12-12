@@ -118,12 +118,25 @@ lipo -create \
 chmod +x "${MACOS_BIN_DIR}/WinterPostcards"
 lipo -info "${MACOS_BIN_DIR}/WinterPostcards"
 
-echo "=== 5. Bundling textures & Info.plist ==="
+echo "=== 5. Bundling textures, AppIcon.icns & Info.plist ==="
 mkdir -p "${RES_DIR}/textures/backdrops" "${RES_DIR}/textures/trees" "${RES_DIR}/textures/signs"
 cp "${ROOT}"/textures/*.jpg "${RES_DIR}/textures/"
 cp "${ROOT}"/textures/backdrops/*.jpg "${RES_DIR}/textures/backdrops/"
 cp "${ROOT}"/textures/trees/*.jpg "${RES_DIR}/textures/trees/"
 cp "${ROOT}"/textures/signs/*.png "${RES_DIR}/textures/signs/"
+
+if [ -f "${ROOT}/textures/icon.png" ] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+    ICONSET="${OBJ_DIR}/AppIcon.iconset"
+    rm -rf "${ICONSET}" && mkdir -p "${ICONSET}"
+    for sz in 16 32 128 256 512; do
+        sips -z "${sz}" "${sz}" "${ROOT}/textures/icon.png" --out "${ICONSET}/icon_${sz}x${sz}.png" >/dev/null
+        sz2=$((sz * 2))
+        if [ "${sz2}" -le 512 ]; then
+            sips -z "${sz2}" "${sz2}" "${ROOT}/textures/icon.png" --out "${ICONSET}/icon_${sz}x${sz}@2x.png" >/dev/null
+        fi
+    done
+    iconutil -c icns "${ICONSET}" -o "${RES_DIR}/AppIcon.icns"
+fi
 
 cat > "${APP_DIR}/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -134,6 +147,8 @@ cat > "${APP_DIR}/Contents/Info.plist" <<EOF
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>WinterPostcards</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.bigsamyork.winterpostcards2</string>
     <key>CFBundleInfoDictionaryVersion</key>

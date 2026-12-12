@@ -1,14 +1,22 @@
-# HANDOFF: Winter Postcards 2 (session 18)
+# HANDOFF: Winter Postcards 2 (session 19)
 
 Read this first, then `PLAN.md` and `CHANGELOG.md`. Everything listed as done below was compiled (0 warnings under
 MSVC and `fxc /WX`), rendered and visually inspected, measured by `wp-tool auto-bench` / `bench` / `route`, and scanned
 clean by Windows Defender.
 
+## Session 19 (`session-19`, forked from `main` at `0257060`)
+- **Christmas postcard application icon (`tools/make_icon.py`, `src/icon.ico`, `textures/icon.png`):** embedded as ID `1`
+  in `src/player.rc` and bound via `WNDCLASSEXW` (`hIcon` + `hIconSm`) in `src/app/player_main.cpp`, plus macOS
+  `AppIcon.icns` (`tools/macos/build_macos.sh`) and Linux `icon.png` (`tools/linux/build_linux.sh`).
+- **24 fps Low-fidelity threshold (`player_main.cpp`, `tool_main.cpp`):** startup auto-benchmark now only switches to
+  `Low` fidelity when the hardware cannot sustain at least `24 fps` (`> 41.67 ms` per frame, or software WARP);
+  `24-90 fps` (`11.0-41.67 ms`) stays on `Medium`, and `>= 90 fps` (`<= 11.0 ms`) selects `High`.
+
 ## Session 18 (`session-18`, forked from `session-17` at `61a6379`)
 - **Automatic startup performance switch & Low / Medium / High fidelity tiers (`WP_Auto_Performance_Adjustment.docx`):**
   - **Startup benchmark (`player_main.cpp`, `wp-tool auto-bench`):** runs a bounded offscreen hardware test on Ribbon Rink
     (`15/13` at `1280 x 600` Medium settings; instant `Low` fast-path on software WARP / Basic Render Driver) and selects
-    `High` (`<= 11.0 ms` / `>= 90 fps`), `Medium` (`11.0-28.5 ms` / `35-90 fps`), or `Low` (`> 28.5 ms` / `< 35 fps`).
+    `High` (`<= 11.0 ms` / `>= 90 fps`), `Medium` (`11.0-41.67 ms` / `24-90 fps`), or `Low` (`> 41.67 ms` / `< 24 fps`).
     Manual live keys **L**, **M**, **U** (Ultra/High) and **Q** (cycle) switch non-blockingly via `targetQuality`; `/low`,
     `/medium`, `/high`, `/auto` override on the command line (keeping **H** for Help from `session-18-help`).
   - **Compile-time specialized D3D11 mesh shaders (`PS_MeshLow`, `PS_Mesh`, `PS_MeshHigh`):** avoids Intel Iris Xe

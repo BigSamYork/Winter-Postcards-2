@@ -63,10 +63,13 @@ public:
     bool done = false;
 
     void create(HINSTANCE inst) {
-        WNDCLASSW wc{}; wc.lpfnWndProc = proc; wc.hInstance = inst; wc.lpszClassName = L"WinterPostcards2.Player";
+        WNDCLASSEXW wc{sizeof wc}; wc.lpfnWndProc = proc; wc.hInstance = inst; wc.lpszClassName = L"WinterPostcards2.Player";
         wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
-        wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
-        if (!RegisterClassW(&wc)) throw std::runtime_error("Cannot register the player window");
+        wc.hIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR);
+        wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
+        if (!wc.hIcon) wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+        if (!wc.hIconSm) wc.hIconSm = wc.hIcon;
+        if (!RegisterClassExW(&wc)) throw std::runtime_error("Cannot register the player window");
         RECT r{}; DWORD winStyle = WS_POPUP, ex = 0;
         if (mode == Mode::Preview) { winStyle = WS_CHILD; GetClientRect(opt.parent, &r); }
         else if (mode == Mode::Window) { winStyle = WS_OVERLAPPEDWINDOW; r = windowedRect(); }
@@ -255,8 +258,8 @@ private:
 
     // Quick offscreen hardware test on Ribbon Rink (Story::Rink = 15, Plate 13) at canonical 1280x600 Medium settings:
     //   <= 11.0 ms (>= 90 fps) -> High fidelity
-    //   11.0..28.5 ms (35..90 fps) -> Medium fidelity
-    //   > 28.5 ms (< 35 fps) -> Low fidelity
+    //   11.0..41.67 ms (24..90 fps) -> Medium fidelity
+    //   > 41.67 ms (< 24 fps) -> Low fidelity
     void runStartupBenchmark() {
         if (gpu.softwareAdapter) {
             applyQuality(Quality::Low, true, 999.0, false);
@@ -304,7 +307,7 @@ private:
             renderer->presentOffscreen(btr);
             waitGpu();
             double wms = std::chrono::duration<double, std::milli>(Clock::now() - tw0).count();
-            if (w == 2 && wms > 85.0) { slowEarlyOut = true; break; }
+            if (w == 2 && wms > 160.0) { slowEarlyOut = true; break; }
         }
 
         double medMs = 90.0;
@@ -342,7 +345,8 @@ private:
         }
         if (fenceEv) CloseHandle(fenceEv);
 
-        Quality chosen = medMs <= 11.0 ? Quality::High : (medMs <= 28.5 ? Quality::Medium : Quality::Low);
+        constexpr double kLowCutoffMs = 1000.0 / 24.0; // ~41.67 ms: only switch to Low when hardware cannot sustain >= 24 fps
+        Quality chosen = medMs <= 11.0 ? Quality::High : (medMs <= kLowCutoffMs ? Quality::Medium : Quality::Low);
         renderer->warmQualityShaders();
         applyQuality(chosen, true, medMs, false);
         benchDone = true;

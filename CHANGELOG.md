@@ -2,12 +2,23 @@
 
 ## 2.0.0-r1 (in progress)
 
+### Session 19: Christmas postcard icon & 24 fps Low-fidelity cutoff
+- **Christmas winter postcard icon (`tools/make_icon.py`, `src/icon.ico`, `textures/icon.png`, `src/player.rc`):**
+  - Multi-resolution Windows `.ico` (`16, 24, 32, 48, 64, 128` 32-bit BGRA DIB + `256` RGBA PNG) embedded as resource
+    ID `1` and loaded via `WNDCLASSEXW` (`hIcon` + `hIconSm` at system DPI metrics), plus a `512 × 512` `textures/icon.png`
+    bundled into macOS `AppIcon.icns` and Linux `icon.png`. Features a candy-striped cream & gold-framed holiday
+    postcard with an aurora night sky, snow-draped hills, warm-lit timber cabin, star-topped decorated Christmas fir,
+    and corner holly sprig (size-adapted so `16 × 16`–`24 × 24` taskbar/list icons stay crisp).
+- **24 fps Low-fidelity threshold (`player_main.cpp`, `tool_main.cpp`):** the startup Ribbon Rink hardware benchmark
+  only switches to **Low** fidelity when hardware cannot sustain at least **24 fps** (`> 41.67 ms`, or on software WARP),
+  keeping `24–90 fps` systems on **Medium** fidelity and `>= 90 fps` (`<= 11.0 ms`) systems on **High** fidelity.
+
 ### Session 18: automatic performance switch & fidelity tiers
 - **Automatic startup performance benchmark & Low / Medium / High fidelity switch (`WP_Auto_Performance_Adjustment`):**
   - **Startup hardware test (`player_main.cpp`, `wp-tool auto-bench`):** on normal startup, runs a bounded offscreen
     benchmark on Ribbon Rink (`15/13` at `1280 × 600` Medium settings; instant `Low` fast-path on software WARP /
-    Basic Render Driver) and selects **High** (`<= 11.0 ms` / `>= 90 fps`), **Medium** (`11.0–28.5 ms` / `35–90 fps`),
-    or **Low** (`> 28.5 ms` / `< 35 fps`). Live manual override keys **L**, **M**, **U** (Ultra/High) and **Q** (cycle)
+    Basic Render Driver) and selects **High** (`<= 11.0 ms` / `>= 90 fps`), **Medium** (`11.0–41.67 ms` / `24–90 fps`),
+    or **Low** (`> 41.67 ms` / `< 24 fps`). Live manual override keys **L**, **M**, **U** (Ultra/High) and **Q** (cycle)
     switch fidelity without stalling the render thread; `/low`, `/medium`, `/high` and `/auto` override from the CLI.
   - **Medium fidelity (baseline):** preserves Session 17's exact visuals, `4×` MSAA, `2 × 2048²` 8-tap shadows, half-res
     scissored planar reflections, `48` point lights, and dynamic render scale ladder (`0.0` pixel MAE vs baseline).

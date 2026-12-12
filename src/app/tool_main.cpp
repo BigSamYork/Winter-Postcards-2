@@ -1174,7 +1174,7 @@ static int autoBench(int argc, wchar_t** argv) {
         s.r->presentOffscreen(btr);
         sync();
         double wms = (now() - tw0) * 1e3;
-        if (w == 2 && wms > 85.0) { earlyLow = true; break; }
+        if (w == 2 && wms > 160.0) { earlyLow = true; break; }
     }
     double medMs = 90.0;
     std::vector<double> samplesMs;
@@ -1202,11 +1202,12 @@ static int autoBench(int argc, wchar_t** argv) {
         std::vector<double> settled(samplesMs.begin() + ptrdiff_t(startIdx), samplesMs.end());
         medMs = pct(settled, 50);
     }
-    Quality chosen = medMs <= 11.0 ? Quality::High : (medMs <= 28.5 ? Quality::Medium : Quality::Low);
+    constexpr double kLowCutoffMs = 1000.0 / 24.0;
+    Quality chosen = medMs <= 11.0 ? Quality::High : (medMs <= kLowCutoffMs ? Quality::Medium : Quality::Low);
     printf("Adapter: %ls (VRAM=%zu MB)\n", s.gpu.adapterName.c_str(), s.gpu.dedicatedVramMB);
     printf("Ribbon Rink (15/13 @ 1280x600 Medium): %zu timed frames, median %.2f ms (%.1f fps), benchmark elapsed %.2f s\n",
            samplesMs.size(), medMs, 1000.0 / std::max(medMs, 0.01), now() - tBench0);
-    printf("Selected tier: %s (thresholds: High <= 11.0 ms, Medium <= 28.5 ms, Low > 28.5 ms)\n", qualityName(chosen));
+    printf("Selected tier: %s (thresholds: High <= 11.0 ms [>= 90 fps], Medium <= 41.67 ms [>= 24 fps], Low > 41.67 ms [< 24 fps])\n", qualityName(chosen));
     return 0;
 }
 
