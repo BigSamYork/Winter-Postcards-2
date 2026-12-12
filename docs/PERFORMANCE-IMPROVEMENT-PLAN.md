@@ -120,3 +120,42 @@ For each affected backend, compare five fresh-process launches to the same first
    - Land the benchmark reporting first, then one optimization per change.
    - Attach before/after frame-time rows, the worst fade frame, the actual render size and scale, and matched visual evidence.
    - Re-rank the remaining work after each accepted change, and drop experiments that miss their target or alter the show.
+
+## Session 16 results
+
+Measured on the Intel Iris Xe laptop (driver as installed, Balanced power plan, AC), 1920 x 900, 4x MSAA, against a
+baseline built from `main` at `10cb867` plus the new tooling. Every row is the median over 4 interleaved
+baseline/candidate runs (each run's own median and p95). Single runs on this machine swing 30-50 %, so differences
+under about 10 % are within noise.
+
+| Case | Baseline p50 / p95 (ms) | Session 16 p50 / p95 (ms) |
+|---|---:|---:|
+| Yellowstone 0/1, Storybook | 5.9 / 7.5 | 5.8 / 7.1 |
+| Deer 2/4, Storybook / Miniature | 28.7 / 32.8 · 32.4 / 38.5 | 28.6 / 33.1 · 28.0 / 30.6 |
+| Ribbon Rink 15/13, Storybook / Miniature | 47.2 / 51.9 · 43.2 / 48.3 | 42.4 / 50.3 · 39.2 / 46.4 |
+| Glacier fir 16/22 @ 312 s, Storybook / Miniature | 19.7 / 23.3 · 20.0 / 23.5 | 17.3 / 18.6 · 17.5 / 19.2 |
+| Crossfade Deer -> Rink, Storybook | 69.9 / 85.3 | 66.1 / 77.5 |
+| Santa wipe Deer -> Rink 1920, Storybook / Miniature | 89.3 / 109.8 · 85.1 / 94.5 | 85.9 / 103.4 · 80.1 / 103.6 |
+
+The first milestone (20 % on Ribbon Rink and Santa-wipe p95) is **not** reached: the single cards improved about 10 %
+at the median and the fades 4-6 %. Pass by pass (interleaved, Ribbon Rink and Santa's walk 5/11):
+
+| Change | Effect | Kept |
+|---|---|---|
+| Sky drawn after the opaque meshes (depth-tested against the far plane) | sky 1.3 -> 0.07 ms (Rink), 2.0 -> 0.5 ms (Santa's walk); identical pixels | yes |
+| Emissive bulbs split from the set mesh and drawn without shadow casting (A2) | 21 % fewer shadow triangles on the Rink; shadows 3.7 -> 3.3 ms; images within 7/255 on 0.03 % of pixels | yes |
+| Zero-area pole triangles removed from every sphere (A3, lossless) | a bulb is 20 triangles instead of 30 | yes |
+| Planar reflection scissored to the visible ice and water | reflection -0.7 to -0.9 ms; identical pixels | yes |
+| Frustum planes normalized once per pass (C) | CPU compose stays ~0.1-0.4 ms; persistent scratch buffers not needed | yes |
+| Per-id backdrop slots built outside the lock (§3 Windows) | `wp-tool backdrop-wait`: a ready backdrop waited up to 2.2-5.0 s while others built; now <= 1.5 ms | yes |
+| Santa's sled sweep retired from the rotation (user allowed retiring the worst one or two) | wipe + blend ~15 ms vs 11-12 ms for the other actor wipes and 1.5 ms for a crossfade | yes |
+| Screen-tile point-light culling (exact) | Rink meshes a little faster, Santa's walk 12 % slower: the per-pixel tile lookup costs more than the lights it skips | no |
+| Cached far shadow cascade for static casters (B) | the 16 MiB depth copy costs ~2.8 ms per frame, more than redrawing the casters (shadows 0.24 -> 3.0 ms on Yellowstone) | no |
+
+Where the time still goes on the Rink: `meshes` (main colour pass) ~30-35 ms of pixel shading under up to 48 point
+lights, the reflection ~6-7 ms and the shadows ~3.3 ms. Further gains need fewer shaded pixels or cheaper lighting,
+which would change the look; the live player's dynamic resolution keeps covering it.
+
+Not done here: §3 Linux (decode backdrops on the preparer) and macOS (per-frame Metal buffer ring) need a Linux or
+Mac with a real GPU to measure; the shared changes above (bulb split, sphere triangles) reach both ports. The live
+presented-frame trace (§1) remains to be captured.

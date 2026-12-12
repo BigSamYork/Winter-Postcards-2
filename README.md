@@ -97,8 +97,10 @@ The motion, timing and routes are identical in both, and only the rendering diff
 | `sheet <dir> <style> [time]` | All 41 postcards |
 | `montage <out.jpg> <cols> <thumbW> [--crop x y w h] <dir or files…>` | Labelled contact sheet, optionally of the same crop of every image |
 | `study <out.md> [spacing or obstacles]` | The measured motion study (about 3 minutes): ground contact, spacing, planted feet, the glacier decorations, skate blades on the ice, and actors' own meshes against the set's trees and solid pieces. A section name runs only that section, plus ground contact |
-| `bench <story> <plate> [style w h msaa frames start]` | Preparation time, per-pass GPU time, frame rate |
-| `bench-wipe <id or name> [style w h msaa frames]` | Frame time during a transition or 3D actor wipe (two live cards + wipe pass + blend) |
+| `bench <story> <plate> [style w h msaa frames start csv]` | Preparation time, per-pass GPU time, draws and triangles each pass submits (and the emissive-bulb share), frame median / p95 / p99; optional per-frame CSV |
+| `bench-wipe <id or name> [style w h msaa frames csv]` | Frame time during a transition or 3D actor wipe: outgoing card, incoming card, wipe pass and blend apart (median / p95 / p99), GPU passes per card before and after 60 %; optional per-frame CSV |
+| `gait <out.md> [seconds]` | Walking study: stance and swing knee flexion, leg extension, pelvis height and trunk lean of every walking adult, child and elf ([studies/r1/s16/gait-study.md](studies/r1/s16/gait-study.md)) |
+| `backdrop-wait` | How long a request for a ready photo backdrop waits while another backdrop builds on a worker thread |
 | `route <seed> [count]` | Lists a seeded route's card transitions and checks the anti-repetition and weight rules |
 | `transition <out.jpg> <id or name> <s0> <p0> <s1> <p1> <style> [seed] [frames]` | Contact sheet of frames through one transition between two live postcards |
 | `transition-batch <dir> [shaders, wipes, matchcut, or all]` | Renders dual-style transition contact sheets in one pass |

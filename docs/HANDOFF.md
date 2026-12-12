@@ -1,8 +1,33 @@
-# HANDOFF: Winter Postcards 2 (session 12)
+# HANDOFF: Winter Postcards 2 (session 16)
 
 Read this first, then `PLAN.md` and `CHANGELOG.md`. Everything listed as done below was compiled (0 warnings under
 MSVC and `fxc /WX`), rendered and visually inspected, measured by `wp-tool study` & `wp-tool route`, and scanned clean
 by Windows Defender.
+
+## Session 16 (`session-16`, forked from `main` at `10cb867`)
+- **Performance** per `docs/PERFORMANCE-IMPROVEMENT-PLAN.md` (its "Session 16 results" section has the numbers and
+  what was tried and dropped). Kept: sky drawn after the opaque meshes, emissive bulbs out of the shadow casters
+  (`SetData::statLamps`), zero-area pole triangles removed from `MeshData::sphere`, the planar reflection scissored to
+  the visible ice and water, plane normalization once per culling pass, per-id backdrop build slots (a playing card
+  no longer stalls for seconds while the next card's photograph builds), and Santa's sled sweep retired from the
+  rotation. Dropped after A/B runs: screen-tile light culling and the cached far shadow cascade.
+  - **Measuring on the Iris Xe laptop:** run-to-run swings of 30-50 % are normal there, even with the new fence wait.
+    Compare only interleaved baseline/candidate runs (session tool `abbench.py` pattern: alternate the two
+    executables case by case, 4+ rounds, median of runs). Shaders compiled at run time (`WP_SHADER_DIR`) take ~40 s
+    per run and their timing is as noisy.
+  - Not done (no hardware here): the Linux backdrop decode on the preparer and the Metal per-frame buffer ring
+    (plan §3). The shared code changes (bulb split, sphere triangles, gait, lake, snowflake shader) reach both ports.
+- **Glacier Elves lake (Plate 22):** still water, no waves (user request); the lake bed is 0.7 m down beyond the
+  shoreline so no snow shows through the flat surface.
+- **Snowflake crystals:** the first `ceil(9 x snowfall)` snow instances are large stellar dendrites close to the lens
+  (`VS_Snow` / `PS_Snow` `snowCrystal`).
+- **Upright adult walking:** `studies/r1/s16/gait-study.md`, `wp-tool gait`. The two upstream rigs carry the marked
+  change (`Cast::Rig::begin`, `Village::walking`); children and elves are unchanged.
+- **Checks passed:** 0 warnings; regression shots of 15 cards x 2 styles identical to `main` except the intended
+  changes (walkers, lake, crystals); `wp-tool study` identical apart from a 1 cm bough-contact height;
+  `wp-tool route 42 200` & `12345 400` 0 rule violations; player `/w` starts, plays and exits 0.
+
+# Earlier sessions
 
 ## Session 12 (`session-12`, forked from `main` at `196e1b9`)
 - **Photorealistic Sheep & Motion Study (`Cast` 13, `Beast::Lamb`, `studies/r1/s12/sheep-study.md`):**
