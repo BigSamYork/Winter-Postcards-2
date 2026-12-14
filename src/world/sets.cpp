@@ -4,6 +4,7 @@
 #include "world.hpp"
 #include "glacier.hpp"
 #include "banff_layout.hpp"
+#include "rink_layout.hpp"
 #include "../motion/ski_hill.hpp"
 #include "../motion/sled_hill.hpp"
 #include "../art/actors.hpp"
@@ -281,8 +282,10 @@ struct Kit {
         }
     }
     // Snow ground: a dense near grid and a coarse far grid.
+    std::function<float(float, float)> terrainHeight;
     void terrain(std::function<float(float, float)> h, std::function<Paint(float, float, float, V3)> paint = nullptr,
                  float nearX = 60, float nearZ = 90, float farX = 900, float farZ = 2600) {
+        terrainHeight = h;
         auto pp = paint ? paint : [](float, float, float, V3) { return Paint{SNOW, M_SNOW}; };
         stat.grid(-nearX, -nearZ, nearX, 3, 120, 93, h, pp);
         stat.grid(-farX, -farZ, farX, -nearZ + 1, 90, 70, h, pp);
@@ -494,7 +497,32 @@ void cabin(Kit& k, V3 at, float yaw, float w, float d, uint32_t seed, bool lit =
 }
 } // namespace
 
-std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, Gpu& gpu) {
+float SetData::sampleGround(float x, float z, V3& outN) const {
+    if (groundH.size() != size_t(gnx) * size_t(gnz)) {
+        outN = {0.f, 1.f, 0.f};
+        return 0.f;
+    }
+    auto atIdx = [&](int i, int j) -> float {
+        i = std::clamp(i, 0, gnx - 1);
+        j = std::clamp(j, 0, gnz - 1);
+        return groundH[size_t(j) * size_t(gnx) + size_t(i)];
+    };
+    auto evalH = [&](float qx, float qz) -> float {
+        float fx = clamp((qx - gx0) / gCell, 0.f, float(gnx - 1) - 1e-4f);
+        float fz = clamp((qz - gz0) / gCell, 0.f, float(gnz - 1) - 1e-4f);
+        int i = int(fx), j = int(fz);
+        float tx = fx - float(i), tz = fz - float(j);
+        float h00 = atIdx(i, j), h10 = atIdx(i + 1, j), h01 = atIdx(i, j + 1), h11 = atIdx(i + 1, j + 1);
+        return mix(mix(h00, h10, tx), mix(h01, h11, tx), tz);
+    };
+    float y = evalH(x, z);
+    float hx = (evalH(x + .25f, z) - evalH(x - .25f, z)) * 2.f;
+    float hz = (evalH(x, z + .25f) - evalH(x, z - .25f)) * 2.f;
+    outN = normalize(V3{-hx, 1.f, -hz});
+    return y;
+}
+
+std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, Gpu& gpu, bool highDetail) {
     auto out = std::make_unique<SetData>();
     Lens lens = upstreamLens(story, plate);
     Kit k(s, lib, lens, plate, story);
@@ -527,6 +555,7 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 float sastrugi = .065f * std::sin(x * 1.1f + z * .35f + 2 * noise2(x * .3f, z * .3f, 3)) * smoothstep(-3, -6, z);
                 return .055f * fbm2(x * .2f, z * .2f, 3, 5) + sastrugi;
             });
+            k.terrainHeight = hFlat;
             auto sampleBank = [&](int ix, int iz, V3& pos, Paint& pt) {
                 float fx = ix / float(nx), fz = iz / float(nz);
                 float x = mix(x0, x1, fx);
@@ -700,20 +729,141 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
             V3 a{x0, r.range(4.5f, 6.5f), z0}, b{x0 + r.range(6, 12), r.range(4.5f, 6.5f), z0 - r.range(-3, 3)};
             k.add(stringLights(s, {a, b}, 60, 1320u + uint32_t(n), &k.lights, .9f, true), M4{});
         }
-        // Market huts glowing under the trees.
-        const float huts[][2] = {{430, 31}, {560, 32}, {690, 31}, {1000, 30}, {1130, 31}, {1250, 32}, {260, 33}};
-        for (int n = 0; n < 7; n++) {
-            V3 p = plaza(huts[n][0], huts[n][1]); M4 t = M4::trs(p, Q::ry(r.range(-.2f, .2f)));
-            k.add(marketStall(s, n % 2 ? rgb(0xc8502a) : rgb(0xa8322a), 1330u + uint32_t(n), &k.lights, &t), t);
+        // Market huts glowing under the trees (shared deterministic positions with choreo.cpp via kRinkStalls).
+        for (size_t n = 0; n < kRinkStalls.size(); n++) {
+            const auto& st = kRinkStalls[n];
+            V3 p = plaza(st.px, st.depth);
+            M4 t = M4::trs(p, Q::ry(st.yaw));
+            k.add(marketStall(s, rgb(st.canopyHex), st.seed, &k.lights, &t, highDetail), t);
         }
-        // Two white plaza lamps.
+        // Two white plaza lamps + warm promenade fill lights so skaters' spectators & street walkers read warmly.
         { V3 p = plaza(345, 24); M4 t = M4::translate(p); k.add(lamppost(s, 3.6f, &k.lights, &t, {1.5f, 1.45f, 1.35f}), t); }
         { V3 p = plaza(800, 22); M4 t = M4::translate(p); k.add(lamppost(s, 3.3f, &k.lights, &t, {1.5f, 1.45f, 1.35f}), t); }
-        // Dark city facades with lit windows close the plaza.
+        k.lights.push_back({{-9.5f, 2.8f, -19.5f}, V3{1.45f, 1.02f, .55f} * .95f, 11.f, .03f});
+        k.lights.push_back({{ 0.5f, 2.8f, -19.5f}, V3{1.45f, 1.02f, .55f} * .95f, 11.f, .03f});
+        k.lights.push_back({{10.5f, 2.8f, -19.5f}, V3{1.45f, 1.02f, .55f} * .95f, 11.f, .03f});
+
+        // City facades closing the plaza: rich historic Beaux-Arts / Victorian / Limestone blocks on Ultra-High!
         for (int n = 0; n < 9; n++) {
-            BuildingOpts o; o.w = r.range(10, 16); o.d = 12; o.h = 3.2f; o.floors = 4 + r.below(3); o.brick = r.uni() < .6f;
-            o.wall = rgb(n % 2 ? 0x4a3a34 : 0x5a4a40); o.wallMat = M_STONE; o.flatRoof = true; o.chimney = false; o.wreath = false; o.seed = 1340u + uint32_t(n);
-            M4 t = M4::translate({-60.f + n * 14.f + r.range(-2, 2), 0, -48 - r.range(0, 8)}); k.add(building(s, o, nullptr, &t), t);
+            float bw = r.range(10.8f, 15.6f), bd = 12.f, fh = 3.25f;
+            int floors = 4 + int(r.below(3));
+            bool isBrick = r.uni() < .58f;
+            float bx = -60.f + n * 14.2f + r.range(-1.6f, 1.6f);
+            float bz = -47.5f - r.range(0.f, 6.5f);
+            uint32_t bseed = 1340u + uint32_t(n);
+            M4 t = M4::translate({bx, 0, bz});
+            if (!highDetail) {
+                BuildingOpts o; o.w = bw; o.d = bd; o.h = fh; o.floors = floors; o.brick = isBrick;
+                o.wall = rgb(n % 2 ? 0x4a3a34 : 0x5a4a40); o.wallMat = M_STONE; o.flatRoof = true; o.chimney = false; o.wreath = false; o.seed = bseed;
+                k.add(building(s, o, nullptr, &t), t);
+            } else {
+                // Ultra-High metropolitan heritage city facade: rusticated limestone/Rundle ground arcade with lit
+                // mullioned boutique shopfronts & striped awnings, dressed stone belt courses & pilasters, recessed
+                // multi-pane sash & arched windows with warm interiors, wrought-iron Juliet balconies, and varied
+                // slate mansard / pedimented rooflines with dormers, chimneys & festive eave outline bulbs!
+                MeshData bm; Rng br(bseed);
+                const float H = fh * float(floors), zf = bd * .5f, gfH = 3.75f;
+                const int arch = n % 3; // 0: Beaux-Arts limestone + mansard, 1: Victorian brick + pediment, 2: Stone + arched top story
+                const V3 lime = rgb(0xc4b8a2), darkStone = rgb(0x5e6068), cedar = rgb(0x3a261a), iron = rgb(0x1c1e22), slate = rgb(0x262a32);
+                const V3 wallCol = arch == 0 ? rgb(0xbcb09a) : (arch == 1 ? (n & 1 ? rgb(0x6e2e24) : rgb(0x5e2820)) : rgb(0x7c746c));
+                const uint8_t wallMat = arch == 0 ? M_LIMESTONE : (arch == 1 ? M_BRICK : M_RUNDLESTONE);
+                const V3 warmWin = rgb(0xd48e44), warmShop = rgb(0xe09848);
+                const V3 awnCol = (n % 3 == 0) ? rgb(0x7a1e24) : (n % 3 == 1) ? rgb(0x1d4c32) : rgb(0x243852);
+
+                // Main masonry volume + rusticated ground-floor stone base & projecting belt courses
+                bm.box(M4::translate({0, H * .5f, 0}), {bw * .5f, H * .5f, bd * .5f}, P(wallCol, wallMat));
+                bm.box(M4::translate({0, gfH * .5f, zf + .04f}), {bw * .5f + .04f, gfH * .5f, .08f}, P(arch == 1 ? lime * .85f : darkStone, arch == 1 ? M_LIMESTONE : M_RUNDLESTONE));
+                bm.box(M4::translate({0, gfH + .08f, zf + .10f}), {bw * .5f + .12f, .12f, .16f}, P(lime, M_LIMESTONE));
+
+                // Corner rusticated stone quoins & vertical structural pilasters
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    bm.box(M4::translate({sd * (bw * .5f - .18f), H * .5f, zf + .05f}), {.22f, H * .5f, .10f}, P(lime * .92f, M_LIMESTONE));
+                    for (int q = 0; q < int(H / .65f); q++) {
+                        float qy = .35f + q * .65f;
+                        float qw = (q & 1) ? .28f : .18f;
+                        bm.box(M4::translate({sd * (bw * .5f - qw + .04f), qy, zf + .09f}), {qw, .14f, .06f}, P(lime, M_LIMESTONE));
+                    }
+                }
+
+                // Ground-floor illuminated boutique shopfront bays, striped snow-dusted awnings & central arched doorway
+                const int nShopBays = std::max(2, int(bw / 3.8f));
+                for (int sb = 0; sb < nShopBays; sb++) {
+                    float sx = -bw * .5f + bw * (sb + .5f) / float(nShopBays);
+                    float bayW = (bw / float(nShopBays)) * .74f;
+                    if (sb == nShopBays / 2 && nShopBays >= 3) {
+                        // Grand recessed arched building entrance with transom fanlight & holiday wreath
+                        bm.box(M4::translate({sx, 1.32f, zf + .08f}), {.62f, 1.32f, .06f}, P(cedar, M_BENCHWOOD));
+                        bm.box(M4::translate({sx, 1.75f, zf + .11f}), {.42f, .68f, .02f}, P(warmShop * .65f, M_WINDOW));
+                        MeshData wr = wreath(s, .28f);
+                        bm.append(wr, M4::trs({sx, 1.85f, zf + .16f}, Q::rx(PI / 2)));
+                    } else {
+                        bm.box(M4::translate({sx, 1.72f, zf + .08f}), {bayW * .5f, .92f, .03f}, P(warmShop * .62f, M_WINDOW));
+                        bm.box(M4::translate({sx, .62f, zf + .11f}), {bayW * .5f + .06f, .12f, .10f}, P(lime, M_LIMESTONE));
+                        for (int m0 = -1; m0 <= 1; m0++)
+                            bm.box(M4::translate({sx + m0 * bayW * .24f, 1.72f, zf + .11f}), {.028f, .92f, .035f}, P(cedar, M_BENCHWOOD));
+                        bm.roundBox(M4::trs({sx, 2.88f, zf + .46f}, Q::rx(.36f)), {bayW * .52f, .045f, .46f}, .02f, P(awnCol, M_CLOTH), 1);
+                        bm.roundBox(M4::trs({sx, 2.95f, zf + .44f}, Q::rx(.36f)), {bayW * .50f, .032f, .42f}, .02f, P(SNOW * .92f, M_SNOW), 1);
+                    }
+                }
+
+                // Upper stories: recessed multi-pane sash & round-arch windows + wrought-iron Juliet balconies!
+                const int nw = std::max(3, int(bw / 2.5f));
+                for (int fl = 1; fl < floors; fl++) {
+                    float fy = gfH + (fl - 1) * fh + fh * .50f;
+                    if (fl == floors - 1)
+                        bm.box(M4::translate({0, gfH + (fl - 1) * fh, zf + .07f}), {bw * .5f + .08f, .08f, .12f}, P(lime, M_LIMESTONE));
+                    bool topRound = (arch != 1 && fl == floors - 1);
+                    for (int wi = 0; wi < nw; wi++) {
+                        float wx = -bw * .5f + bw * (wi + .5f) / float(nw);
+                        float wBright = br.uni() < .18f ? .18f : (.48f + .34f * br.uni());
+                        addArchWindow(bm, wx, fy, zf + .04f, .46f, .74f, cedar, P(lime, M_LIMESTONE), P(lime, M_LIMESTONE),
+                                      warmWin * wBright, 2, 3, arch == 1 && fl < floors - 1, rgb(0x243e2e), topRound);
+                        // Wrought-iron Juliet balcony on 2nd story and center upper bays
+                        if (fl == 1 || (fl == 2 && wi == nw / 2)) {
+                            float by = fy - .86f;
+                            bm.box(M4::translate({wx, by - .04f, zf + .26f}), {.62f, .05f, .22f}, P(lime, M_LIMESTONE));
+                            bm.box(M4::translate({wx, by + .42f, zf + .44f}), {.60f, .022f, .022f}, P(iron, M_METAL));
+                            for (int bl = -4; bl <= 4; bl++)
+                                bm.cylinder(M4::translate({wx + bl * .13f, by, zf + .44f}), .012f, .012f, .42f, P(iron, M_METAL), 5);
+                        }
+                    }
+                }
+
+                // Heavy corbelled stone cornice + varied Parisian mansard / triangular pediment rooflines!
+                bm.box(M4::translate({0, H + .16f, zf + .16f}), {bw * .5f + .20f, .16f, .24f}, P(lime, M_LIMESTONE));
+                for (int dc = -int(bw * .7f); dc <= int(bw * .7f); dc++)
+                    bm.box(M4::translate({dc * .62f, H - .05f, zf + .14f}), {.065f, .09f, .10f}, P(lime, M_LIMESTONE));
+
+                if (arch == 0 || arch == 2) {
+                    // Steep slate mansard roof with snow crest, dormer windows & brick chimneys!
+                    const float mH = 2.15f;
+                    bm.roundBox(M4::trs({0, H + mH * .5f, .45f}, Q::rx(-.22f)), {bw * .49f, mH * .52f, bd * .44f}, .06f, P(slate, M_ROOF), 2);
+                    bm.roundBox(M4::translate({0, H + mH + .08f, .15f}), {bw * .47f, .10f, bd * .40f}, .06f, P(SNOW, M_SNOW), 2);
+                    int nDorm = std::max(2, nw / 2);
+                    for (int dm = 0; dm < nDorm; dm++) {
+                        float dx = -bw * .34f + (nDorm > 1 ? (bw * .68f) * dm / float(nDorm - 1) : 0.f);
+                        bm.box(M4::translate({dx, H + 1.02f, zf - .42f}), {.48f, .62f, .48f}, P(lime, M_LIMESTONE));
+                        addTriPediment(bm, dx, H + 1.64f, zf - .42f, .54f, .38f, .92f, P(lime, M_LIMESTONE), P(slate, M_ROOF), true);
+                        bm.box(M4::translate({dx, H + .98f, zf + .07f}), {.32f, .46f, .02f}, P(warmWin * .58f, M_WINDOW));
+                    }
+                } else {
+                    // Classical parapet balustrade & central triangular limestone pediment!
+                    bm.box(M4::translate({0, H + .58f, zf - .06f}), {bw * .5f, .32f, .18f}, P(wallCol, wallMat));
+                    bm.box(M4::translate({0, H + .92f, zf - .04f}), {bw * .5f + .08f, .08f, .24f}, P(lime, M_LIMESTONE));
+                    addTriPediment(bm, 0.f, H + .92f, zf - .04f, std::min(2.6f, bw * .28f), 1.25f, .28f, P(lime, M_LIMESTONE), P(lime, M_LIMESTONE), true);
+                    bm.roundBox(M4::translate({0, H + 1.02f, 0}), {bw * .5f, .08f, bd * .48f}, .05f, P(SNOW, M_SNOW), 2);
+                }
+                for (int ch = -1; ch <= 1; ch += 2) {
+                    bm.box(M4::translate({ch * (bw * .36f), H + 2.1f, -1.2f}), {.34f, 1.1f, .34f}, P(rgb(0x6e3428), M_BRICK));
+                    bm.box(M4::translate({ch * (bw * .36f), H + 3.24f, -1.2f}), {.40f, .08f, .40f}, P(SNOW, M_SNOW));
+                }
+                // Warm architectural cornice & shopfront holiday bulb outlines
+                bm.append(stringLights(s, {{-bw * .5f, H + .22f, zf + .32f}, {bw * .5f, H + .22f, zf + .32f}}, int(bw * 3.2f), bseed + 50u, nullptr, .05f, true), M4{});
+                bm.append(stringLights(s, {{-bw * .5f, gfH + .12f, zf + .22f}, {bw * .5f, gfH + .12f, zf + .22f}}, int(bw * 3.2f), bseed + 90u, nullptr, .08f, true), M4{});
+                bm.computeBounds();
+                k.add(bm, t);
+                out->highLights.push_back({{bx, 2.4f, bz + zf + 2.2f}, V3{1.55f, .98f, .46f} * 1.35f, 14.f, .04f});
+            }
         }
         for (auto& l : k.lights) l.color = l.color * 1.3f;
         out->actionCenter = {0, 0, -9.4f};
@@ -776,9 +926,10 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 float x = r.range(-40, 40), z = shore(x) + r.range(-.5f, 6.f);
                 k.add(rock(s, 2000u + uint32_t(n), V3{r.range(.5f, 1.6f), r.range(.35f, 1.f), r.range(.5f, 1.4f)}, .5f), M4::trs({x, .1f, z}, Q::ry(r.range(0, 6))));
             }
-            water.grid(-120, -400, 120, -6, 60, 80, [](float, float) { return 0.f; }, [](float x, float, float z, V3) {
+            water.grid(-140, -400, 140, -5, 110, 110, [](float, float) { return 0.f; }, [](float x, float, float z, V3) {
                 float n = fbm2(x * .05f, z * .05f, 3, 4);
-                return n > .25f ? Paint{SNOW * .97f, M_SNOW} : Paint{rgb(0x8eaec4), M_ICE};
+                // Entire lake surface is continuous glossy reflective ice (zero matte M_SNOW blocks!) so skaters reflect everywhere.
+                return Paint{mix(rgb(0x7ea2bc), rgb(0x98bad0), smoothstep(-.35f, .45f, n)), M_ICE};
             });
             e.climate = .6f;
             k.forestSnow = 1.2f;
@@ -792,11 +943,15 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
                 float e2 = shoreX(z) - x;  // > 0 on land
                 return mix(-1.2f, .5f + .25f * fbm2(x * .2f, z * .2f, 3, 205) + .012f * std::max(0.f, e2), smoothstep(-.5f, 2.5f, e2));
             };
+            k.terrainHeight = H;
             k.stat.grid(-160, -260, 120, 3, 280, 200, H, [](float, float y, float, V3 n) {
                 if (y < -.1f) return Paint{rgb(0x2a2c30), M_ROCK};
                 return n.y < .6f ? Paint{rgb(0x4a4642), M_ROCK} : Paint{SNOW, M_SNOW};
             });
-            water.grid(-1600, -3000, 1600, 3, 80, 120, [](float, float) { return -.3f; }, [](float, float, float, V3) { return Paint{rgb(0x0e2040), M_WATER}; });
+            // Rear blue-hour horizon backlight so Lake Superior's ripples shimmer clearly behind the shore elves!
+            e.sky.horizon = {.18f, .30f, .54f}; e.sky.groundHaze = {.15f, .26f, .48f};
+            e.sky.sunDir = normalize({.15f, .05f, -1.f}); e.sky.sunColor = {.62f, .82f, 1.25f}; e.sky.sunGlow = .42f;
+            water.grid(-1600, -3000, 1600, 3, 80, 120, [](float, float) { return -.3f; }, [](float, float, float, V3) { return Paint{rgb(0x142c52), M_WATER}; });
             Rng r(20);
             // Shore boulders, snow capped.
             for (int n = 0; n < 40; n++) {
@@ -1308,27 +1463,40 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
     // stand far off with its foot on the far-shore line (row ~312) as in the photograph.
     case 22: {
         envBlueNight(e); e.aurora = true; e.climate = .32f; e.sky.moon = 0;
-        e.sunDir = normalize({-.83f, .8f, .4f}); e.sunColor = V3{.73f, .83f, 1.15f} * .43f * 1.8f; e.exposure = .85f;
-        e.sky.zenith = {.004f, .006f, .014f}; e.sky.horizon = {.012f, .016f, .03f}; e.sky.groundHaze = {.014f, .018f, .034f}; e.sky.stars = .8f;
-        e.fog = {{.02f, .03f, .065f}, .00008f, 0, 40};
+        // Luminous silvery-blue rear ambient & moonlit backlight from behind across Lake McDonald so the rippling
+        // alpine water shimmers clearly behind the tree-decorating elves!
+        e.sunDir = normalize({-.28f, .28f, -.92f}); e.sunColor = V3{.86f, 1.04f, 1.42f};
+        e.skyAmb = {.12f, .17f, .30f}; e.groundAmb = {.085f, .115f, .20f}; e.rim = {.58f, .76f, 1.18f};
+        e.exposure = 1.12f; e.waterGlow = .18f;
+        e.sky.zenith = {.008f, .016f, .045f};
+        e.sky.horizon = {.115f, .185f, .345f};
+        e.sky.groundHaze = {.095f, .155f, .295f};
+        e.sky.sunDir = normalize({-.22f, .06f, -1.f}); e.sky.sunColor = {.65f, .88f, 1.32f}; e.sky.sunGlow = .52f;
+        e.sky.stars = .85f;
+        e.fog = {{.04f, .065f, .13f}, .00008f, 0, 40};
         // Level snow terrace (the action). The shore runs diagonally as the photograph's, kept 1 m or more clear of
         // the Yeti's lane (row 544 +- 9, 6.0-6.5 m), the visiting fire (6.1 m) and the elves round their fir.
         auto shore = [&](float x, float d) { float px = 640 + x * lens.focal / std::max(d, .5f); return mix(7.6f, 11.5f, smoothstep(0, 800, px)) + .25f * noise1(px * .02f, 226); };
-        k.stat.grid(-45, -14, 45, 3, 360, 68, [&](float x, float z) {
+        auto H22 = [&](float x, float z) {
             float d = -z, ds = shore(x, d), drift = .07f * fbm2(x * .25f, z * .6f, 3, 22) * smoothstep(ds - 3, ds - .5f, d);
-            return .05f * fbm2(x * .2f, z * .2f, 3, 22) + drift - .7f * smoothstep(ds - .3f, ds + 1.2f, d);   // bed well under the still lake (-.4)
-        }, [](float, float, float, V3) { return Paint{SNOW, M_SNOW}; });
-        // Open alpine lake water to the far shore (row ~318, 18.8 m): still water (session 16 removed the waves), a calm
-        // mirror for the aurora and the peaks.
-        water.grid(-60, -18.8f, 60, -7, 110, 42, [](float, float) { return -.4f; }, [](float x, float, float z, V3) {
-            return Paint{mix(rgb(0x14263a), rgb(0x28405a), smoothstep(8.5f, 18.8f, -z) * (.85f + .15f * noise2(x * .4f, z * 1.2f, 228))), M_WATER}; });
+            return .05f * fbm2(x * .2f, z * .2f, 3, 22) + drift - .7f * smoothstep(ds - .3f, ds + 1.2f, d);   // bed well under the lake (-.4)
+        };
+        k.terrainHeight = H22;
+        k.stat.grid(-45, -14, 45, 3, 360, 68, H22, [](float, float, float, V3) { return Paint{SNOW, M_SNOW}; });
+        // Open alpine lake water to the far shore (row ~318, 18.8 m): gentle wind-rippled alpine water catching the
+        // silvery rear horizon light & aurora!
+        water.grid(-60, -18.8f, 60, -7, 130, 52, [](float, float) { return -.4f; }, [](float x, float, float z, V3) {
+            return Paint{mix(rgb(0x1c3858), rgb(0x365c84), smoothstep(8.5f, 18.8f, -z) * (.85f + .15f * noise2(x * .4f, z * 1.2f, 228))), M_WATER}; });
         e.reflections = true; e.waterLevel = -.4f;
+        // Soft rear moonlit ambient sheen across the far water edge so wavelets sparkle from behind!
+        k.lights.push_back({{-9.5f, 2.8f, -17.2f}, V3{.52f, .78f, 1.32f} * 1.45f, 16.f, .02f});
+        k.lights.push_back({{ 4.5f, 2.8f, -17.8f}, V3{.52f, .78f, 1.32f} * 1.45f, 16.f, .02f});
         k.stat.grid(-60, -40, 60, -6, 60, 34, [](float, float z) { float d = -z; return -.6f - std::max(0.f, d - 18.9f) * 15; },
                     [](float, float, float, V3) { return Paint{rgb(0x2a3040), M_ROCK}; });
         // The range across the lake: the National Park Service's photograph of Lake McDonald (public domain) as the
         // backdrop, its far shore on the lake's far edge (row 318) and its peaks where the original's are, graded to
         // moonlight; the night sky and the aurora show above its skyline.
-        e.backdrop = {1, 0, -14, .6f, .18f, {.62f, .74f, 1.f}}; e.saturation = .72f;
+        e.backdrop = {1, 0, -14, .6f, .30f, {.68f, .80f, 1.06f}}; e.saturation = .76f;
         const float drop = -300;
         {   // A few village lights along the far shore on the left.
             MeshData town; Rng r(225);
@@ -3054,6 +3222,17 @@ std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, G
 
     if (mini) {  // the miniature set is a hand-made model: slightly brighter, cosier light
         e.exposure *= 1.05f; e.fog.density *= .8f;
+    }
+    // Populate exact snow ground heightfield for flush footprints & sled runner tracks.
+    out->groundH.assign(size_t(SetData::gnx) * size_t(SetData::gnz), 0.f);
+    if (k.terrainHeight) {
+        for (int j = 0; j < SetData::gnz; ++j) {
+            float gz = SetData::gz0 + float(j) * SetData::gCell;
+            for (int i = 0; i < SetData::gnx; ++i) {
+                float gx = SetData::gx0 + float(i) * SetData::gCell;
+                out->groundH[size_t(j) * size_t(SetData::gnx) + size_t(i)] = k.terrainHeight(gx, gz);
+            }
+        }
     }
     // Ground-contact study: the worst |height| on the cells this card's walkers tread, before and after flattening
     // (beds deeper than 10 cm - under ice, in rivers - are not ground anyone stands on and are skipped).

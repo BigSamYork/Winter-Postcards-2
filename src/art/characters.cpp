@@ -981,7 +981,7 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
                 st.paintOnly = true; st.priority = .004f;
             }
         } else if (o.hairStyle != HairStyle::Bald) {
-            auto& hcap = m.ellipsoid(hc + V3{0, hr.y * .14f, -hr.z * .12f}, V3{hr.x * 1.05f, hr.y * .97f, hr.z * 1.0f}, HEAD, hairP, .01f * hs);
+            auto& hcap = m.ellipsoid(hc + V3{0, hr.y * .22f, -hr.z * .20f}, V3{hr.x * 1.03f, hr.y * .90f, hr.z * .95f}, HEAD, hairP, .01f * hs);
             hcap.priority = .001f;
             if (o.hairStyle == HairStyle::Long || o.hairStyle == HairStyle::Ponytail) {
                 V3 top = hc + V3{0, 0, -hr.z * .55f}, bot = hc + V3{0, -hr.y * (o.hairStyle == HairStyle::Long ? 1.9f : 1.0f), -hr.z * .75f};
@@ -1006,25 +1006,28 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
     }
 
     // ---------------------------------------------------------------- hats
+    // Every hat crown sits strictly above its brim/forehead line (never protruding below the brim across the brows or eyes).
     Paint hatP = P(o.hat, o.hatKind == Hat::Santa || o.hatKind == Hat::Elf ? K.cloth : M_KNIT);
-    V3 crown = hc + V3{0, hr.y * .98f, -hr.z * .05f};
+    V3 crown = hc + V3{0, hr.y * 1.08f, -hr.z * .12f};
     switch (o.hatKind) {
     case Hat::Beanie: case Hat::Bobble: {
-        auto& cap = m.ellipsoid(hc + V3{0, hr.y * .3f, -hr.z * .04f}, V3{hr.x * 1.1f, hr.y * .86f, hr.z * 1.1f}, HEAD, hatP, .01f * hs);
+        Q hTilt = Q::rx(-.16f);
+        auto& cap = m.ellipsoid(hc + V3{0, hr.y * .58f, -hr.z * .06f}, V3{hr.x * 1.04f, hr.y * .50f, hr.z * 1.03f}, HEAD, hatP, .01f * hs, hTilt);
         cap.priority = .004f;
-        auto& rim = m.torus(hc + V3{0, hr.y * .2f, -hr.z * .02f}, hr.x * 1.08f, .02f * hs * headK, HEAD, P(o.hatTrim, M_KNIT), .008f * hs, Q::rx(-.18f));
+        auto& rim = m.torus(hc + V3{0, hr.y * .40f, -hr.z * .03f}, hr.x * 1.04f, .022f * hs * headK, HEAD, P(o.hatTrim, M_KNIT), .008f * hs, hTilt);
         rim.priority = .005f;
         if (o.hatKind == Hat::Bobble) m.ellipsoid(crown + V3{0, .03f * hs, 0}, V3{.036f, .034f, .036f} * hs * headK, HEAD, P(o.pompom, M_COTTON), .01f * hs).noiseAmp = .003f * hs;
         break;
     }
     case Hat::Santa: case Hat::Elf: {
         bool santa = o.hatKind == Hat::Santa;
-        m.ellipsoid(hc + V3{0, hr.y * .35f, -hr.z * .02f}, V3{hr.x * 1.08f, hr.y * .72f, hr.z * 1.08f}, HEAD, hatP, .01f * hs).priority = .004f;
-        V3 base = hc + V3{0, hr.y * .7f, -hr.z * .05f};
+        Q hTilt = Q::rx(-.16f);
+        m.ellipsoid(hc + V3{0, hr.y * .60f, -hr.z * .05f}, V3{hr.x * 1.03f, hr.y * .45f, hr.z * 1.02f}, HEAD, hatP, .01f * hs, hTilt).priority = .004f;
+        V3 base = hc + V3{0, hr.y * .74f, -hr.z * .07f};
         V3 tip = santa ? hc + V3{hr.x * .25f, hr.y * 1.55f, -hr.z * 1.45f} : hc + V3{0, hr.y * 2.3f, -hr.z * .6f};
-        m.capsule(base, mix(base, tip, .55f) + V3{0, santa ? .02f * hs : .03f * hs, 0}, hr.x * .95f, hr.x * .45f, HEAD, hatP, .02f * hs);
+        m.capsule(base, mix(base, tip, .55f) + V3{0, santa ? .02f * hs : .03f * hs, 0}, hr.x * .93f, hr.x * .45f, HEAD, hatP, .02f * hs);
         m.capsule(mix(base, tip, .55f) + V3{0, santa ? .02f * hs : .03f * hs, 0}, tip, hr.x * .45f, .012f * hs, HEAD, hatP, .015f * hs);
-        auto& brim = m.torus(hc + V3{0, hr.y * .33f, -hr.z * .02f}, hr.x * 1.07f, (santa ? .03f : .022f) * hs * headK, HEAD, P(o.hatTrim, santa ? M_COTTON : M_KNIT), .006f * hs, Q::rx(-.15f));
+        auto& brim = m.torus(hc + V3{0, hr.y * .42f, -hr.z * .03f}, hr.x * 1.04f, (santa ? .03f : .022f) * hs * headK, HEAD, P(o.hatTrim, santa ? M_COTTON : M_KNIT), .006f * hs, hTilt);
         brim.priority = .006f; brim.noiseAmp = santa ? .002f * hs : 0;
         break;
     }
@@ -1047,7 +1050,7 @@ ModelMesh buildHuman(Body body, const Outfit& o, Style style, const Bind* bindIn
         break;
     }
     case Hat::Turban: {
-        auto& t1 = m.ellipsoid(hc + V3{0, hr.y * .55f, -hr.z * .05f}, V3{hr.x * 1.25f, hr.y * .7f, hr.z * 1.2f}, HEAD, P(o.hat, K.cloth), .02f * hs);
+        auto& t1 = m.ellipsoid(hc + V3{0, hr.y * .64f, -hr.z * .06f}, V3{hr.x * 1.22f, hr.y * .56f, hr.z * 1.15f}, HEAD, P(o.hat, K.cloth), .02f * hs, Q::rx(-.14f));
         t1.priority = .004f; t1.noiseAmp = .003f * hs;
         break;
     }
@@ -1636,8 +1639,19 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
                 dew.priority = .006f;
             }
         }
-        // Short creamy-white tail.
-        m.capsule(j[16], j[16] + V3{0, .04f, -.09f} * s, .045f * s, .022f * s, 16, rfur(creamRuff), .02f);
+        // Perky fluffy Arctic caribou tail extending cleanly proud behind the hindquarters so tail wags read crisply!
+        {
+            V3 tBase = j[16] + V3{0, -.02f, -.035f} * s;
+            V3 tMid  = j[16] + V3{0,  .045f, -.145f} * s;
+            V3 tTip  = j[16] + V3{0,  .095f, -.235f} * s;
+            auto& tb = m.capsule(tBase, tMid, .052f * s, .046f * s, 16, rfur(creamRuff), .022f * s);
+            tb.priority = .012f; tb.noiseAmp = .007f * s;
+            auto& tt = m.capsule(tMid, tTip, .046f * s, .026f * s, 16, rfur(creamRuff), .018f * s);
+            tt.priority = .012f; tt.noiseAmp = .007f * s;
+            // Subtle warm brown dorsal patch at tail base above the snowy white flag
+            auto& td = m.ellipsoid(mix(tBase, tMid, .35f) + V3{0, .022f, .01f} * s, V3{.032f, .024f, .052f} * s, 16, rfur(brown), .010f * s);
+            td.paintOnly = true; td.priority = .014f;
+        }
         // Smooth seasonal Arctic winter coat color zoning via SDF painter (soft face-to-velvet-muzzle transition,
         // warm caribou saddle, silvery neck/shoulders, soft flank stripe, cream belly & rump).
         m.painter = [=, hip = hip, sho = sho, hc = hc, nose = nose, headDir = headDir](V3 p, V3, const Paint& base) -> Paint {
@@ -1665,14 +1679,34 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
             }
             return out;
         };
-        if (L.harness) {
-            auto& col = m.torus(mix(j[1], j[2], .24f), .165f * s, .026f, 1, P(rgb(0xa8141c), M_LEATHER), .01f, Q::rx(1.1f));
-            col.priority = .02f;
-            auto& band = m.torus({0, sho.y + .02f, sho.z - .10f * s}, .23f * s, .024f, 1, P(rgb(0xa8141c), M_LEATHER), .01f, Q::rx(PI * .5f));
-            band.priority = .02f;
+        if (L.collarBells || L.harness) {
+            // Festive Christmas-colored reindeer collar (alternating Christmas crimson & holly forest-green with
+            // contrasting holiday trim and gleaming golden jingle bells) seated proud over the winter neck ruff!
+            const bool greenMain = (L.seed & 1u) != 0u;
+            const V3 cMain = greenMain ? rgb(0x1b6e38) : rgb(0xc41820);
+            const V3 cTrim = greenMain ? rgb(0xc41820) : rgb(0x1b6e38);
+            const V3 neckAx = normalize(j[2] - j[1]);
+            const Q colRot = fromTo({0, 1, 0}, neckAx);
+            const V3 colCenter = mix(j[1], j[2], .40f) + V3{0, -.020f, .024f} * s;
+            const float colR = .148f * s;
+            auto& colMain = m.torus(colCenter, colR, .028f * s, 1, P(cMain, M_LEATHER), .008f * s, colRot);
+            colMain.priority = .025f; colMain.exclusive = true;
+            for (float edge : {-1.f, 1.f}) {
+                auto& tr = m.torus(colCenter + neckAx * (edge * .024f * s), colR * 1.01f, .011f * s, 1, P(cTrim, M_CLOTH), .005f * s, colRot);
+                tr.priority = .027f; tr.exclusive = true;
+            }
+            // Five golden jingle bells distributed around the front & sides of the Christmas collar
+            V3 sideAx = {1, 0, 0};
+            V3 fwdAx = normalize(cross(sideAx, neckAx));
             for (int k = -2; k <= 2; k++) {
-                float a = k * .35f; V3 c = mix(j[1], j[2], .24f) + V3{std::sin(a) * .17f * s, -std::cos(a) * .13f * s, .05f * s};
-                rigidParts[1].sphere(M4::trs(c, {}, V3{.024f, .024f, .024f} * s), P(rgb(0xe8c04a), M_GOLD), 8, 6);
+                float a = k * .48f;
+                V3 ringDir = sideAx * std::sin(a) + fwdAx * std::cos(a);
+                V3 bellP = colCenter + ringDir * (colR + .032f * s) - neckAx * (.006f * s);
+                rigidParts[1].sphere(M4::trs(bellP, {}, V3{1, 1, 1} * (.025f * s)), P(rgb(0xebc248), M_GOLD), 10, 8);
+            }
+            if (L.harness) {
+                auto& band = m.torus({0, sho.y + .02f, sho.z - .10f * s}, .235f * s, .024f * s, 1, P(cMain, M_LEATHER), .01f * s, Q::rx(PI * .5f));
+                band.priority = .022f;
             }
         }
         if (L.antlers && !calf) {
@@ -1830,6 +1864,7 @@ ModelMesh buildBeast(Beast kind, const BeastLook& L, Style style, const Bind* bi
             m.capsule(j[a + 1], j[a + 2] + V3{0, .05f, 0}, .12f, .1f, a + 1, f, .04f, a + 2).noiseAmp = .008f;
             m.ellipsoid(j[a + 2] + V3{0, -.07f, .1f}, V3{.11f, .07f, .2f}, a + 2, P(rgb(0x9fb2c4), M_SKIN), .04f).priority = .004f;
             int b = 9 + k * 3;
+            m.capsule({0, 1.56f, -.01f}, j[b], .135f, .12f, 1, f, .07f, b).noiseAmp = .01f;
             m.capsule(j[b], j[b + 1], .12f, .1f, b, f, .05f, b + 1).noiseAmp = .01f;
             m.capsule(j[b + 1], j[b + 2], .1f, .08f, b + 1, f, .04f, b + 2).noiseAmp = .008f;
             m.ellipsoid(j[b + 2] + V3{0, -.07f, .02f}, V3{.07f, .1f, .05f}, b + 2, P(rgb(0x9fb2c4), M_SKIN), .03f).priority = .004f;

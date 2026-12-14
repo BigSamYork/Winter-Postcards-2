@@ -26,6 +26,15 @@ Style loadStyle() {
 }
 void saveStyle(Style s) { DWORD v = DWORD(int(s)); RegSetKeyValueW(HKEY_CURRENT_USER, kPrefs, L"Style", REG_DWORD, &v, sizeof v); }
 
+uint64_t loadSeenScenes() {
+    uint64_t v = 0; DWORD n = sizeof v;
+    if (RegGetValueW(HKEY_CURRENT_USER, kPrefs, L"SeenScenes", RRF_RT_REG_QWORD, nullptr, &v, &n) != ERROR_SUCCESS) return 0;
+    return v;
+}
+void saveSeenScenes(uint64_t mask) {
+    RegSetKeyValueW(HKEY_CURRENT_USER, kPrefs, L"SeenScenes", REG_QWORD, &mask, sizeof mask);
+}
+
 // ---------------------------------------------------------------- preparation
 Preparer::Preparer(World& w) : world(w), worker([this] { loop(); }) {}
 

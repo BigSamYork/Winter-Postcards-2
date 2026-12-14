@@ -21,6 +21,8 @@ int loadHold();            // -1 original timing, 0 = 60-120 s, 10..90 s
 bool saveHold(int seconds);
 Style loadStyle();
 void saveStyle(Style s);
+uint64_t loadSeenScenes();
+void saveSeenScenes(uint64_t mask);
 
 // ---------------------------------------------------------------- background preparation
 // Builds sets and actor meshes for upcoming cards on one thread (mesh builds fan out to the

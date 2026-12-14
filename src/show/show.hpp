@@ -34,10 +34,14 @@ inline double arrivalStart(uint32_t seed) { return 3.5 + double(shuffleKey(seed 
 
 class Route {
     uint32_t key, index = 0, round = 0; int previous = -1; std::vector<Card> deck;
+    uint64_t seen = 0;
+    std::vector<Card> history;
     void deal();
 public:
-    explicit Route(uint32_t seed) : key(seed) {}
-    Card next();
+    explicit Route(uint32_t seed, uint64_t initialSeen = 0);
+    Card next(int avoidSetting = -1);
+    uint64_t seenMask() const { return seen; }
+    void markSeen(Card c);
 };
 
 struct Playing { Card card; double clock = 0, holdAge = 0; double bearStart = -1, yetiStart = -1; };
@@ -49,7 +53,7 @@ struct JourneyClock {
     int settingSeconds = -1; uint32_t key, visit = 0, elfPlot = 0; bool bearPending = false, yetiPending = false;
     FadePlan fade{};
     Transition recent[5]{}; int recentCount = 0; uint32_t fadeCount = 0;
-    explicit JourneyClock(uint32_t seed) : route(seed), key(seed) { now = play(route.next()); }
+    explicit JourneyClock(uint32_t seed, uint64_t initialSeen = 0) : route(seed, initialSeen), key(seed) { now = play(route.next()); }
     Playing play(Card c) const;
     double hold() const;
     void cue();

@@ -75,20 +75,20 @@ bool isSnowPoint(int plate, int story, float x, float z, const Lens& lens) {
     return true;
 }
 
-float snowGroundAt(int plate, int story, float x, float z, V3& outN) {
+float snowGroundAt(const SetData& S, int plate, int story, float x, float z, V3& outN) {
     if (plate == 26 && story == int(Story::Sled)) {
         outN = sledSlopeNormal(x, z);
         return sledSlopeY(x, z);
     }
-    outN = {0.f, 1.f, 0.f};
-    return 0.f;
+    float y = S.sampleGround(x, z, outN);
+    return std::max(y, -0.05f);
 }
 
 void stampSnowOval(MeshData& m, V3 c, V3 fwd, V3 side, V3 gn, float rx, float rz, float fade, int segs, float waistPinch, float toeCurve) {
     const V3 snow{0.93f, 0.95f, 0.98f};
-    const V3 cavity = mix(snow, snow * V3{.38f, .49f, .69f}, .92f * fade);
-    const V3 wall   = mix(snow, snow * V3{.46f, .56f, .74f}, .85f * fade);
-    const V3 lipCol = snow * (1.f + .07f * fade);
+    const V3 cavity = mix(snow, snow * V3{.32f, .43f, .64f}, .95f * fade);
+    const V3 wall   = mix(snow, snow * V3{.42f, .52f, .71f}, .88f * fade);
+    const V3 lipCol = snow * (1.f + .08f * fade);
 
     auto contour = [&](float ang, float radialScale, float& outX, float& outZ) {
         float sa = std::sin(ang), ca = std::cos(ang); // ca > 0: toe (+fwd), ca < 0: heel (-fwd)
@@ -98,15 +98,15 @@ void stampSnowOval(MeshData& m, V3 c, V3 fwd, V3 side, V3 gn, float rx, float rz
         outZ = (ca * rz) * radialScale;
     };
 
-    // Sit cleanly above sub-2 cm terrain grid triangle interpolation while remaining flush under soles/paws.
-    uint32_t ctr = m.add(c + gn * .016f, gn, {cavity, M_SNOW});
+    // Sit cleanly above exact sampled snow terrain while remaining flush under soles/paws/hooves.
+    uint32_t ctr = m.add(c + gn * .020f, gn, {cavity, M_SNOW});
     uint32_t r0 = uint32_t(m.v.size());
     for (int k = 0; k < segs; k++) {
         float a = TAU * float(k) / float(segs), lx, lz;
         contour(a, 0.74f, lx, lz);
         V3 outDir = normalize(side * std::sin(a) + fwd * std::cos(a));
-        V3 p = c + side * lx + fwd * lz + gn * .017f;
-        V3 n = normalize(gn - outDir * (.54f * fade));
+        V3 p = c + side * lx + fwd * lz + gn * .021f;
+        V3 n = normalize(gn - outDir * (.58f * fade));
         m.add(p, n, {wall, M_SNOW});
     }
     uint32_t r1 = uint32_t(m.v.size());
@@ -114,15 +114,15 @@ void stampSnowOval(MeshData& m, V3 c, V3 fwd, V3 side, V3 gn, float rx, float rz
         float a = TAU * float(k) / float(segs), lx, lz;
         contour(a, 1.08f, lx, lz);
         V3 outDir = normalize(side * std::sin(a) + fwd * std::cos(a));
-        V3 p = c + side * lx + fwd * lz + gn * (.015f + .018f * fade);
-        V3 n = normalize(gn + outDir * (.52f * fade));
+        V3 p = c + side * lx + fwd * lz + gn * (.019f + .020f * fade);
+        V3 n = normalize(gn + outDir * (.56f * fade));
         m.add(p, n, {lipCol, M_SNOW});
     }
     uint32_t r2 = uint32_t(m.v.size());
     for (int k = 0; k < segs; k++) {
         float a = TAU * float(k) / float(segs), lx, lz;
         contour(a, 1.38f, lx, lz);
-        V3 p = c + side * lx + fwd * lz + gn * .009f;
+        V3 p = c + side * lx + fwd * lz + gn * .011f;
         m.add(p, gn, {snow, M_SNOW});
     }
     for (int k = 0; k < segs; k++) {
@@ -150,33 +150,33 @@ void buildFootprintMesh(MeshData& m, const std::vector<SnowPrint>& prints, float
         case FootKind::BootLeft:
         case FootKind::BootRight: {
             float curve = pr.kind == FootKind::BootLeft ? -.12f : .12f;
-            stampSnowOval(m, pr.pos, fwd, side, gn, .054f * s, .135f * s, fade, 10, .20f, curve);
+            stampSnowOval(m, pr.pos, fwd, side, gn, .054f * s, .125f * s, fade, 10, .20f, curve);
             break;
         }
         case FootKind::YetiLeft:
         case FootKind::YetiRight: {
             float sgn = pr.kind == FootKind::YetiLeft ? -1.f : 1.f;
-            stampSnowOval(m, pr.pos, fwd, side, gn, .092f * s, .195f * s, fade, 10, .16f, .08f * sgn);
+            stampSnowOval(m, pr.pos, fwd, side, gn, .098f * s, .188f * s, fade, 10, .16f, .08f * sgn);
             for (int t = 0; t < 4; t++) {
                 float u = (float(t) / 3.f) * 2.f - 1.f;
-                V3 tp = pr.pos + fwd * ((.225f - .022f * u * u) * s) + side * (u * .072f * s);
-                stampSnowOval(m, tp, fwd, side, gn, .020f * s, .026f * s, fade * .9f, 6, 0.f, 0.f);
+                V3 tp = pr.pos + fwd * ((.218f - .022f * u * u) * s) + side * (u * .076f * s);
+                stampSnowOval(m, tp, fwd, side, gn, .021f * s, .027f * s, fade * .9f, 6, 0.f, 0.f);
             }
             break;
         }
         case FootKind::BearPaw: {
-            stampSnowOval(m, pr.pos, fwd, side, gn, .090f * s, .082f * s, fade, 9, .05f, 0.f);
+            stampSnowOval(m, pr.pos, fwd, side, gn, .092f * s, .086f * s, fade, 9, .05f, 0.f);
             for (int t = 0; t < 4; t++) {
                 float u = (float(t) / 3.f) * 2.f - 1.f;
-                V3 tp = pr.pos + fwd * ((.112f - .018f * u * u) * s) + side * (u * .068f * s);
-                stampSnowOval(m, tp, fwd, side, gn, .021f * s, .028f * s, fade * .9f, 6, 0.f, 0.f);
+                V3 tp = pr.pos + fwd * ((.115f - .018f * u * u) * s) + side * (u * .070f * s);
+                stampSnowOval(m, tp, fwd, side, gn, .022f * s, .029f * s, fade * .9f, 6, 0.f, 0.f);
             }
             break;
         }
         case FootKind::Hoof: {
             for (float hs : {-1.f, 1.f}) {
-                V3 hp = pr.pos + side * (hs * .022f * s);
-                stampSnowOval(m, hp, fwd, side, gn, .018f * s, .048f * s, fade, 7, 0.f, hs * -.10f);
+                V3 hp = pr.pos + side * (hs * .026f * s);
+                stampSnowOval(m, hp, fwd, side, gn, .026f * s, .062f * s, fade, 7, 0.f, hs * -.10f);
             }
             break;
         }
@@ -204,33 +204,36 @@ struct World::FootprintState {
     uint64_t useClock = 0;
     ChoreoOut scratch;
 
-    void stepChoreo(Slot& sl, const ChoreoOut& co, int plate, int story, double t, double dt) {
+    void stepChoreo(Slot& sl, const SetData& S, const ChoreoOut& co, int plate, int story, double t, double dt) {
         const Lens& lens = co.lens;
         for (const auto& a : co.actors) {
             if (a.opacity <= 0.05f || a.air > 0.02f) continue;
-            bool humanBiped = false, yetiBiped = false, quad = false;
+            bool humanBiped = false, yetiBiped = false, quad = false, horseHooves = false;
             if (a.group == ActorGroup::Cast) {
                 if (a.model <= 8 || (a.model >= 22 && a.model <= 24)) humanBiped = true;
                 else if (a.model == 13 || a.model == 31) quad = true;
             } else if (a.group == ActorGroup::Village) {
                 if ((a.model >= 26 && a.model <= 29) || a.model == 34 || a.model == 35) humanBiped = true;
+                else if (a.model == 9) horseHooves = true;
             } else if (a.group == ActorGroup::Workshop) {
                 if (a.model <= 1 || a.model == 3) humanBiped = true;
             } else if (a.group == ActorGroup::Wildlife) {
                 if (a.model == 4) yetiBiped = true;
                 else if (a.model <= 3) quad = true;
             }
-            if (!humanBiped && !yetiBiped && !quad) continue;
+            if (!humanBiped && !yetiBiped && !quad && !horseHooves) continue;
 
-            V3 rootN; float rootGy = snowGroundAt(plate, story, a.world.x, a.world.z, rootN);
+            // Note: actors on flat ground stand on y = 0 even where non-trodden snow drifts rise slightly;
+            // on sloped terrain (Plate 26 Sled) root follows snowGroundAt.
+            V3 rootN; float rootGy = (plate == 26 && story == int(Story::Sled)) ? snowGroundAt(S, plate, story, a.world.x, a.world.z, rootN) : 0.f;
             if (std::fabs(a.world.y - rootGy) > 0.35f) continue;
 
             const auto& b = bindOf(a.group, a.model);
             uint64_t baseKey = (uint64_t(int(a.group)) << 44) | (uint64_t(a.model) << 24) | (uint64_t(a.member) << 4);
 
             auto processLimb = [&](int limbIdx, V3 soleW, float footYaw, FootKind kind, float footScale, float minStep) {
-                V3 gn; float gy = snowGroundAt(plate, story, soleW.x, soleW.z, gn);
-                float h = soleW.y - gy;
+                float refY = (plate == 26 && story == int(Story::Sled)) ? sledSlopeY(soleW.x, soleW.z) : 0.f;
+                float h = soleW.y - refY;
                 auto& tr = sl.limbs[baseKey | uint64_t(limbIdx)];
                 if (tr.valid && dt > 1e-4) {
                     V3 dRoot = a.world - tr.lastRoot;
@@ -240,8 +243,9 @@ struct World::FootprintState {
                     // Ignore carried passengers whose feet translate rigidly with root.
                     bool carried = flatRoot > .005f && dist2D(dFoot, dRoot) < .0035f;
                     float speed = flatFoot / float(dt);
-                    if (!carried && h < 0.032f * a.scale && h > -0.12f && speed < 0.42f &&
+                    if (!carried && h < 0.042f * a.scale && h > -0.14f && speed < 0.52f &&
                         dist2D(soleW, tr.lastStamp) > minStep && isSnowPoint(plate, story, soleW.x, soleW.z, lens)) {
+                        V3 gn; float gy = snowGroundAt(S, plate, story, soleW.x, soleW.z, gn);
                         SnowPrint sp;
                         sp.pos = {soleW.x, gy, soleW.z};
                         sp.nrm = gn;
@@ -258,32 +262,59 @@ struct World::FootprintState {
                 tr.valid = true;
             };
 
-            if (humanBiped || yetiBiped) {
-                int rBone = yetiBiped ? 8 : 11;
-                V3 pL = a.point(b[17], 5), tL = a.point(b[17] + V3{0, 0, .08f}, 5);
-                V3 pR = a.point(b[18], rBone), tR = a.point(b[18] + V3{0, 0, .08f}, rBone);
+            if (yetiBiped) {
+                // Wildlife rig (rigs.inc): b[5] and b[8] are left and right ankles; foot pads sit +0.08 m forward (+z) of ankle!
+                V3 ptL{b[5].x, 0.f, b[5].z + .080f};
+                V3 ptR{b[8].x, 0.f, b[8].z + .080f};
+                V3 pL = a.point(ptL, 5), tL = a.point(ptL + V3{0, 0, .10f}, 5);
+                V3 pR = a.point(ptR, 8), tR = a.point(ptR + V3{0, 0, .10f}, 8);
                 float yawL = std::atan2(tL.x - pL.x, tL.z - pL.z);
                 float yawR = std::atan2(tR.x - pR.x, tR.z - pR.z);
-                float fScale = yetiBiped ? a.scale : a.scale * (b[2].y < 1.3f ? 0.74f : 1.0f);
-                float minStep = 0.16f * fScale;
-                processLimb(0, pL, yawL, yetiBiped ? FootKind::YetiLeft : FootKind::BootLeft, fScale, minStep);
-                processLimb(1, pR, yawR, yetiBiped ? FootKind::YetiRight : FootKind::BootRight, fScale, minStep);
+                processLimb(0, pL, yawL, FootKind::YetiLeft, a.scale, 0.16f * a.scale);
+                processLimb(1, pR, yawR, FootKind::YetiRight, a.scale, 0.16f * a.scale);
+            } else if (humanBiped) {
+                // Human & Elf boot mesh center (characters.cpp:1114): midpoint of ankle & sole + 0.012 m forward on bones 5 & 11.
+                V3 ptL{(b[5].x + b[17].x) * .5f, b[17].y, (b[5].z + b[17].z) * .5f + .012f};
+                V3 ptR{(b[11].x + b[18].x) * .5f, b[18].y, (b[11].z + b[18].z) * .5f + .012f};
+                V3 pL = a.point(ptL, 5), tL = a.point(ptL + V3{0, 0, .08f}, 5);
+                V3 pR = a.point(ptR, 11), tR = a.point(ptR + V3{0, 0, .08f}, 11);
+                float yawL = std::atan2(tL.x - pL.x, tL.z - pL.z);
+                float yawR = std::atan2(tR.x - pR.x, tR.z - pR.z);
+                float fScale = a.scale * (b[2].y < 1.3f ? 0.74f : 1.0f);
+                float minStep = 0.15f * fScale;
+                processLimb(0, pL, yawL, FootKind::BootLeft, fScale, minStep);
+                processLimb(1, pR, yawR, FootKind::BootRight, fScale, minStep);
             } else if (quad) {
-                FootKind fk = (a.group == ActorGroup::Wildlife && a.model <= 1) ? FootKind::BearPaw : FootKind::Hoof;
-                float fScale = a.scale * ((a.group == ActorGroup::Cast && a.model == 13) ? 0.58f
-                             : (a.group == ActorGroup::Wildlife && a.model == 1) ? 0.68f : 1.0f);
-                float qYaw = (a.group == ActorGroup::Cast && a.model == 13) ? (a.yaw + PI * .5f) : a.yaw;
+                bool isBear = (a.group == ActorGroup::Wildlife && a.model <= 1);
+                bool isSheep = (a.group == ActorGroup::Cast && a.model == 13);
+                bool isDonkey = (a.group == ActorGroup::Cast && a.model == 31);
+                FootKind fk = isBear ? FootKind::BearPaw : FootKind::Hoof;
+                float fScale = a.scale * (isSheep ? 0.65f : (isBear && a.model == 1) ? 0.68f : 1.0f);
                 for (int k = 0; k < 4; k++) {
                     int bn = 5 + k * 3;
-                    V3 bs{b[size_t(bn)].x, 0.f, b[size_t(bn)].z};
-                    V3 pw = a.point(bs, bn);
-                    processLimb(k, pw, qYaw, fk, fScale, 0.15f * fScale);
+                    V3 bs = isSheep  ? V3{b[size_t(bn)].x + .013f, 0.f, b[size_t(bn)].z}
+                          : isBear   ? V3{b[size_t(bn)].x, 0.f, b[size_t(bn)].z + .045f}
+                          : isDonkey ? V3{b[size_t(bn)].x, 0.f, b[size_t(bn)].z + .015f}
+                                     : V3{b[size_t(bn)].x, 0.f, b[size_t(bn)].z + .026f};
+                    V3 fwdOff = isSheep ? V3{.08f, 0.f, 0.f} : V3{0.f, 0.f, .08f};
+                    V3 pw = a.point(bs, bn), tw = a.point(bs + fwdOff, bn);
+                    float qYaw = std::atan2(tw.x - pw.x, tw.z - pw.z);
+                    processLimb(k, pw, qYaw, fk, fScale, 0.14f * fScale);
+                }
+            } else if (horseHooves) {
+                // Village Horse (model 9, +x forward): hooves on bones 7..10.
+                for (int k = 0; k < 4; k++) {
+                    int bn = 7 + k;
+                    V3 bs{b[size_t(bn)].x + .018f, 0.f, b[size_t(bn)].z};
+                    V3 pw = a.point(bs, bn), tw = a.point(bs + V3{.08f, 0.f, 0.f}, bn);
+                    float hYaw = std::atan2(tw.x - pw.x, tw.z - pw.z);
+                    processLimb(k, pw, hYaw, FootKind::Hoof, a.scale * 1.25f, 0.18f * a.scale);
                 }
             }
         }
     }
 
-    const GpuMesh* update(Gpu& gpu, const PostcardIn& in, double t, const ChoreoOut& liveCo, float snowfall) {
+    const GpuMesh* update(Gpu& gpu, const SetData& S, const PostcardIn& in, double t, const ChoreoOut& liveCo, float snowfall) {
         if (!isSnowWalkablePlate(in.plate, in.story)) return nullptr;
         int bTag = in.bearStart < 0 ? -1 : int(std::lround(in.bearStart * 10.0));
         int yTag = in.yetiStart < 0 ? -1 : int(std::lround(in.yetiStart * 10.0));
@@ -304,7 +335,7 @@ struct World::FootprintState {
         sl->lastUse = ++useClock;
 
         const float maxAge = mix(62.f, 32.f, sat(snowfall));
-        const double stepDt = 1.0 / 15.0;
+        const double stepDt = 1.0 / 24.0;
         bool changed = false;
 
         if (t < sl->simTime - 0.25 || t - sl->simTime > 6.0) {
@@ -315,26 +346,26 @@ struct World::FootprintState {
             double prev = t0;
             for (double ts = t0; ts < t - 1e-4; ts += stepDt) {
                 ci.time = ts; choreograph(ci, scratch);
-                stepChoreo(*sl, scratch, in.plate, in.story, ts, ts > t0 ? (ts - prev) : stepDt);
+                stepChoreo(*sl, S, scratch, in.plate, in.story, ts, ts > t0 ? (ts - prev) : stepDt);
                 prev = ts;
             }
-            stepChoreo(*sl, liveCo, in.plate, in.story, t, std::max(1.0 / 60.0, t - prev));
+            stepChoreo(*sl, S, liveCo, in.plate, in.story, t, std::max(1.0 / 60.0, t - prev));
             sl->simTime = t;
             changed = true;
         } else if (t > sl->simTime + 0.03) {
             double dt = t - sl->simTime;
-            if (dt > 0.14) {
+            if (dt > 0.12) {
                 ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.seed = in.seed;
                 ci.bearStart = in.bearStart; ci.yetiStart = in.yetiStart;
                 double prev = sl->simTime;
                 for (double ts = sl->simTime + stepDt; ts < t - 1e-4; ts += stepDt) {
                     ci.time = ts; choreograph(ci, scratch);
-                    stepChoreo(*sl, scratch, in.plate, in.story, ts, ts - prev);
+                    stepChoreo(*sl, S, scratch, in.plate, in.story, ts, ts - prev);
                     prev = ts;
                 }
-                stepChoreo(*sl, liveCo, in.plate, in.story, t, std::max(1e-3, t - prev));
+                stepChoreo(*sl, S, liveCo, in.plate, in.story, t, std::max(1e-3, t - prev));
             } else {
-                stepChoreo(*sl, liveCo, in.plate, in.story, t, dt);
+                stepChoreo(*sl, S, liveCo, in.plate, in.story, t, dt);
             }
             sl->simTime = t;
         }
@@ -363,7 +394,198 @@ struct World::FootprintState {
     }
 };
 
-World::World(Gpu& g, Library& l) : gpu(g), lib(l), footprints(std::make_unique<FootprintState>()) {}
+// Progressive snow runner & toboggan-slat tracks carved behind EVERY moving sled & cutter across all quality modes!
+struct World::SledTrackState {
+    struct Knot { V3 pos; V3 side; float scale = 1.f; float born = 0.f; };
+    struct Stroke { bool cutter = false; std::vector<Knot> pts; };
+    struct Tracker { V3 lastPos{1e9f, 1e9f, 1e9f}; int strokeIdx = -1; };
+    struct Slot {
+        int story = -1, plate = -1;
+        uint32_t seed = 0;
+        double simTime = -1e9;
+        uint64_t lastUse = 0;
+        int lastTick = -999999;
+        std::map<uint32_t, Tracker> active;
+        std::vector<Stroke> strokes;
+        GpuMesh mesh;
+        ~Slot() { mesh.release(); }
+    };
+    Slot slots[4];
+    uint64_t useClock = 0;
+    ChoreoOut scratch;
+
+    static bool mayHaveSleds(int plate, int story) {
+        return plate == 26 || plate == 24 || plate == 29;
+        (void)story;
+    }
+
+    void stepChoreo(Slot& sl, const ChoreoOut& co, int plate, int story, double t) {
+        for (const auto& a : co.actors) {
+            if (a.opacity <= 0.05f || a.group != ActorGroup::Village) continue;
+            if (a.model != 10 && a.model != 11) continue; // 10 = Cutter, 11 = Toboggan
+            bool isCut = (a.model == 10);
+            float refY = (plate == 26 && story == int(Story::Sled)) ? sledSlopeY(a.world.x, a.world.z) : 0.f;
+            if (std::fabs(a.world.y - refY) > 0.30f) continue;
+            if (a.world.z > -1.0f || a.world.z < -52.f || std::fabs(a.world.x) > 36.f) continue;
+
+            uint32_t key = (a.model << 8) | (a.member & 255u);
+            auto& tr = sl.active[key];
+            float d = dist2D(a.world, tr.lastPos);
+            // Break stroke cleanly when a sled wraps off-screen back to the top of the run.
+            if (tr.strokeIdx < 0 || d > 1.85f) {
+                tr.strokeIdx = int(sl.strokes.size());
+                sl.strokes.push_back({isCut, {}});
+                d = 999.f;
+            }
+            auto& st = sl.strokes[size_t(tr.strokeIdx)];
+            if (st.pts.empty() || d >= 0.24f) {
+                // Toboggan & Cutter meshes are rotated by ry(PI/2) in actors.cpp, so local +X is forward:
+                // world forward is {cos(yaw), 0, -sin(yaw)}, and lateral side across the runners is {sin(yaw), 0, cos(yaw)}!
+                V3 side{std::sin(a.yaw), 0.f, std::cos(a.yaw)};
+                if (!st.pts.empty()) {
+                    V3 move = a.world - st.pts.back().pos;
+                    float ml = std::hypot(move.x, move.z);
+                    if (ml > 0.04f) {
+                        V3 mSide{-move.z / ml, 0.f, move.x / ml};
+                        if (dot(mSide, side) < 0.f) mSide = mSide * -1.f;
+                        side = normalize(mix(side, mSide, 0.65f));
+                    }
+                }
+                st.pts.push_back({a.world, side, a.scale, float(t)});
+                tr.lastPos = a.world;
+            }
+        }
+    }
+
+    void buildMesh(MeshData& m, const SetData& S, int plate, int story, const std::vector<Stroke>& strokes, float nowT, float maxAge) {
+        m.v.clear(); m.i.clear();
+        const V3 snow{0.93f, 0.95f, 0.98f};
+        auto addStrip = [&](const std::vector<Knot>& pts, float latOff, float halfW, float yLift, V3 baseCol, float nTilt) {
+            if (pts.size() < 2) return;
+            uint32_t v0 = uint32_t(m.v.size());
+            int valid = 0;
+            for (size_t k = 0; k < pts.size(); ++k) {
+                const auto& kn = pts[k];
+                float age = nowT - kn.born;
+                float fade = (age >= maxAge) ? 0.f : (1.f - smoothstep(maxAge * .52f, maxAge, std::max(0.f, age)));
+                // Taper softly at the very start of a stroke
+                float endTaper = smoothstep(0.f, 2.f, float(k));
+                fade *= endTaper;
+                V3 col = mix(snow, baseCol, fade);
+                float off = latOff * kn.scale, hw = halfW * kn.scale;
+                V3 pL = kn.pos + kn.side * (off - hw);
+                V3 pR = kn.pos + kn.side * (off + hw);
+                V3 nL, nR;
+                pL.y = snowGroundAt(S, plate, story, pL.x, pL.z, nL) + yLift * (0.4f + 0.6f * fade);
+                pR.y = snowGroundAt(S, plate, story, pR.x, pR.z, nR) + yLift * (0.4f + 0.6f * fade);
+                nL = normalize(nL - kn.side * (nTilt * fade));
+                nR = normalize(nR + kn.side * (nTilt * fade));
+                m.add(pL, nL, {col, M_SNOW});
+                m.add(pR, nR, {col, M_SNOW});
+                valid++;
+            }
+            for (int k = 0; k + 1 < valid; ++k) {
+                uint32_t i = v0 + uint32_t(k * 2);
+                m.quad(i, i + 1, i + 3, i + 2);
+            }
+        };
+
+        const V3 packed = snow * V3{.64f, .70f, .80f};
+        const V3 deep   = snow * V3{.44f, .52f, .67f};
+        const V3 lip    = snow * V3{1.06f, 1.06f, 1.05f};
+
+        for (const auto& st : strokes) {
+            if (st.pts.size() < 2) continue;
+            if (nowT - st.pts.back().born >= maxAge) continue;
+            if (st.cutter) {
+                // Twin steel cutter runners at +/- 0.45 m: recessed groove + flanking sunlit snow lips!
+                for (float sd : {-1.f, 1.f}) {
+                    addStrip(st.pts, sd * .45f, .048f, .010f, deep, -.35f);
+                    addStrip(st.pts, sd * .45f - .068f, .036f, .022f, lip, .38f);
+                    addStrip(st.pts, sd * .45f + .068f, .036f, .022f, lip, .38f);
+                }
+            } else {
+                // Toboggan compressed slat bed + twin outer runner skeg grooves + raised outer snow lips!
+                addStrip(st.pts, 0.f, .215f, .009f, packed, 0.f);
+                for (float sd : {-1.f, 1.f}) {
+                    addStrip(st.pts, sd * .175f, .030f, .013f, deep, -.35f);
+                    addStrip(st.pts, sd * .260f, .044f, .024f, lip, .42f);
+                }
+            }
+        }
+        if (!m.v.empty()) m.computeBounds();
+    }
+
+    const GpuMesh* update(Gpu& gpu, const SetData& S, const PostcardIn& in, double t, const ChoreoOut& liveCo, float snowfall) {
+        if (!mayHaveSleds(in.plate, in.story)) return nullptr;
+        Slot* sl = nullptr;
+        for (auto& s : slots) {
+            if (s.story == in.story && s.plate == in.plate && s.seed == in.seed) { sl = &s; break; }
+        }
+        if (!sl) {
+            sl = &slots[0];
+            for (auto& s : slots) if (s.lastUse < sl->lastUse) sl = &s;
+            sl->story = in.story; sl->plate = in.plate; sl->seed = in.seed;
+            sl->simTime = -1e9; sl->active.clear(); sl->strokes.clear(); sl->lastTick = -999999;
+        }
+        sl->lastUse = ++useClock;
+
+        const float maxAge = mix(54.f, 28.f, sat(snowfall));
+        const double stepDt = 1.0 / 15.0;
+        bool changed = false;
+
+        if (t < sl->simTime - 0.25 || t - sl->simTime > 6.0) {
+            sl->active.clear(); sl->strokes.clear();
+            // On Plate 26 Sled/Cutter (continuous periodic hill/road), simulate prior 14 s so earlier runs show softly;
+            // on Plates 24 & 29 (one-pass guest crossings), start at 0 so tracks never precede the arriving sled!
+            double minStart = (in.plate == 26) ? -14.0 : 0.0;
+            double t0 = std::max(minStart, t - 24.0);
+            ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.seed = in.seed;
+            ci.bearStart = in.bearStart; ci.yetiStart = in.yetiStart;
+            for (double ts = t0; ts < t - 1e-4; ts += stepDt) {
+                ci.time = ts; choreograph(ci, scratch);
+                stepChoreo(*sl, scratch, in.plate, in.story, ts);
+            }
+            stepChoreo(*sl, liveCo, in.plate, in.story, t);
+            sl->simTime = t;
+            changed = true;
+        } else if (t > sl->simTime + 0.035) {
+            if (t - sl->simTime > 0.14) {
+                ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.seed = in.seed;
+                ci.bearStart = in.bearStart; ci.yetiStart = in.yetiStart;
+                for (double ts = sl->simTime + stepDt; ts < t - 1e-4; ts += stepDt) {
+                    ci.time = ts; choreograph(ci, scratch);
+                    stepChoreo(*sl, scratch, in.plate, in.story, ts);
+                }
+            }
+            stepChoreo(*sl, liveCo, in.plate, in.story, t);
+            sl->simTime = t;
+            changed = true;
+        }
+
+        // Prune expired knots & empty strokes
+        for (auto& st : sl->strokes) {
+            while (!st.pts.empty() && float(t) - st.pts.front().born >= maxAge + 1.f)
+                st.pts.erase(st.pts.begin());
+        }
+        int tick = int(std::floor(t * 12.0));
+        if (tick != sl->lastTick) { sl->lastTick = tick; changed = true; }
+
+        bool any = false;
+        for (const auto& st : sl->strokes) if (st.pts.size() >= 2) { any = true; break; }
+        if (!any) return nullptr;
+
+        if (changed || sl->mesh.count == 0) {
+            MeshData md;
+            buildMesh(md, S, in.plate, in.story, sl->strokes, float(t), maxAge);
+            if (md.i.empty()) { sl->mesh.release(); return nullptr; }
+            sl->mesh.upload(gpu, md);
+        }
+        return sl->mesh.count ? &sl->mesh : nullptr;
+    }
+};
+
+World::World(Gpu& g, Library& l) : gpu(g), lib(l), footprints(std::make_unique<FootprintState>()), sledTracks(std::make_unique<SledTrackState>()) {}
 World::~World() = default;
 
 float weatherSnow(double evening, uint32_t key) {
@@ -372,9 +594,10 @@ float weatherSnow(double evening, uint32_t key) {
     return mix(density(slot), density(slot + 1), f);
 }
 
-const SetData& World::set(int plate, int story, Style s) {
+const SetData& World::set(int plate, int story, Style s, Quality q) {
     int variant = setVariant(plate, story);
-    std::string key = std::to_string(plate) + "/" + std::to_string(variant) + "/" + std::to_string(int(s));
+    bool highSet = (q == Quality::High && plate == 13);
+    std::string key = std::to_string(plate) + "/" + std::to_string(variant) + "/" + std::to_string(int(s)) + (highSet ? "/h1" : "");
     std::shared_ptr<SetSlot> slot;
     {
         std::lock_guard<std::mutex> l(setLock);
@@ -383,14 +606,15 @@ const SetData& World::set(int plate, int story, Style s) {
         slot = p;
     }
     // Only callers of the same set wait for its build; others proceed.
-    std::call_once(slot->once, [&] { slot->data = buildSet(plate, story, s, lib, gpu); });
+    std::call_once(slot->once, [&] { slot->data = buildSet(plate, story, s, lib, gpu, highSet); });
     return *slot->data;
 }
 
 namespace {
 // Level of detail of an actor's mesh (Library::actor): the coarse build once a 1.7 m figure at the actor's scale is
-// under 100 picture pixels tall on Medium (always coarse on Low; kept hero-detailed down to 52 px on High).
+// under 100 picture pixels tall on Medium (always coarse on Low); lod 2 builds Ultra-High detailed sleds/cutters on High.
 unsigned actorLod(const ActorDraw& a, const Lens& lens, Quality q = Quality::Medium) {
+    if (q == Quality::High && a.group == ActorGroup::Village && (a.model == 10 || a.model == 11)) return 2u;
     if (q == Quality::Low) return 1u;
     V3 eye = lens.pos + V3{0, lens.eye, 0};
     float px = 1.7f * a.scale * lens.focal / std::max(length(a.world - eye), .1f);
@@ -429,7 +653,7 @@ static const GpuMesh* firePit(Library& lib, int plate, Style style) {
 
 bool World::prepare(const PostcardIn& in, double from, double to, const std::atomic<bool>* cancel) {
     auto cancelled = [&] { return cancel && cancel->load(); };
-    const SetData& sd = set(in.plate, in.story, in.style);
+    const SetData& sd = set(in.plate, in.story, in.style, in.quality);
     backdropTexture(gpu, sd.env.backdrop.id);
     firePit(lib, in.plate, in.style);
     if (in.plate == 23) lib.mesh("whale", in.style, buildWhale);
@@ -516,7 +740,7 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     const bool mini = in.style == Style::Miniature;
     // Stop-motion: the miniature world is animated on twos (12 poses per second).
     double t = mini ? std::floor(in.time * 12.0 + 1e-6) / 12.0 : in.time;
-    const SetData& S = set(in.plate, in.story, in.style);
+    const SetData& S = set(in.plate, in.story, in.style, in.quality);
     ChoreoIn ci; ci.story = in.story; ci.plate = in.plate; ci.time = t; ci.seed = in.seed; ci.bearStart = in.bearStart; ci.yetiStart = in.yetiStart;
     ChoreoOut& co = lastChoreo; choreograph(ci, co);
 
@@ -525,6 +749,14 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     const SetEnv& E = S.env;
     f.sky = E.sky; f.fog = E.fog; f.sunDir = normalize(E.sunDir); f.sunColor = E.sunColor; f.skyAmbient = E.skyAmb; f.groundAmbient = E.groundAmb;
     f.rimColor = E.rim;
+    // In Low fidelity, Banff Avenue / Market (Plates 11 & 25) skips planar street reflections and caps point lights to 12,
+    // so lift warm street-level ambient, moonlight fill, and pedestrian rim light so people are clearly visible!
+    if (in.quality == Quality::Low && (in.plate == 11 || in.plate == 25)) {
+        f.skyAmbient = {.27f, .26f, .34f};
+        f.groundAmbient = {.30f, .24f, .19f};
+        f.sunColor = {.98f, .88f, .78f};
+        f.rimColor = {.88f, .76f, .66f};
+    }
     f.reflections = E.reflections || (in.quality == Quality::High && E.highReflections);
     f.waterLevel = (E.reflections || in.quality != Quality::High || !E.highReflections) ? E.waterLevel : E.highWaterLevel;
     if (in.quality == Quality::Low) f.reflections = false;
@@ -556,8 +788,11 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
         int slot = int(std::floor(std::max(0.0, in.time) / kMeteorWindow));
         uint32_t mh = shuffleKey(in.seed ^ uint32_t(slot + 1) * 0x6c8e9cf5u ^ uint32_t(in.plate) * 0x27d4eb2du);
         if ((mh % 100u) < 28u) {
-            double onset = slot * kMeteorWindow + 4.0 + hash01(mh ^ 0x11u) * 31.0;
-            double dur = 1.45 + hash01(mh ^ 0x22u) * 0.65;
+            double onset = slot * kMeteorWindow + 4.0 + hash01(mh ^ 0x11u) * 28.0;
+            // On High fidelity, extend window to ~6 s so the glowing spark trail lingers for several seconds!
+            double dur = (in.quality == Quality::High)
+                ? (5.40 + hash01(mh ^ 0x22u) * 1.20)
+                : (1.65 + hash01(mh ^ 0x22u) * 0.55);
             double prog = (in.time - onset) / dur;
             if (prog >= 0.0 && prog < 1.0 && f.lens.horizon > 40.f) {
                 // Compute start/end rays directly in card sky pixels so the meteor is guaranteed visible
@@ -660,8 +895,11 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
             Particle p; p.pos = a.world;
             if (a.group == ActorGroup::Village) {  // steam / smoke puff
                 bool stove = a.scale < .4f;
-                p.size = a.scale * .55f; p.kind = 3; p.alpha = a.opacity * (stove ? .6f : .7f);
-                p.color = in.plate == 24 && !stove ? V3{.22f, .21f, .22f} : V3{.85f, .86f, .9f};
+                bool trainCoal = (in.plate == 24 && !stove);
+                p.size = a.scale * (trainCoal ? .60f : .55f);
+                p.kind = 3;
+                p.alpha = a.opacity * (trainCoal ? .90f : (stove ? .6f : .7f));
+                p.color = trainCoal ? V3{.012f, .012f, .015f} : V3{.85f, .86f, .9f};
             } else {  // snow powder burst
                 p.size = a.scale * .2f; p.kind = 0; p.color = V3{1.4f, 1.45f, 1.55f}; p.alpha = .8f;
                 for (int n = 0; n < 6; n++) {
@@ -733,102 +971,47 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     if (co.depotDecor.active) addDepotDecor(f, lib, in.style, co.depotDecor);
     // The Arctic Shore whale surfaces in the open lead behind the bears.
     if (in.plate == 23) addWhale(f, lib.mesh("whale", in.style, buildWhale), t, in.seed, E.waterLevel, mini);
-    // Plate 26 snow tracks (docs/spec/scenes.md §4.10): cutter runners & horse hooves along the cutter road
-    // (ground(640,494)), or sled slat beds, skeg grooves, raised snow lips and flanking boot prints along both
-    // toboggan lanes (upstream SledHill/hill.hpp). Low-relief non-shadowing snow ribbons sit flush on y = 0.
-    if (in.plate == 26 && (in.story == int(Story::Cutter) || in.story == int(Story::Sled))) {
-        const bool isCutter = in.story == int(Story::Cutter);
+    // Plate 26 horse-hoof stamps between the cutter road runners; all sled & cutter runner tracks on Plates 26, 24 & 29
+    // are carved dynamically behind each moving sled/cutter by SledTrackState across all quality modes!
+    if (in.plate == 26 && in.story == int(Story::Cutter)) {
         const Lens L26 = f.lens;
-        const GpuMesh* tm = lib.mesh(isCutter ? "tracks26_cutter" : "tracks26_sled", in.style, [isCutter, L26](Style) {
+        const GpuMesh* tm = lib.mesh("tracks26_cutter_hooves", in.style, [L26](Style) {
             MeshData m;
             const V3 snow{0.93f, 0.95f, 0.98f};
-            const V3 packed = snow * V3{.62f, .67f, .76f};
             const V3 deep = snow * V3{.46f, .52f, .64f};
             const V3 lip = snow * V3{1.05f, 1.05f, 1.04f};
-            auto groundY = [&](float x, float z) { return isCutter ? 0.f : sledSlopeY(x, z); };
-            auto groundN = [&](float x, float z) { return isCutter ? V3{0, 1, 0} : sledSlopeNormal(x, z); };
-            auto addRibbon = [&](V3 a, V3 b, float halfW, float y, V3 col, int segs) {
-                V3 dir = normalize(b - a);
-                V3 side{-dir.z, 0, dir.x};
-                uint32_t base = uint32_t(m.v.size());
-                for (int k = 0; k <= segs; k++) {
-                    float u = k / float(segs);
-                    V3 p = mix(a, b, u);
-                    V3 pL = p - side * halfW, pR = p + side * halfW;
-                    pL.y = groundY(pL.x, pL.z) + y; pR.y = groundY(pR.x, pR.z) + y;
-                    m.add(pL, groundN(pL.x, pL.z), {col, M_SNOW});
-                    m.add(pR, groundN(pR.x, pR.z), {col, M_SNOW});
-                }
-                for (int k = 0; k < segs; k++) {
-                    uint32_t i = base + uint32_t(k * 2);
-                    m.quad(i, i + 1, i + 3, i + 2);
-                }
-            };
             auto addStamp = [&](V3 c, float yaw, float rx, float rz, float y, V3 col) {
                 V3 dx{std::cos(yaw), 0, -std::sin(yaw)}, dz{std::sin(yaw), 0, std::cos(yaw)};
-                V3 cc = c; cc.y = groundY(cc.x, cc.z) + y;
-                uint32_t ctr = m.add(cc, groundN(cc.x, cc.z), {col, M_SNOW});
+                V3 cc = c; cc.y = y;
+                uint32_t ctr = m.add(cc, {0, 1, 0}, {col, M_SNOW});
                 const int N = 10;
                 uint32_t ring = uint32_t(m.v.size());
                 for (int k = 0; k < N; k++) {
                     float a = TAU * k / N;
                     V3 p = c + dx * (std::cos(a) * rx) + dz * (std::sin(a) * rz);
-                    p.y = groundY(p.x, p.z) + y;
-                    m.add(p, groundN(p.x, p.z), {col, M_SNOW});
+                    p.y = y;
+                    m.add(p, {0, 1, 0}, {col, M_SNOW});
                 }
                 for (int k = 0; k < N; k++) m.tri(ctr, ring + uint32_t(k), ring + uint32_t((k + 1) % N));
             };
-            if (isCutter) {
-                V3 mid = L26.ground(640, 494);
-                float edge = std::fabs(L26.ground(1280, 494).x - mid.x) + 3.f;
-                // Twin steel cutter runners at z +/- 0.45 m: recessed groove + raised snow lips on both sides.
-                for (float sd : {-1.f, 1.f}) {
-                    float z = mid.z + sd * .45f;
-                    addRibbon({-edge, 0, z}, {edge, 0, z}, .055f, .005f, deep, 40);
-                    addRibbon({-edge, 0, z - .075f}, {edge, 0, z - .075f}, .038f, .016f, lip, 40);
-                    addRibbon({-edge, 0, z + .075f}, {edge, 0, z + .075f}, .038f, .016f, lip, 40);
-                }
-                // Rhythmic horse hoof prints between the runners (horseStride = 1.50 m, alternating left/right).
-                for (float x = -edge; x <= edge; x += .375f) {
-                    int step = int(std::floor((x + edge) / .375f));
-                    float hz = mid.z + ((step & 1) ? .15f : -.15f) + .025f * std::sin(x * 1.9f);
-                    addStamp({x, 0, hz}, 0, .095f, .075f, .009f, lip);
-                    addStamp({x, 0, hz}, 0, .068f, .054f, .012f, deep);
-                }
-            } else {
-                // Two parallel sled hill lanes from upstream SledHill/hill.hpp: foreground (lane 0, scale .86)
-                // and rear (lane 1, scale .70). Each has slat bed (.25), skeg grooves (.185) and snow lips (.285).
-                struct Lane { V3 a, b; float sc; bool boots; };
-                const Lane lanes[2] = {
-                    {L26.ground(-165, 541), L26.ground(905, 564), .86f, true},
-                    {L26.ground(-225, 392.35f), L26.ground(1500, 451), .70f, false},
-                };
-                for (auto& ln : lanes) {
-                    V3 dir = normalize(ln.b - ln.a);
-                    V3 side{-dir.z, 0, dir.x};
-                    float yaw = std::atan2(dir.x, dir.z);
-                    addRibbon(ln.a, ln.b, .25f * ln.sc, .004f, packed, 36);
-                    for (float sd : {-1.f, 1.f}) {
-                        V3 sk = side * (sd * .185f * ln.sc);
-                        addRibbon(ln.a + sk, ln.b + sk, .028f * ln.sc, .008f, deep, 36);
-                        V3 lp = side * (sd * .285f * ln.sc);
-                        addRibbon(ln.a + lp, ln.b + lp, .042f * ln.sc, .017f, lip, 36);
-                    }
-                    if (ln.boots) {
-                        // Flanking uphill-tow & running-start boot tracks along flank (-0.58 * scale).
-                        float len = length(ln.b - ln.a);
-                        int steps = int(len / .42f);
-                        for (int k = 0; k <= steps; k++) {
-                            V3 bp = ln.a + dir * (k * .42f) + side * ((-.58f + ((k & 1) ? .11f : -.11f)) * ln.sc);
-                            addStamp(bp, yaw, .065f, .095f, .008f, lip);
-                            addStamp(bp, yaw, .045f, .072f, .011f, deep);
-                        }
-                    }
-                }
+            V3 mid = L26.ground(640, 494);
+            float edge = std::fabs(L26.ground(1280, 494).x - mid.x) + 3.f;
+            for (float x = -edge; x <= edge; x += .375f) {
+                int step = int(std::floor((x + edge) / .375f));
+                float hz = mid.z + ((step & 1) ? .15f : -.15f) + .025f * std::sin(x * 1.9f);
+                addStamp({x, 0, hz}, 0, .095f, .075f, .009f, lip);
+                addStamp({x, 0, hz}, 0, .068f, .054f, .012f, deep);
             }
             m.computeBounds(); return m;
         });
         Instance ti; f.add(tm, ti, false);
+    }
+    if (sledTracks) {
+        if (const GpuMesh* stm = sledTracks->update(gpu, S, in, t, co, f.snowfall)) {
+            Instance sti{};
+            DrawItem sdi{stm, sti, false, false};
+            f.draws.push_back(sdi);
+        }
     }
     if (in.plate == 21) {
         uint32_t tile = shuffleKey(in.seed ^ 0xc39d5a17u) % 12u;
@@ -841,7 +1024,7 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
     }
     // Real-time 3D snow footsteps for High fidelity: boots, Yeti toes, polar-bear paws and cloven hooves.
     if (in.quality == Quality::High && footprints) {
-        if (const GpuMesh* fm = footprints->update(gpu, in, t, co, f.snowfall)) {
+        if (const GpuMesh* fm = footprints->update(gpu, S, in, t, co, f.snowfall)) {
             Instance fi{};
             DrawItem di{fm, fi, false, false};
             f.draws.push_back(di);
@@ -855,9 +1038,11 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
                           : in.quality == Quality::High ? size_t(kMaxLights)
                                                         : size_t(kMedLights);
     if (f.lights.size() > lightCap) {
+        const bool banffLow = in.quality == Quality::Low && (in.plate == 11 || in.plate == 25);
         auto score = [&](const PointLight& l) {
             float lum = std::max(l.color.x, std::max(l.color.y, l.color.z));
-            return lum * std::min(l.radius, 30.f) / (3 + .5f * dist2D(l.pos, focus) + 2 * std::max(0.f, l.pos.z));
+            float streetBoost = (banffLow && l.pos.y < 4.2f && l.pos.z > -32.f) ? 3.2f : 1.0f;
+            return streetBoost * lum * std::min(l.radius, banffLow ? 10.f : 30.f) / (3 + .5f * dist2D(l.pos, focus) + 2 * std::max(0.f, l.pos.z));
         };
         std::stable_sort(f.lights.begin(), f.lights.end(), [&](const PointLight& a, const PointLight& b) { return score(a) > score(b); });
         f.lights.resize(lightCap);
@@ -865,15 +1050,16 @@ void World::compose(FrameDesc& f, const PostcardIn& in) {
 
     // Grade per style.
     float focusDist = std::max(3.f, S.camPitch != 0 ? length(focus - (f.lens.pos + V3{0, f.lens.eye, 0})) : -focus.z);
+    const float lowBanffExp = (in.quality == Quality::Low && (in.plate == 11 || in.plate == 25)) ? 1.24f : 1.0f;
     if (mini) {
         f.post.dofAmount = 7.5f; f.post.tiltShift = .6f; f.post.focusDist = focusDist; f.post.focusRange = focusDist * .45f;
         f.post.grain = .032f; f.post.saturation = 1.08f; f.post.contrast = 1.1f; f.post.vignette = .38f; f.post.weave = .35f;
-        f.post.bloom = .07f * E.bloom; f.post.exposure = E.exposure * 1.02f;
+        f.post.bloom = .07f * E.bloom; f.post.exposure = E.exposure * 1.02f * lowBanffExp;
         f.post.lift = {.012f, .008f, .004f}; f.post.gain = V3{1.04f, 1.0f, .93f} * E.grade;
         f.flicker = 1;
     } else {
         f.post.dofAmount = 0; f.post.grain = 0; f.post.saturation = 1.14f; f.post.contrast = 1.06f; f.post.vignette = .22f;
-        f.post.bloom = .085f * E.bloom; f.post.exposure = E.exposure; f.post.lift = {.0f, .004f, .012f}; f.post.gain = V3{1.02f, 1.0f, .98f} * E.grade;
+        f.post.bloom = .085f * E.bloom; f.post.exposure = E.exposure * lowBanffExp; f.post.lift = {.0f, .004f, .012f}; f.post.gain = V3{1.02f, 1.0f, .98f} * E.grade;
         f.flicker = 0;
     }
     f.post.saturation *= E.saturation;

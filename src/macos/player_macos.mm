@@ -65,6 +65,15 @@ void saveStyle(Style s) {
     [d setInteger:int(s) forKey:@"Style"];
     [d synchronize];
 }
+uint64_t loadSeenScenes() {
+    NSNumber* n = [[NSUserDefaults standardUserDefaults] objectForKey:@"SeenScenes"];
+    return n ? [n unsignedLongLongValue] : 0ull;
+}
+void saveSeenScenes(uint64_t mask) {
+    NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
+    [d setObject:[NSNumber numberWithUnsignedLongLong:mask] forKey:@"SeenScenes"];
+    [d synchronize];
+}
 
 // ------------------------------------------------------------------ Background Preparer
 struct PrepJob {
@@ -194,7 +203,8 @@ struct ShowEngine {
     Style style = Style::Storybook, targetStyle = Style::Storybook, fromStyle = Style::Storybook;
     Quality quality = Quality::Medium;
     bool garage = false, paused = false, started = false, outgoingFrozen = false;
-    bool showStats = false, snapRequested = false;
+    bool showStats = false, snapRequested = false, trackSeen = false;
+    uint64_t shownMask = 0; uint32_t lastRecordedVisit = ~0u;
     int helpPage = 0;       // 0 closed, 1 keys, 2 revision history
     bool quitAsk = false;   // "Are you sure you want to quit?" (Esc), shown with the help
     bool pendingCue = false, pendingCut = false;
@@ -202,6 +212,21 @@ struct ShowEngine {
     uint32_t frameIndex = 0;
     std::string plannedKeys, label;
     Clock::time_point last = Clock::now(), labelAt = Clock::now(), helpAt = Clock::now();
+
+    void recordCurrentScene() {
+        if (!trackSeen || !clock) return;
+        const auto& all = deckCards();
+        uint64_t full = all.size() >= 64 ? ~uint64_t(0) : ((uint64_t(1) << all.size()) - 1u);
+        shownMask &= full;
+        for (size_t i = 0; i < all.size(); ++i) {
+            if (all[i].story == clock->now.card.story && all[i].plate == clock->now.card.plate) {
+                shownMask |= (uint64_t(1) << i);
+                if ((shownMask & full) == full) shownMask = (uint64_t(1) << i);
+                saveSeenScenes(shownMask);
+                break;
+            }
+        }
+    }
 
     void init(const LaunchOpts& o) {
         opts = o;
@@ -212,7 +237,9 @@ struct ShowEngine {
         lib = std::make_unique<Library>(gpu);
         world = std::make_unique<World>(gpu, *lib);
         uint32_t seed = o.hasSeed ? o.seed : std::random_device{}();
-        clock = std::make_unique<JourneyClock>(seed);
+        trackSeen = !o.hasSeed && !o.hasCard;
+        shownMask = trackSeen ? loadSeenScenes() : 0;
+        clock = std::make_unique<JourneyClock>(seed, shownMask);
         clock->settingSeconds = loadHold();
         if (o.hasCard) clock->force(o.story, o.plate, seed);
         style = targetStyle = o.hasStyle ? o.style : loadStyle();
@@ -285,6 +312,8 @@ struct ShowEngine {
         if (!started) {
             if (!cardReady(clock->now, style)) return;
             started = true; last = Clock::now();
+            lastRecordedVisit = clock->visit;
+            recordCurrentScene();
         }
         bool nextReady = cardReady(next.incoming, style) && wipeReady(next.fade, style);
         if (pendingCut && (clock->fading || nextReady)) { clock->cut(); pendingCut = false; styleFade = -1; }
@@ -299,6 +328,10 @@ struct ShowEngine {
             clock->tick(dt, nextReady);
             if (clock->fading && !wasFading) styleFade = -1;
             if (styleFade >= 0) { styleFade += dt; if (styleFade >= .8) styleFade = -1; }
+        }
+        if (started && clock->visit != lastRecordedVisit) {
+            lastRecordedVisit = clock->visit;
+            recordCurrentScene();
         }
     }
 

@@ -63,14 +63,14 @@ MeshData townTree(Style s, uint32_t seed, float H, std::vector<LightOut>* lights
 // golden topper star, and hundreds of sparkling, blinking/flashing M_BLINKLAMP lights.
 MeshData heroChristmasTree(Style s, uint32_t seed, float H, std::vector<LightOut>* lights = nullptr, const M4* placement = nullptr, float snowDust = .28f);
 // Vehicles / big props
-MeshData toboggan(Style s, V3 color = rgb(0xa8322a));
-MeshData cutter(Style s, V3 body = rgb(0x5a1515), V3 trim = rgb(0xd9b13b));
+MeshData toboggan(Style s, V3 color = rgb(0xa8322a), bool highDetail = false);
+MeshData cutter(Style s, V3 body = rgb(0x5a1515), V3 trim = rgb(0xd9b13b), bool highDetail = false);
 MeshData santaSleigh(Style s);
 MeshData locomotive(Style s, V3 body = rgb(0x1d3b2a));
 MeshData railCar(Style s, V3 body = rgb(0x7a1f1f), bool passenger = true);
 MeshData rails(Style s, float x0, float x1, float z, float gauge = 1.0f);
 MeshData ladder(Style s, float h);
-MeshData marketStall(Style s, V3 canopy, uint32_t seed, std::vector<LightOut>* lights = nullptr, const M4* placement = nullptr);
+MeshData marketStall(Style s, V3 canopy, uint32_t seed, std::vector<LightOut>* lights = nullptr, const M4* placement = nullptr, bool highDetail = false);
 MeshData windmill(Style s);       // small quern house; sails built separately
 MeshData windmillSails(Style s);
 MeshData nativityShelter(Style s, std::vector<LightOut>* lights = nullptr, const M4* placement = nullptr);

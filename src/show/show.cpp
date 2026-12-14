@@ -98,19 +98,136 @@ const std::vector<Card>& deckCards() {
     return cards;
 }
 
-void Route::deal() {
-    uint32_t r = round++;
-    deck = deckCards();
-    std::mt19937 rng(shuffleKey(key ^ r));
-    do {
-        std::shuffle(deck.begin(), deck.end(), rng);
-    } while (setting(deck.back().plate) == previous ||
-             std::adjacent_find(deck.begin(), deck.end(), [](Card a, Card b) { return setting(a.plate) == setting(b.plate); }) != deck.end());
+namespace {
+int deckIndexOf(Card c) {
+    const auto& all = deckCards();
+    for (size_t i = 0; i < all.size(); ++i)
+        if (all[i].story == c.story && all[i].plate == c.plate) return int(i);
+    return -1;
+}
+uint64_t fullDeckMask() {
+    size_t n = deckCards().size();
+    return n >= 64 ? ~uint64_t(0) : ((uint64_t(1) << n) - 1u);
+}
+} // namespace
+
+Route::Route(uint32_t seed, uint64_t initialSeen) : key(seed) {
+    uint64_t full = fullDeckMask();
+    seen = initialSeen & full;
+    if (seen == full) seen = 0;
 }
 
-Card Route::next() {
+void Route::markSeen(Card c) {
+    int id = deckIndexOf(c);
+    if (id < 0) return;
+    uint64_t full = fullDeckMask();
+    seen |= (uint64_t(1) << id);
+    if ((seen & full) == full) seen = 0;
+}
+
+void Route::deal() {
+    uint32_t r = round++;
+    const auto& all = deckCards();
+    uint64_t full = fullDeckMask();
+    std::vector<Card> order;
+    if (seen != 0 && (seen & full) != full) {
+        for (size_t i = 0; i < all.size(); ++i)
+            if ((seen & (uint64_t(1) << i)) == 0) order.push_back(all[i]);
+    }
+    if (order.empty()) {
+        seen = 0;
+        order = all;
+    }
+
+    std::mt19937 rng(shuffleKey(key ^ r));
+    std::shuffle(order.begin(), order.end(), rng);
+
+    const int m = int(order.size());
+    if (m > 1) {
+        const int hLen = int(history.size());
+        auto atSeq = [&](int idx) -> Card {
+            return idx < 0 ? history[size_t(hLen + idx)] : order[size_t(idx)];
+        };
+        auto seqCost = [&]() -> int64_t {
+            int64_t cost = 0;
+            for (int i = 0; i < m; ++i) {
+                Card cur = order[size_t(i)];
+                int sCur = setting(cur.plate);
+                int prevSetting = (i == 0) ? previous : setting(order[size_t(i - 1)].plate);
+                if (sCur == prevSetting) cost += 1000000;
+                int lookBack = std::min(16, i + hLen);
+                for (int d = 1; d <= lookBack; ++d) {
+                    Card prev = atSeq(i - d);
+                    if (prev.story == cur.story && prev.plate == cur.plate) cost += int64_t(20 - d) * 60000;
+                    if (d < 10 && prev.plate == cur.plate) cost += int64_t(10 - d) * 2400;
+                    if (d < 5 && setting(prev.plate) == sCur) cost += int64_t(5 - d) * 500;
+                }
+            }
+            return cost;
+        };
+
+        int64_t curCost = seqCost();
+        for (int pass = 0; pass < 8 && curCost > 0; ++pass) {
+            bool improved = false;
+            for (int i = 0; i < m; ++i) {
+                for (int j = i + 1; j < m; ++j) {
+                    std::swap(order[size_t(i)], order[size_t(j)]);
+                    int64_t nc = seqCost();
+                    if (nc < curCost) {
+                        curCost = nc;
+                        improved = true;
+                    } else {
+                        std::swap(order[size_t(i)], order[size_t(j)]);
+                    }
+                }
+            }
+            if (!improved) break;
+        }
+    }
+
+    // Store reversed so deck.back() pops order[0], order[1], ... without ever dropping a card.
+    deck.assign(order.rbegin(), order.rend());
+}
+
+Card Route::next(int avoidSetting) {
     if (deck.empty()) deal();
+    if (avoidSetting >= 0 && setting(deck.back().plate) == avoidSetting) {
+        bool swapped = false;
+        for (int k = int(deck.size()) - 2; k >= 0; --k) {
+            if (setting(deck[size_t(k)].plate) != avoidSetting) {
+                std::swap(deck.back(), deck[size_t(k)]);
+                swapped = true;
+                break;
+            }
+        }
+        if (!swapped && deck.size() == 1) {
+            // Keep the single remaining card so it is never lost; deal the next cycle behind it and swap cleanly.
+            Card holdCard = deck.back();
+            deck.clear();
+            markSeen(holdCard); // prevent duplicate if holdCard was the sole unseen remainder
+            deal();
+            Card picked = deck.back();
+            for (int k = int(deck.size()) - 1; k >= 0; --k) {
+                if (setting(deck[size_t(k)].plate) != avoidSetting &&
+                    !(deck[size_t(k)].story == holdCard.story && deck[size_t(k)].plate == holdCard.plate)) {
+                    picked = deck[size_t(k)];
+                    deck.erase(deck.begin() + k);
+                    break;
+                }
+            }
+            deck.push_back(holdCard); // holdCard will be shown right after picked!
+            previous = setting(picked.plate);
+            markSeen(picked);
+            if (history.size() >= 24) history.erase(history.begin());
+            history.push_back(picked);
+            picked.seed = shuffleKey(key + (++index) * 0x9e3779b9u);
+            return picked;
+        }
+    }
     auto c = deck.back(); deck.pop_back(); previous = setting(c.plate);
+    markSeen(c);
+    if (history.size() >= 24) history.erase(history.begin());
+    history.push_back(c);
     c.seed = shuffleKey(key + (++index) * 0x9e3779b9u);
     return c;
 }
@@ -138,8 +255,7 @@ double JourneyClock::hold() const {
 
 void JourneyClock::cue() {
     if (fading) return;
-    Card c = route.next();
-    if (setting(c.plate) == setting(now.card.plate)) c = route.next();
+    Card c = route.next(setting(now.card.plate));
     incoming = play(c); phase = 0; fading = true;
     uint32_t tseed = shuffleKey(key ^ (++fadeCount * 0x9e3779b9u) ^ 0x51a7c0deu);
     fade = pickTransition(now.card, incoming.card, tseed, recent, recentCount);

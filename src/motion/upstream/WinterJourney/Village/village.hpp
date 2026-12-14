@@ -119,14 +119,16 @@ template<class Ground> inline void walking(Draw& d,float t,float strength,const 
     }
 }
 inline void puffs(std::vector<Draw>& o,V vent,double time,float speed,bool stove,uint32_t seed){
-    const int count=stove?6:16;float life=stove?2.8f:2.75f,step=life/count;
+    // Winter Postcards 2 (3D): longer-lasting billowing black locomotive coal smoke plume (8.4 s lifetime, 48 puffs).
+    const int count=stove?6:48;float life=stove?2.8f:8.4f,step=life/count;
     for(int k=0;k<count;k++){
         float age=phase(time+k*step+.021*(seed%11),life),u=age/life;
-        float curl=std::sin(3.8f*age+float(seed%5));
-        V p=vent+V{(-speed-(stove?.16f:.34f))*age+.045f*age*curl,
-                    (stove?.43f:.94f)*age-.064f*age*age,.024f*age*curl};
-        auto d=item(Steam,p);d.scale=(stove?.115f:.28f)+(stove?.22f:.66f)*age;
-        d.opacity=(stove?.33f:.98f)*ease(u/(stove?.09f:.038f))*(1-ease((u-.34f)/.66f));d.shadow=false;
+        float curl=std::sin((stove?3.8f:2.7f)*age+float((seed+k*3)%7));
+        V p=vent+V{(-speed-(stove?.16f:.36f))*age+(stove?.045f:.085f)*age*curl,
+                    (stove?.43f:1.02f)*age-(stove?.064f:.048f)*age*age,(stove?.024f:.055f)*age*curl};
+        auto d=item(Steam,p);d.scale=(stove?.115f:.28f)+(stove?.22f:.54f)*(stove?age:std::pow(age,.82f));
+        float fadeOut=stove?(1-ease((u-.34f)/.66f)):(1-ease((u-.48f)/.52f));
+        d.opacity=(stove?.33f:.98f)*ease(u/(stove?.09f:.018f))*fadeOut;d.shadow=false;
         d.pose.bones[0].r=rz(.37f*curl);if(d.opacity>.004f)o.push_back(d);
     }
 }
@@ -450,7 +452,8 @@ inline TransportLane lane(const Scene& s){
     bool station=s.plate==24;
     float row=(station?496.f:435.f)+(key%5);
     V center=s.cam.ground(640,row);
-    float scale=station?.79f:.59f;
+    // Winter Postcards 2 (3D): 3D perspective already foreshortens background depth; keep true life-size scale.
+    float scale=station?.94f:.90f;
     return {center,scale,key&16?pi:0.f,s.cam.ground(1280,row).x/scale+9,
             s.story==Story::Cutter?horseSpeed:walkerSpeed,key};
 }
