@@ -94,7 +94,7 @@ MeshData castPerson(unsigned id, Style s, unsigned variant) {
         }
         return m;
     }
-    case 36: case 37: case 38: {  // Downhill skiers: alpine ski jackets, ski goggles, baggy snow pants, built-in skis & poles
+    case 36: case 37: case 38: {  // Downhill skiers: alpine ski jackets, baggy snow pants, built-in skis & poles
         Outfit o;
         const bool child = (id == 38);
         const bool woman = (id == 37);
@@ -105,7 +105,7 @@ MeshData castPerson(unsigned id, Style s, unsigned variant) {
         o.trousers = id == 36 ? rgb(0x181a20) : id == 37 ? rgb(0x222634) : rgb(0x20242c);
         o.hatKind = Hat::Bobble; o.hat = id == 36 ? rgb(0x1b1d22) : id == 37 ? rgb(0xc8202e) : rgb(0xe6b432);
         o.hatTrim = rgb(0xf2efe6); o.pompom = rgb(0xf4f1ea);
-        o.skiGoggles = true; o.goggleLens = id == 37 ? rgb(0x38b6dc) : rgb(0xe89624);
+        o.skiGoggles = false;
         o.scarfOn = !child; o.scarf = rgb(0xf2efe6); o.scarf2 = o.coat;
         o.mittensOn = true; o.mittens = rgb(0x1b1c20); o.boots = rgb(0x1e2026);
         o.coatButtons = false; o.seed = 360u + id;
@@ -172,11 +172,11 @@ MeshData villagePerson(unsigned id, Style s) {
         o.hatKind = Hat::Beanie; o.hat = rgb(0xe8dcc6); o.hatTrim = rgb(0x9e1c24); o.scarf = rgb(0x9e1c24);
         o.trousers = rgb(0x302c32); o.seed = 34; return human(G, id, Body::Woman, o, s);
     }
-    case 35: {  // TrailHanger (Wreath hanger): red snowmobile coat, baggy black snow pants, ski goggles
+    case 35: {  // TrailHanger (Wreath hanger): red snowmobile coat, baggy black snow pants, warm winter beanie
         Outfit o; o.coat = rgb(0xc81818); o.coatStyle = CoatStyle::Snowmobile; o.coatButtons = false;
-        o.hatKind = Hat::Beanie; o.hat = rgb(0x18191c); o.hatTrim = rgb(0x32343a); o.scarfOn = false;
+        o.hatKind = Hat::Beanie; o.hat = rgb(0x224834); o.hatTrim = rgb(0xefe8da); o.scarfOn = false;
         o.lower = Lower::SnowPants; o.baggySnowPants = true; o.trousers = rgb(0x141518);
-        o.skiGoggles = true; o.goggleFrame = rgb(0x16171a); o.goggleLens = rgb(0xe89624);
+        o.skiGoggles = false;
         o.mittensOn = true; o.mittens = rgb(0x18191c); o.boots = rgb(0x222020); o.seed = 35; return human(G, id, Body::AdultM, o, s);
     }
     default: return {};
@@ -470,19 +470,28 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
         m.cylinder(M4::translate({0, .41f, 0}), .056f, .062f, .12f, P(black, M_PAINT), 14);
         return rigidOn(m, 0);
     }
-    case 42: {  // Carpenter's wooden mallet (grip at origin)
+    case 42: {  // Carpenter's wooden mallet (grip at origin; handle along +y, striking head along z so rx downstroke hits squarely)
         MeshData m;
-        m.cylinder(M4::translate({0, -.04f, 0}), .014f, .012f, .28f, P(rgb(0x9a6c3e), M_WOOD), 8);
-        m.cylinder(M4::trs({-.065f, .24f, 0}, Q::rz(-PI / 2)), .042f, .042f, .13f, P(rgb(0x6e4422), M_WOOD), 12);
+        m.cylinder(M4::translate({0, -.04f, 0}), .014f, .012f, .27f, P(rgb(0x9a6c3e), M_WOOD), 8);
+        m.cylinder(M4::trs({0, .23f, -.062f}, Q::rx(PI / 2)), .040f, .040f, .124f, P(rgb(0x6e4422), M_WOOD), 14);
+        for (float sz : {-.063f, .052f})
+            m.cylinder(M4::trs({0, .23f, sz}, Q::rx(PI / 2)), .041f, .041f, .010f, P(rgb(0xd8ae40), M_GOLD), 14);
         return rigidOn(m, 0);
     }
-    case 43: {  // Overflowing red velvet Santa toy sack packed with wrapped gifts
+    case 43: {  // Open-mouthed plush red velvet Santa toy bag with gathered gold drawstring rim & visible toys inside
         MeshData m;
-        m.sphere(M4::trs({0, .42f, 0}, {}, {.46f, .44f, .42f}), P(rgb(0x9e161e), M_CLOTH), 18, 12);
-        m.torus(M4::translate({0, .74f, 0}), .24f, .038f, P(rgb(0xe0b63c), M_GOLD), 18, 8);
-        m.append(giftBox(s, {.18f, .14f, .16f}, rgb(0x1f6e3c), rgb(0xe4b83c)), M4::trs({-.12f, .82f, .04f}, Q::rz(.25f) * Q::ry(.4f)));
-        m.append(giftBox(s, {.15f, .12f, .14f}, rgb(0x225698), rgb(0xf4efe2)), M4::trs({.13f, .80f, -.05f}, Q::rz(-.28f) * Q::ry(-.5f)));
-        m.append(giftBox(s, {.13f, .11f, .12f}, rgb(0xe0a828), rgb(0xc01c24)), M4::trs({0.f, .88f, .06f}, Q::rx(.22f)));
+        const V3 red = rgb(0xa8161e), darkIn = rgb(0x34080c), gold = rgb(0xe4ba40), cream = rgb(0xf4eee2);
+        // Plump gathered velvet sack body + pleated neck collar
+        m.sphere(M4::trs({0, .38f, 0}, {}, {.46f, .40f, .44f}), P(red, M_CLOTH), 20, 14);
+        m.cylinder(M4::translate({0, .62f, 0}), .33f, .38f, .18f, P(red, M_CLOTH), 20);
+        // Golden braided drawstring rope & tassels + plush flared velvet bag lip around open mouth (y = 0.78 m)
+        m.torus(M4::translate({0, .68f, 0}), .33f, .026f, P(gold, M_GOLD), 20, 8);
+        m.torus(M4::translate({0, .78f, 0}), .36f, .042f, P(cream, M_COTTON), 22, 8);
+        // Dark velvet interior cavity at mouth so toys lowered into the bag visibly drop inside!
+        m.cylinder(M4::translate({0, .64f, 0}), .31f, .31f, .13f, P(darkIn, M_CLOTH), 18);
+        // Nestled gifts peeking from the back half of the open bag (leaving front/center mouth open for drop-offs!)
+        m.append(giftBox(s, {.14f, .12f, .13f}, rgb(0x1f6e3c), rgb(0xe4b83c)), M4::trs({-.11f, .70f, -.10f}, Q::rz(.20f) * Q::ry(.4f)));
+        m.append(giftBox(s, {.13f, .11f, .12f}, rgb(0x225698), rgb(0xf4efe2)), M4::trs({ .12f, .69f, -.09f}, Q::rz(-.22f) * Q::ry(-.4f)));
         return rigidOn(m, 0);
     }
     // --- Discrete Santa's Workshop toy assembly parts (Cast 44..53, base y = 0 at part bottom) ---
@@ -661,7 +670,7 @@ MeshData castProp(unsigned id, Style s, unsigned bodyModel) {
 }
 
 // ------------------------------------------------------------------ village props
-MeshData villageProp(unsigned id, Style s) {
+MeshData villageProp(unsigned id, Style s, bool highDetail = false) {
     const V3 black = rgb(0x18191b), brass = rgb(0xd9b13b), red = rgb(0x9a1a1a), green = rgb(0x1d4a33);
     switch (id) {
     case 0: {  // Locomotive body (faces +x). Open side cab windows so WP1 engineer is clearly visible (Item 7.2). Bone 1: regulator lever.
@@ -717,16 +726,18 @@ MeshData villageProp(unsigned id, Style s) {
     case 3: { MeshData m; m.roundBox(M4::translate({1.08f, 0, 0}), {1.14f, .05f, .025f}, .02f, P(rgb(0xb8bcc4), M_STEEL), 2); return rigidOn(m, 0); }
     case 4: { MeshData m; m.roundBox(M4::translate({.795f, 0, 0}), {.82f, .045f, .025f}, .02f, P(rgb(0xb8bcc4), M_STEEL), 2); return rigidOn(m, 0); }
     case 5: { MeshData m; m.box(M4{}, {.12f, .08f, .06f}, P(rgb(0x6a6a70), M_STEEL)); return rigidOn(m, 0); }
-    case 6: {  // tender
+    case 6: {  // tender (coal car — spinning red spoked TruckWheels are emitted separately by village.hpp:train!)
         MeshData out, m; m.roundBox(M4::translate({0, 1.45f, 0}), {1.6f, .7f, .85f}, .06f, P(green, M_PAINT), 2);
         m.roundBox(M4::translate({0, 2.15f, 0}), {1.5f, .12f, .75f}, .08f, P(rgb(0x141414), M_ROCK), 2);
         m.box(M4::translate({0, .85f, 0}), {1.6f, .1f, .7f}, P(black, M_METAL));
-        for (float x : {-1.0f, -.3f, .4f, 1.1f}) for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({x, .42f, sd * .62f}, Q::rx(PI / 2)), .3f, .3f, .06f, P(black, M_METAL), 14);
+        // Truck journal side-frames above the spinning red spoked TruckWheel axles (at x = -.73, +.73, y = .423)
+        for (float x : {-.73f, .73f}) for (int sd = -1; sd <= 1; sd += 2)
+            m.box(M4::translate({x, .72f, sd * .58f}), {.22f, .08f, .05f}, P(black, M_METAL));
         appendRigid(out, m, 0);
         out.signFace(M4::translate({0, 1.48f, .86f}), 1.05f, .35f, 18, true, 0);
         out.computeBounds(); return out;
     }
-    case 7: {  // open excursion coach: low sides, roof on posts so passengers show
+    case 7: {  // open excursion coach: low sides, roof on posts so passengers show (spinning red spoked TruckWheels emitted by village.hpp!)
         MeshData out, m; m.box(M4::translate({0, .85f, 0}), {2.15f, .06f, .95f}, P(rgb(0x5a3a22), M_WOOD));
         for (int sd = -1; sd <= 1; sd += 2) m.roundBox(M4::translate({0, 1.15f, sd * .95f}), {2.15f, .28f, .05f}, .03f, P(rgb(0x8a1f1f), M_PAINT), 2);
         for (int ex = -1; ex <= 1; ex += 2) m.roundBox(M4::translate({ex * 2.15f, 1.15f, 0}), {.05f, .28f, .95f}, .03f, P(rgb(0x8a1f1f), M_PAINT), 2);
@@ -735,7 +746,6 @@ MeshData villageProp(unsigned id, Style s) {
         m.roundBox(M4::translate({0, 2.72f, 0}), {2.25f, .07f, 1.05f}, .07f, P({.93f, .95f, .98f}, M_SNOW), 2);
         for (float x : {-1.5f, -.48f, .52f, 1.5f}) m.roundBox(M4::translate({x, 1.08f, 0}), {.18f, .2f, .8f}, .04f, P(rgb(0x6a4a2a), M_WOOD), 1);
         m.append(stringLights(s, {{-2.2f, 2.55f, 1.0f}, {2.2f, 2.55f, 1.0f}}, 18, 7, nullptr, .1f), M4{});
-        for (float x : {-1.4f, 1.4f}) for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({x, .42f, sd * .62f}, Q::rx(PI / 2)), .3f, .3f, .06f, P(black, M_METAL), 14);
         appendRigid(out, m, 0);
         out.signFace(M4::translate({0, 1.16f, 1.01f}), .78f, .24f, 19, true, 0);
         out.computeBounds(); return out;
@@ -745,8 +755,8 @@ MeshData villageProp(unsigned id, Style s) {
         for (int k = 0; k < 4; k++) m.box(M4::translate({-1.0f + k * .675f, .03f, 0}), {.11f, .04f, .85f}, P(rgb(0x3a2a20), M_WOOD));
         return rigidOn(m, 0);
     }
-    case 10: { MeshData c = cutter(s); MeshData m; m.append(c, M4::rotate(Q::ry(PI / 2))); return rigidOn(m, 0); }
-    case 11: { MeshData t = toboggan(s); MeshData m; m.append(t, M4::rotate(Q::ry(PI / 2))); return rigidOn(m, 0); }
+    case 10: { MeshData c = cutter(s, rgb(0x5a1515), rgb(0xd9b13b), highDetail); MeshData m; m.append(c, M4::rotate(Q::ry(PI / 2))); return rigidOn(m, 0); }
+    case 11: { MeshData t = toboggan(s, rgb(0xa8322a), highDetail); MeshData m; m.append(t, M4::rotate(Q::ry(PI / 2))); return rigidOn(m, 0); }
     case 12: return rigidOn(strap(.008f, rgb(0x2a1a12), M_LEATHER), 0);
     case 13: return rigidOn(strap(.006f, rgb(0xc8a46a), M_CLOTH), 0);
     case 31: case 32: return rigidOn(strap(.012f, rgb(0x2a1a12), M_LEATHER), 0);
@@ -1071,11 +1081,11 @@ MeshData wildlifeMesh(unsigned id, Style s, unsigned variant) {
         if (variant & 1) { L.sweaterColor = rgb(0x1f6a3c); L.sweater2 = rgb(0xf2efe6); }
         else { L.sweaterColor = rgb(0xc4161c); L.sweater2 = rgb(0x2f7a3c); }
         return buildBeast(Beast::Cub, L, s, &j).mesh;
-    case 2: L.coat = rgb(0x7a5a40); L.antlers = true; return buildBeast(Beast::Hind, L, s, &j).mesh;
-    case 3: L.coat = rgb(0x8a6648); return buildBeast(Beast::Calf, L, s, &j).mesh;
+    case 2: L.coat = rgb(0x7a5a40); L.antlers = true; L.collarBells = true; return buildBeast(Beast::Hind, L, s, &j).mesh;
+    case 3: L.coat = rgb(0x8a6648); L.collarBells = true; return buildBeast(Beast::Calf, L, s, &j).mesh;
     case 4: L.coat = rgb(0xe8eef4); return buildBeast(Beast::Yeti, L, s, &j).mesh;
     case 5: return buildBeast(Beast::Owl, L, s, &j).mesh;
-    case 6: L.coat = rgb(0x6e4c34); L.antlers = true; L.harness = true; L.redNose = false; return buildBeast(Beast::Hind, L, s, &j).mesh;
+    case 6: L.coat = rgb(0x6e4c34); L.antlers = true; L.harness = true; L.collarBells = true; L.redNose = false; return buildBeast(Beast::Hind, L, s, &j).mesh;
     case 7: { MeshData m; std::vector<V3> p; for (int k = 0; k <= 6; k++) p.push_back({0, 0, k / 6.f}); m.tube(p, std::vector<float>(p.size(), .007f), P(rgb(0x8a1f1f), M_LEATHER), 5); return rigidOn(m, 0); }
     case 8: {  // crown star with its stem (stem grip at (0,.057,0))
         MeshData m = star(s, .13f); MeshData out; out.append(m, M4::translate({0, .2f, 0}));
@@ -1140,7 +1150,7 @@ bool isParticleActor(ActorGroup g, unsigned model) {
     return (g == ActorGroup::Village && model == 25) || (g == ActorGroup::Cast && model == 18);
 }
 
-static MeshData buildActorMeshAt(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel) {
+static MeshData buildActorMeshAt(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel, bool highDetail) {
     switch (g) {
     case ActorGroup::Cast: {
         bool person = model <= 8 || (model >= 22 && model <= 24) || (model >= 36 && model <= 38);
@@ -1148,7 +1158,7 @@ static MeshData buildActorMeshAt(ActorGroup g, unsigned model, Style s, unsigned
     }
     case ActorGroup::Village: {
         bool person = (model >= 26 && model <= 29) || model == 34 || model == 35;
-        return person ? villagePerson(model, s) : villageProp(model, s);
+        return person ? villagePerson(model, s) : villageProp(model, s, highDetail);
     }
     case ActorGroup::Wildlife: return wildlifeMesh(model, s, variant);
     case ActorGroup::Workshop: return workshopMesh(model, s);
@@ -1159,8 +1169,8 @@ static MeshData buildActorMeshAt(ActorGroup g, unsigned model, Style s, unsigned
 
 MeshData buildActorMesh(ActorGroup g, unsigned model, Style s, unsigned variant, unsigned bodyModel, unsigned lod) {
     struct Scale { float old; explicit Scale(float k) : old(gSdfCellScale) { gSdfCellScale = k; } ~Scale() { gSdfCellScale = old; } };
-    Scale scale(lod ? kActorLodCell : 1.f);
-    return buildActorMeshAt(g, model, s, variant, bodyModel);
+    Scale scale(lod == 1 ? kActorLodCell : 1.f);
+    return buildActorMeshAt(g, model, s, variant, bodyModel, lod == 2);
 }
 
 } // namespace wp

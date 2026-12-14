@@ -51,8 +51,8 @@ std::string prefsPath() {
     return dir + "/prefs.cfg";
 }
 
-void loadPrefs(int& holdSec, Style& st) {
-    holdSec = -1; st = Style::Storybook;
+void loadPrefs(int& holdSec, Style& st, uint64_t& seenScenes) {
+    holdSec = -1; st = Style::Storybook; seenScenes = 0;
     std::ifstream f(prefsPath());
     std::string line;
     while (std::getline(f, line)) {
@@ -61,15 +61,18 @@ void loadPrefs(int& holdSec, Style& st) {
             if (v >= 0 && v <= 90 && v % 10 == 0) holdSec = v;
         } else if (line.rfind("Style=", 0) == 0) {
             st = (std::atoi(line.c_str() + 6) == 1) ? Style::Miniature : Style::Storybook;
+        } else if (line.rfind("SeenScenes=", 0) == 0) {
+            seenScenes = std::strtoull(line.c_str() + 11, nullptr, 10);
         }
     }
 }
 
-void savePrefs(int holdSec, Style st) {
+void savePrefs(int holdSec, Style st, uint64_t seenScenes) {
     std::ofstream f(prefsPath());
     if (!f) return;
     if (holdSec >= 0) f << "SceneHold=" << holdSec << "\n";
     f << "Style=" << int(st) << "\n";
+    if (seenScenes != 0) f << "SeenScenes=" << seenScenes << "\n";
 }
 
 struct PrepJob {
@@ -227,10 +230,12 @@ int main(int argc, char** argv) {
             return 0;
         }
 
-        int savedHold = -1; Style savedStyle = Style::Storybook;
-        loadPrefs(savedHold, savedStyle);
+        int savedHold = -1; Style savedStyle = Style::Storybook; uint64_t shownMask = 0;
+        loadPrefs(savedHold, savedStyle, shownMask);
+        bool trackSeen = !opts.hasSeed && !opts.hasCard;
+        if (!trackSeen) shownMask = 0;
         uint32_t seed = opts.hasSeed ? opts.seed : std::random_device{}();
-        JourneyClock clock(seed);
+        JourneyClock clock(seed, shownMask);
         clock.settingSeconds = savedHold;
         if (opts.hasCard) clock.force(opts.story, opts.plate, seed);
         Style style = opts.hasStyle ? opts.style : savedStyle;
@@ -239,7 +244,21 @@ int main(int argc, char** argv) {
         bool garage = opts.garage, paused = false, started = false, outgoingFrozen = false;
         bool fullscreen = opts.fullscreen, pendingCue = false, pendingCut = false, snapReq = false;
         double styleFade = -1.0;
-        uint32_t frameIndex = 0;
+        uint32_t frameIndex = 0, lastRecordedVisit = ~0u;
+        auto recordCurrentScene = [&]() {
+            if (!trackSeen) return;
+            const auto& all = deckCards();
+            uint64_t full = all.size() >= 64 ? ~uint64_t(0) : ((uint64_t(1) << all.size()) - 1u);
+            shownMask &= full;
+            for (size_t i = 0; i < all.size(); ++i) {
+                if (all[i].story == clock.now.card.story && all[i].plate == clock.now.card.plate) {
+                    shownMask |= (uint64_t(1) << i);
+                    if ((shownMask & full) == full) shownMask = (uint64_t(1) << i);
+                    savePrefs(clock.settingSeconds, style, shownMask);
+                    break;
+                }
+            }
+        };
         std::string plannedKeys, titleShown;
         LinuxPreparer prep(world);
 
@@ -312,11 +331,11 @@ int main(int argc, char** argv) {
                         fullscreen = !fullscreen;
                         SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                     } else if (k == SDLK_F12) snapReq = true;
-                    else if (k == SDLK_a) { clock.settingSeconds = -1; savePrefs(-1, style); }
-                    else if (k == SDLK_0) { clock.settingSeconds = 0; savePrefs(0, style); }
+                    else if (k == SDLK_a) { clock.settingSeconds = -1; savePrefs(-1, style, shownMask); }
+                    else if (k == SDLK_0) { clock.settingSeconds = 0; savePrefs(0, style, shownMask); }
                     else if (k >= SDLK_1 && k <= SDLK_9) {
                         int sec = (int(k - SDLK_0)) * 10;
-                        clock.settingSeconds = sec; savePrefs(sec, style);
+                        clock.settingSeconds = sec; savePrefs(sec, style, shownMask);
                     }
                 }
             }
@@ -352,7 +371,11 @@ int main(int argc, char** argv) {
             if (auto err = prep.error(); !err.empty()) throw std::runtime_error(err);
 
             if (!started) {
-                if (prep.ready(cardKey(clock.now, style))) { started = true; last = Clock::now(); }
+                if (prep.ready(cardKey(clock.now, style))) {
+                    started = true; last = Clock::now();
+                    lastRecordedVisit = clock.visit;
+                    recordCurrentScene();
+                }
             }
             bool nextReady = prep.ready(cardKey(nextInc, style)) && (!isActorWipe(nextFade.id) || prep.ready(wipeKey(nextFade, style)));
             if (started) {
@@ -361,13 +384,17 @@ int main(int argc, char** argv) {
                 if (targetStyle != style && prep.ready(cardKey(clock.now, targetStyle)) &&
                     (!clock.fading || prep.ready(cardKey(clock.incoming, targetStyle)))) {
                     fromStyle = style; style = targetStyle; styleFade = clock.fading ? -1 : 0; outgoingFrozen = false;
-                    savePrefs(clock.settingSeconds, style);
+                    savePrefs(clock.settingSeconds, style, shownMask);
                 }
                 if (!paused) {
                     bool wasFading = clock.fading;
                     clock.tick(dt, nextReady);
                     if (clock.fading && !wasFading) styleFade = -1;
                     if (styleFade >= 0) { styleFade += dt; if (styleFade >= .8) styleFade = -1; }
+                }
+                if (clock.visit != lastRecordedVisit) {
+                    lastRecordedVisit = clock.visit;
+                    recordCurrentScene();
                 }
             }
 

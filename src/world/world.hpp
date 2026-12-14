@@ -70,6 +70,11 @@ struct SetData {
     float treadRawMax = -1, treadFlatMax = -1; int treadCells = 0;
     std::vector<SetObstacle> obstacles;     // for the motion study
     std::unique_ptr<SolidField> solids;     // for the motion study (gSetStudy)
+    // Exact terrain snow surface heightfield for flush snow footprints & sled runner tracks.
+    static constexpr float gx0 = -48.f, gz0 = -66.f, gCell = .5f;
+    static constexpr int gnx = 193, gnz = 137;
+    std::vector<float> groundH;
+    float sampleGround(float x, float z, V3& outN) const;
 };
 
 struct PostcardIn {
@@ -92,15 +97,17 @@ public:
     void composeWipe(FrameDesc& f, Transition id, float progress, float dir, uint32_t seed, Style style, float& outEdgeX, float& outSoft);
     // Prewarms the meshes needed for a foreground 3D actor wipe (thread-safe).
     bool prepareWipe(Transition id, Style style, uint32_t seed, const std::atomic<bool>* cancel = nullptr);
-    const SetData& set(int plate, int story, Style s);
+    const SetData& set(int plate, int story, Style s, Quality q = Quality::Medium);
     ChoreoOut lastChoreo;  // for studies
 private:
     struct SetSlot { std::once_flag once; std::unique_ptr<SetData> data; };
     struct FootprintState;
+    struct SledTrackState;
     Gpu& gpu; Library& lib;
     std::map<std::string, std::shared_ptr<SetSlot>> sets;
     std::mutex setLock;
     std::unique_ptr<FootprintState> footprints;
+    std::unique_ptr<SledTrackState> sledTracks;
 };
 
 // Weather (shared persistent clock): snow density 0..1 before the plate's climate.
@@ -112,6 +119,6 @@ inline int setVariant(int plate, int story) {
          : (plate == 26 && story == int(Story::Sled)) ? 3 : 0;
 }
 // Builds a set (in sets.cpp).
-std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, Gpu& gpu);
+std::unique_ptr<SetData> buildSet(int plate, int story, Style s, Library& lib, Gpu& gpu, bool highDetail = false);
 
 } // namespace wp

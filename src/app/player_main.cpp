@@ -89,7 +89,9 @@ public:
         overlay.init(); overlay.attach(swap.Get());
 
         uint32_t seed = opt.seeded ? opt.seed : routeSeed();
-        clock = std::make_unique<JourneyClock>(seed);
+        trackSeen = !opt.seeded && opt.cardStory < 0 && mode != Mode::Preview;
+        shownMask = trackSeen ? loadSeenScenes() : 0;
+        clock = std::make_unique<JourneyClock>(seed, shownMask);
         clock->settingSeconds = loadHold();
         if (opt.cardStory >= 0) clock->force(Story(opt.cardStory), opt.cardPlate, shuffleKey(seed ^ 0x51ed27u));
         style = opt.style >= 0 ? Style(opt.style) : loadStyle();
@@ -147,6 +149,7 @@ private:
     Style style = Style::Storybook, targetStyle = Style::Storybook, fromStyle = Style::Storybook;
     Quality quality = Quality::Medium, targetQuality = Quality::Medium;
     bool benchDone = false, benchSplashShown = false, autoSelected = false, announceAutoOnStart = false;
+    bool trackSeen = false; uint64_t shownMask = 0; uint32_t lastRecordedVisit = ~0u;
     double autoBenchMs = 0.0;
     double styleFade = -1;  // seconds into a style dissolve, <0 none
     bool started = false, pendingCue = false, pendingCut = false, snapRequested = false;
@@ -354,8 +357,7 @@ private:
 
     // ------------------------------------------------------------ show
     static std::string cardKey(const Playing& p, Style s, Quality q) {
-        // Medium and High share the exact same set and actor LOD meshes; only Low uses all-coarse actor LOD.
-        int meshTier = (q == Quality::Low) ? 0 : 1;
+        int meshTier = int(q);
         return std::to_string(int(p.card.story)) + "/" + std::to_string(p.card.plate) + "/" + std::to_string(p.card.seed)
              + "/" + std::to_string(int(s)) + "/m" + std::to_string(meshTier);
     }
@@ -414,6 +416,21 @@ private:
     bool cardReady(const Playing& p, Style s) { return cardReady(p, s, quality); }
     bool wipeReady(const FadePlan& fp, Style s) { return !isActorWipe(fp.id) || prep->ready(wipeKey(fp, s)); }
 
+    void recordCurrentScene() {
+        if (!trackSeen || !clock) return;
+        const auto& all = deckCards();
+        uint64_t full = all.size() >= 64 ? ~uint64_t(0) : ((uint64_t(1) << all.size()) - 1u);
+        shownMask &= full;
+        for (size_t i = 0; i < all.size(); ++i) {
+            if (all[i].story == clock->now.card.story && all[i].plate == clock->now.card.plate) {
+                shownMask |= (uint64_t(1) << i);
+                if ((shownMask & full) == full) shownMask = (uint64_t(1) << i);
+                saveSeenScenes(shownMask);
+                break;
+            }
+        }
+    }
+
     void update(double dt) {
         if (!benchDone) {
             if (!benchSplashShown) return; // let Frame 0 draw the splash message before running the hardware test
@@ -428,6 +445,8 @@ private:
             if (!cardReady(clock->now, style, targetQuality)) return;
             if (targetQuality != quality) applyQuality(targetQuality, autoSelected, autoBenchMs, false);
             started = true; last = Clock::now(); start = last;
+            lastRecordedVisit = clock->visit;
+            recordCurrentScene();
             if (announceAutoOnStart && mode != Mode::Preview && mode != Mode::Saver) {
                 announceAutoOnStart = false;
                 if (gpu.softwareAdapter) say(L"Graphics: Low fidelity (auto \u2022 software renderer)");
@@ -456,6 +475,10 @@ private:
             clock->tick(dt, nextReady);
             if (clock->fading && !wasFading) styleFade = -1;
             if (styleFade >= 0) { styleFade += dt; if (styleFade >= .8) styleFade = -1; }
+        }
+        if (started && clock->visit != lastRecordedVisit) {
+            lastRecordedVisit = clock->visit;
+            recordCurrentScene();
         }
     }
 

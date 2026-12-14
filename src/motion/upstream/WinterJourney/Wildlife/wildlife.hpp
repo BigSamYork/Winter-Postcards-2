@@ -9,17 +9,17 @@ inline constexpr Bind rigs[] = {
 };
 struct Lane {float left=0,right=0,y=0,depth=0;};
 inline Lane groundLane(int plate) {
+    // Winter Postcards 2 (3D): widen narrow 2D-crop lanes onto open 3D snow so cameos walk at true life-size scale.
     switch(plate){
-    case 1:return {54,185,577,1.6f};case 2:return {660,780,582,1.3f};
-    case 3:return {601,668,345,1};case 4:return {445,1220,542,9};
-    case 6:return {824,1160,550,3.5f};case 8:return {775,891,586,1};
-    case 9:return {909,1114,581,1.4f};case 10:return {597,719,588,1};
-    case 11:return {383,870,550,4.5f};case 15:return {790,1100,561,3.2f};
-    case 16:return {991,1160,520,2};case 18:return {718,854,539,1.5f};
+    case 2:return {320,960,492,6};case 4:return {445,1220,542,9};
+    case 6:return {824,1160,550,4.5f};case 8:return {520,1020,560,4.0f};
+    case 9:return {780,1140,566,3.8f};case 10:return {175,545,532,4.5f};
+    case 11:return {383,870,550,4.5f};case 15:return {740,1120,556,4.2f};
+    case 16:return {820,1180,515,4.5f};case 18:return {480,980,525,4.5f};
     case 19:return {661,1227,515,6};case 22:return {100,1180,544,9};
     case 23:return {48,1232,494,22};case 24:return {90,1190,512,10};
     case 25:return {404,833,561,4};case 26:return {90,1190,524,11};
-    case 28:return {784,1010,561,2};case 29:return {75,1210,489,14};default:return {};
+    case 28:return {180,680,536,4.5f};case 29:return {75,1210,489,14};default:return {};
     }
 }
 inline Lane skyLane(int plate) {
@@ -105,24 +105,16 @@ inline Actor actor(const Scene&s,Lane l,unsigned model,int k) {
     if(s.plate==4&&model==Walker&&s.story==Story::Yeti)return {Walker,0,.90f,l,.94f};
     if(s.plate==29&&!s.meadowCourt&&model==Walker&&s.story==Story::Yeti)return {Walker,0,s.crossing?.97f:.84f,l};
     if(s.crossing){
-        // Metres in the actual body rig. Distance to the host lens, not a
-        // second miniature-stage transform, determines the projected size.
-        float size=model==Sow?1.12f:model==Cub?(k==1?.76f:.68f):
-                   model==Hind?.98f:model==Calf?(k==1?.80f:.72f):.94f;
-        // The tall cabin negative is framed much tighter than its meadow crop.
-        // Keep a single near-trail visitor readable without filling the postcard.
-        return {model,k,s.plate==2?size*.70f:size,l};
+        // Winter Postcards 2 (3D): true 3D perspective already scales by distance; keep full anatomical rig metres.
+        float size=model==Sow?1.08f:model==Cub?(k==1?.74f:.66f):
+                   model==Hind?.96f:model==Calf?(k==1?.78f:.70f):.94f;
+        return {model,k,s.plate==2?size*.92f:size,l};
     }
-    bool main=(s.story==Story::Bears&&s.plate==23)||(s.story==Story::Deer&&s.plate==4)||
+    bool main=(s.story==Story::Bears&&(s.plate==23||s.plate==29))||(s.story==Story::Deer&&s.plate==4)||
               (s.story==Story::Yeti&&(s.plate==29||s.plate==22));
-    float scale=(model==Sow?.81f:model==Cub?(k==1?.50f:.44f):model==Hind?.70f:
-                 model==Calf?(k==1?.48f:.41f):.67f);
-    if(!main)scale*=.78f;
-    float metrePerPixel=len(s.cam.ground(641,l.y)-s.cam.ground(640,l.y));
-    float w=l.right-l.left;
-    scale=std::min(scale,w*metrePerPixel*(model==Walker?.27f:.14f));
-    // On narrow bank cameos limit front-to-back excursions as well as width.
-    if(l.depth<6)scale=std::min(scale,metrePerPixel*(l.depth*13+22));
+    float baseScale=(model==Sow?.88f:model==Cub?(k==1?.56f:.50f):model==Hind?.78f:
+                     model==Calf?(k==1?.56f:.48f):.78f);
+    float scale=main?baseScale:baseScale*.92f;
     return {model,k,scale,l};
 }
 struct Mark {V p;float yaw;};
@@ -269,9 +261,6 @@ inline Mark route(const Scene&s,const Actor&a,double t) {
     }
     float y=l.y+rz*cs+(a.ordinal==1?-1:a.ordinal==2?1:0)*rz*.48f;
     float x=mid+rx*sn;
-    if(s.plate==2&&(a.model==Walker||a.model==Hind||a.model==Calf)){
-        mid=680;rx=15;x=mid+rx*sn;
-    }
     if(s.plate==29&&a.model==Walker)return forestLoop(s,a,th*.81);
     if(s.plate==29&&(a.model==Hind||a.model==Calf))y-=40.f;
     auto p=s.cam.ground(x,y);

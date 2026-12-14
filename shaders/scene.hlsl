@@ -712,22 +712,22 @@ Surf material(PSIn i, float3 V) {
             s.n = normalize(s.n + ((g.n - N) * (mini ? .8 : .45) + (d.n - N) * .5) * snowNear);
         } else if (!tex && mini) s.albedo *= .96 + .06 * vnoise(wp * 40); // cotton wadding
     } else if (m == 6) { // ice
-        s.rough = .08; s.spec = .03; s.wrap = 0; s.rim = .1;
-        float dust = smoothstep(.55, .8, fbm3(wp * float3(.6, .6, .6)));
-        s.albedo = lerp(i.col.rgb, float3(.85, .9, .95), dust * .6);
+        s.rough = .06; s.spec = .04; s.wrap = 0; s.rim = .1;
+        float dust = smoothstep(.60, .86, fbm3(wp * float3(.6, .6, .6)));
+        s.albedo = lerp(i.col.rgb, float3(.84, .89, .95), dust * .30);
         if (tex) {
-            // Skaters' scratches whitening and roughening the surface, faint frozen cracks below. Only light ice
-            // (rinks, ponds, lakes) is scratched: the dark M_ICE sheets stand in for open water and wet asphalt.
+            // Skaters' scratches subtly texturing the surface while preserving crisp mirror reflections of skaters;
+            // dark M_ICE sheets stand in for open water and wet asphalt.
             float lum = dot(i.col.rgb, float3(.2126, .7152, .0722)), k = smoothstep(.12, .3, lum);
             Tex c = texDist(T_ICE, wp, N, 3.2, 20, 70), r = texWorld(T_ICE_RINK, wp, N, 1.7);
-            s.albedo *= lerp(1, c.alb / max(texMean(T_ICE), .02), .12 * k);
-            float sc = saturate((r.alb.g - texMean(T_ICE_RINK).g) * 3) * k;
-            s.albedo = lerp(s.albedo, float3(.82, .87, .93), sc * .45);
-            s.rough = lerp(s.rough, r.rough, .55 * k);
-            s.n = normalize(N + ((c.n - N) * .08 + (r.n - N) * .35) * k);
+            s.albedo *= lerp(1, c.alb / max(texMean(T_ICE), .02), .10 * k);
+            float sc = saturate((r.alb.g - texMean(T_ICE_RINK).g) * 2.4) * k;
+            s.albedo = lerp(s.albedo, float3(.82, .87, .93), sc * .24);
+            s.rough = lerp(s.rough, min(r.rough, .16), .38 * k);
+            s.n = normalize(N + ((c.n - N) * .05 + (r.n - N) * .18) * k);
         } else {
             float scratch = vnoise(float3(wp.x * 3, 0, wp.z * 40)) * vnoise(float3(wp.x * 40, 0, wp.z * 3));
-            s.rough += scratch * .25;
+            s.rough += scratch * .10;
         }
     } else if (m == 7) { // water
         s.rough = .05; s.spec = .02; s.wrap = 0; s.rim = 0;
@@ -839,34 +839,32 @@ Surf material(PSIn i, float3 V) {
             if (isLake) s.emit += (crestCol * crest * 0.22 + float3(0.08, 0.18, 0.24) * foam * 0.35);
             s.specMax = 28;
         } else {
-            // Lakes and the sea, as the photographs show them: long, low swells running in toward the shore and fine
-            // wind ripples stretched across the view. Perspective packs them into horizontal bands, and their slopes
-            // along the view stretch the reflection into streaks. Each wave fades out once it is finer than a few
-            // pixels, so the far water lies glassy instead of averaging into mottle.
+            // Lakes and the sea: gentle swells running in toward the shore and crisp wind ripples catching rear
+            // horizon ambient & backlight so rippling water reads clearly in night & twilight shore scenes!
             float fp = max(length(gWdx), length(gWdy)) + 1e-4;
             float sc = mini ? 1.5 : 1;
             float2 sl = 0;
-            const float4 W[4] = { float4(.12, 1, 9.0, .030), float4(-.38, 1, 5.3, .028), float4(.55, 1, 3.1, .024), float4(-.2, 1, 1.7, .02) };
+            const float4 W[4] = { float4(.12, 1, 6.8, .058), float4(-.38, 1, 4.1, .052), float4(.55, 1, 2.4, .046), float4(-.22, 1, 1.35, .038) };
             const float TAU = 6.2831853;
             [unroll] for (int k = 0; k < 4; k++) {
                 float2 d = normalize(W[k].xy); float lam = W[k].z * sc, kk = TAU / lam;
-                float ph = kk * dot(d, wp.xz) - sqrt(9.8 * kk) * t * .6 + k * 1.7;
-                sl += d * (W[k].w * cos(ph) * saturate(lam / (fp * 6) - 1));
+                float ph = kk * dot(d, wp.xz) - sqrt(9.8 * kk) * t * .82 + k * 1.7;
+                sl += d * (W[k].w * cos(ph) * saturate(lam / (fp * 5) - .6));
             }
             if (tex) {
-                float tile = 1.4 * sc;
-                float2 u0 = float2(wp.x / (tile * 3), -wp.z / tile) + float2(.013, .021) * t;
-                float2 u1 = float2(wp.x / (tile * 2.2), -wp.z / (tile * .8)) + float2(-.017, .029) * t + .37;
-                float2 dx0 = float2(gWdx.x / (tile * 3), -gWdx.z / tile), dy0 = float2(gWdy.x / (tile * 3), -gWdy.z / tile);
+                float tile = 1.25 * sc;
+                float2 u0 = float2(wp.x / (tile * 2.8), -wp.z / tile) + float2(.018, .032) * t;
+                float2 u1 = float2(wp.x / (tile * 2.0), -wp.z / (tile * .75)) + float2(-.024, .042) * t + .37;
+                float2 dx0 = float2(gWdx.x / (tile * 2.8), -gWdx.z / tile), dy0 = float2(gWdy.x / (tile * 2.8), -gWdy.z / tile);
                 float2 n0 = matSurf.SampleGrad(wrapAniso, float3(u0, T_WATER), dx0, dy0).xy * 2 - 1;
                 float2 n1 = matSurf.SampleGrad(wrapAniso, float3(u1, T_WATER), dx0 * 1.36, dy0 * 1.25).xy * 2 - 1;
-                sl += (n0 + n1) * .035 * saturate(tile * .25 / (fp * 4) - .5);
+                sl += (n0 + n1) * .068 * saturate(tile * .30 / (fp * 3.5) - .35);
             } else {
-                float4 g = vnoiseD(float3(wp.x * 1.2 + t * .3, t * .4, wp.z * 4 - t * .9));
-                sl += g.xz * .02;
+                float4 g = vnoiseD(float3(wp.x * 1.4 + t * .45, t * .55, wp.z * 4.5 - t * 1.25));
+                sl += g.xz * .048;
             }
-            s.n = normalize(N - float3(sl.x, 0, sl.y) * (mini ? 1.3 : 1));
-            s.rough = .02;
+            s.n = normalize(N - float3(sl.x, 0, sl.y) * (mini ? 1.35 : 1.05));
+            s.rough = .025;
         }
     } else if (m == 8 || m == 9) { // wood / bark
         s.rough = .8;
@@ -1277,15 +1275,17 @@ float4 shadeSurface(PSIn i, bool front) {
     if (m == 6 || m == 7) {
         // Ice / water: reflection + body colour.
         float3 N = s.n; float nv = saturate(dot(N, V));
-        float fres = 0.02 + 0.98 * pow(1 - nv, 5);
-        if (m == 6) fres = max(fres, 0.22);
+        float lumIce = dot(i.col.rgb, float3(.2126, .7152, .0722));
+        bool clearIce = (m == 6 && lumIce > 0.22);
+        float fres = 0.02 + 0.98 * pow(1 - nv, clearIce ? 3.8 : 5.0);
+        if (m == 6) fres = max(fres, clearIce ? 0.42 : 0.22);
         bool river = m == 7 && i.wkind.x > .5 && i.wkind.x < 1.5;
         bool ocean = m == 7 && i.wkind.x > 2.5;
         float3 refl;
         if (lensP.w > .5 && fogParams.w < .5) {
-            float2 bend = m == 7 ? (river ? N.xz * .035 : ocean ? float2(N.x * .028, N.z * .085) : float2(N.x * .012, N.z * .07)) : N.xz * .006;
+            float2 bend = m == 7 ? (river ? N.xz * .035 : ocean ? float2(N.x * .028, N.z * .085) : float2(N.x * .022, N.z * .095)) : N.xz * .005;
             float2 uv = saturate(i.pos.xy * screen.zw + bend);
-            float mip = highQ ? (m == 6 ? saturate(s.rough) * 5.0 : ocean ? 0.3 : 0.0) : (m == 6 ? 0.8 : ocean ? 0.4 : 0.0);
+            float mip = highQ ? (m == 6 ? saturate(s.rough) * (clearIce ? 2.4 : 5.0) : ocean ? 0.3 : 0.0) : (m == 6 ? (clearIce ? 0.45 : 0.8) : ocean ? 0.4 : 0.0);
             refl = reflectionTex.SampleLevel(linearClamp, uv, mip).rgb;
         } else {
             float3 r = reflect(-V, N); refl = lerp(skyHorizon.rgb, skyZenith.rgb, saturate(r.y * 2)) * 1.2;
@@ -1298,14 +1298,18 @@ float4 shadeSurface(PSIn i, bool front) {
             float fw = (0.04 + 0.92 * pow(1 - nv, 4.2)) * (1 - s.foam);
             col = lerp(body, refl, saturate(fw * 0.92));
         } else if (m == 7 && !river) {
-            // Still water is almost all reflection at these low angles (a photograph shows it nearly as bright as the
-            // sky above the horizon); beneath it only a dark body lit by the sky, not the sun.
-            float fw = (0.02 + 0.98 * pow(1 - nv, 4)) * (1 - s.foam);
-            float3 deep = s.albedo * (skyAmb.rgb * .6 + groundAmb.rgb * .2) + s.emit;
-            col = lerp(deep, refl, saturate(fw * 1.05));
+            // Lake water: mirror reflection plus rear-ambient ripple crest sheen so night/twilight ripples read clearly!
+            float fw = (0.04 + 0.96 * pow(1 - nv, 3.8)) * (1 - s.foam);
+            float ripSlope = saturate(length(N.xz) * 6.5);
+            float rearRim = saturate(N.z * 3.2 + 0.35) * ripSlope;
+            float3 deep = s.albedo * (skyAmb.rgb * .75 + groundAmb.rgb * .25 + i.mat.y * .65)
+                        + (skyHorizon.rgb * 1.35 + skyAmb.rgb * .85) * rearRim * .55 + s.emit;
+            col = lerp(deep, refl + skyHorizon.rgb * rearRim * .42, saturate(fw * 0.92));
+        } else if (clearIce) {
+            col = lerp(body * 0.84, refl, saturate(fres * 0.80));
         } else col = lerp(body, refl, fres * (m == 7 ? .95 : .65));
         float3 L = normalize(sunDir.xyz), H = normalize(L + V);
-        col += sunColor.rgb * pow(saturate(dot(N, H)), ocean ? 220 : 400) * (ocean ? 1.8 : 2.0) * sh * (1 - s.foam);
+        col += sunColor.rgb * pow(saturate(dot(N, H)), ocean ? 220 : (m == 7 && !river ? 140 : 400)) * (ocean ? 1.8 : 2.0) * sh * (1 - s.foam);
     } else {
         col = lightSurface(s, i.wpos, V, sh);
         if (highQ && fogParams.w < .5) {
@@ -1502,36 +1506,97 @@ float3 skyColor(float3 d) {
         float st = step(.975 - band * .06, h) * smoothstep(.3, 0, length(frac(sp) - .5));
         col += (mw * .07 + st * .5 * (.3 + band)) * skyMisc.y * saturate(up * 4);
     }
-    // Realistic shooting star (all nighttime scenes): graceful flight, long ionization trail & lingering afterglow.
+    // Realistic shooting star (all nighttime scenes): smooth great-circle flight, tapered front & back burnout
+    // (zero blunt end-chop!), and on Ultra-High a multi-second trail of twinkling, drifting ablation sparks!
     if (skyMisc.x >= 0 && skyMisc.x < 1 && up > 0.01) {
         float t = skyMisc.x;
+        bool highQ = QUALITY > 1.5;
         float3 a = normalize(skyMeteorA.xyz), b = normalize(skyMeteorB.xyz);
         float bright = max(skyMeteorA.w, 0.5), tint = skyMeteorB.w;
-        float pathLen = max(length(b - a), 1e-4);
-        float3 moveDir = normalize(b - a);
-        // Active bolide travels across the first 64% of the window; lingering ionization wake fades across 64..100%.
-        float headT = saturate(t / 0.64);
-        float u = headT * (0.88 + 0.12 * headT);
-        float3 hp = normalize(lerp(a, b, u));
-        float3 tailDir = -moveDir;
-        float along = dot(d - hp, tailDir);
-        float across = length((d - hp) - tailDir * along);
+        float3 tang = normalize(b - a * dot(a, b));
+        float3 sideN = normalize(cross(a, tang));
+        float arcTotal = max(acos(clamp(dot(a, b), -1.0, 1.0)), 1e-4);
+        float sArc = atan2(dot(d, tang), max(dot(d, a), 1e-4));
+        float nArc = dot(d, sideN);
+
+        // On Ultra-High, t spans ~6.0 s: bolide streaks across [0..0.24], leaving lingering sparks for ~4.5 s!
+        float flightEnd = highQ ? 0.24 : 0.68;
+        float durSec = highQ ? 6.0 : 1.9;
+        float headRaw = t / flightEnd;
+        float u = saturate(headRaw * (0.86 + 0.14 * min(headRaw, 1.25)));
+        float headArc = u * arcTotal;
+        float3 hp = normalize(a * cos(headArc) + tang * sin(headArc));
         float distHead = length(d - hp);
-        float headEnv = smoothstep(0.0, 0.14, headT) * (1.0 - smoothstep(0.78, 1.0, headT))
-                      * (0.85 + 0.55 * exp(-pow((headT - 0.68) / 0.16, 2.0)));
-        float wakeEnv = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.55, 1.0, t));
-        float tailLen = min(pathLen * u + 0.02, 0.34 * (0.45 + 0.55 * smoothstep(0.0, 0.38, headT)));
-        float inTail = step(0.0, along) * smoothstep(tailLen, 0.0, along);
-        // After the head burns out (t > 0.64), the persistent afterglow filament softens and diffuses slowly.
-        float post = saturate((t - 0.58) / 0.42);
-        float coreW = lerp(0.0012, 0.0020, post);
-        float core = smoothstep(coreW, 0.0, across) * exp(-along / 0.115) * inTail;
-        float sheath = smoothstep(lerp(0.0028, 0.0046, post), 0.0, across) * exp(-along / 0.155) * inTail;
-        float head = (smoothstep(0.0016, 0.0, distHead) * 2.5 + exp(-distHead * 420.0) * 0.40) * headEnv;
+
+        float flareZ = (headRaw - 0.66) / 0.16;
+        float headEnv = smoothstep(0.0, 0.12, headRaw) * (1.0 - smoothstep(0.76, 1.04, headRaw))
+                      * (0.85 + 0.55 * exp(-flareZ * flareZ));
+        float wakeFadeEnd = highQ ? 0.50 : 1.0;
+        float wakeEnv = smoothstep(0.0, 0.08, headRaw) * (1.0 - smoothstep(flightEnd * 0.72, wakeFadeEnd, t));
+
+        float behind = headArc - sArc;
+        float across = abs(nArc);
+        float tailLen = min(headArc + 0.008, 0.34 * (0.42 + 0.58 * smoothstep(0.0, 0.36, headRaw)));
+        float post = saturate((headRaw - 0.74) / 0.34);
+        // Smooth teardrop nose cap & feathered wake taper so burnout never leaves a square chopped-off end!
+        float frontCap = lerp(smoothstep(-0.0022, 0.0055, behind), smoothstep(0.002, 0.048, behind), post);
+        float backCap  = smoothstep(tailLen, tailLen * 0.12, behind) * smoothstep(-0.004, 0.014, sArc);
+        float inTail   = frontCap * backCap;
+
+        float coreW = lerp(0.0011, 0.0020, post) * (1.0 - 0.38 * saturate(behind / max(tailLen, 0.02)));
+        float core = smoothstep(coreW, 0.0, across) * exp(-max(behind, 0.0) / 0.115) * inTail;
+        float sheath = smoothstep(lerp(0.0026, 0.0044, post), 0.0, across) * exp(-max(behind, 0.0) / 0.155) * inTail;
+        float head = (smoothstep(0.0017, 0.0, distHead) * 2.5 + exp(-distHead * 420.0) * 0.42) * headEnv;
+
         float3 headCol = float3(0.95, 0.98, 1.0);
         float3 wakeCol = lerp(float3(1.0, 0.84, 0.58), float3(0.68, 1.0, 0.86), tint);
-        float3 trailCol = lerp(headCol, wakeCol, saturate(along / 0.095 + post * 0.65));
-        col += (headCol * head + trailCol * (core * 2.1 + sheath * 0.42) * wakeEnv) * bright * saturate(up * 6.0);
+        float3 trailCol = lerp(headCol, wakeCol, saturate(max(behind, 0.0) / 0.095 + post * 0.65));
+        float3 mAdd = headCol * head + trailCol * (core * 2.1 + sheath * 0.42) * wakeEnv;
+
+        if (highQ && sArc > -0.012 && sArc < headArc + 0.004 && across < 0.042) {
+            float gravS = -tang.y, gravN = -sideN.y;
+            float3 sparkAcc = 0;
+            [unroll] for (int layer = 0; layer < 2; layer++) {
+                float density = layer == 0 ? 190.0 : 320.0;
+                float coord = sArc * density + layer * 17.3;
+                float baseCell = floor(coord);
+                [unroll] for (int nb = -1; nb <= 1; nb++) {
+                    float cid = baseCell + nb;
+                    float h1 = hash12(float2(cid, tint * 97.1 + layer * 13.7));
+                    float h2 = hash12(float2(cid + 31.4, tint * 53.9 + layer * 7.1));
+                    float h3 = hash12(float2(cid + 71.9, tint * 19.3 + layer * 29.3));
+                    if (h1 >= 0.32) {
+                        float sparkS0 = (cid + 0.15 + 0.70 * h2) / density;
+                        if (sparkS0 > 0.005 && sparkS0 < arcTotal * 0.985) {
+                            float tBirth = (sparkS0 / arcTotal) * flightEnd;
+                            float ageSec = (t - tBirth) * durSec;
+                            float lifeSec = lerp(2.4, 4.9, h3 * h3) * (layer == 0 ? 1.08 : 0.85);
+                            if (ageSec > 0.0 && ageSec < lifeSec) {
+                                float lifeU = ageSec / lifeSec;
+                                float drift = 0.0024 * ageSec * (1.0 - 0.35 * lifeU);
+                                float gravDrop = 0.0013 * ageSec * ageSec * (0.6 + 0.8 * h1);
+                                float turb = (h2 - 0.5) * 0.0062 * ageSec + 0.0011 * sin(ageSec * 2.4 + h1 * 12.0);
+                                float curS = sparkS0 + gravS * gravDrop - drift * (0.4 + 0.6 * h3);
+                                float curN = gravN * gravDrop + turb;
+                                float dist = length(float2(sArc - curS, nArc - curN));
+                                float sparkR = (layer == 0 ? 0.00135 : 0.00095) * (1.0 - 0.32 * lifeU);
+                                float spot = smoothstep(sparkR, 0.0, dist) + exp(-dist * 1150.0) * 0.22;
+                                float tw = 0.48 + 0.52 * sin(ageSec * (9.5 + 14.0 * h2) + h1 * 31.4);
+                                tw = 0.35 + 0.95 * tw * tw;
+                                float env = smoothstep(0.0, 0.05, lifeU) * pow(saturate(1.0 - lifeU), 1.35);
+                                float3 cHot = float3(1.0, 0.95, 0.80);
+                                float3 cMid = lerp(float3(1.0, 0.66, 0.24), float3(0.75, 0.96, 0.78), tint * 0.35);
+                                float3 cCool = float3(0.92, 0.24, 0.08);
+                                float3 sCol = lifeU < 0.42 ? lerp(cHot, cMid, lifeU / 0.42) : lerp(cMid, cCool, (lifeU - 0.42) / 0.58);
+                                sparkAcc += sCol * (spot * env * tw * (layer == 0 ? 1.95 : 1.20));
+                            }
+                        }
+                    }
+                }
+            }
+            mAdd += sparkAcc;
+        }
+        col += mAdd * bright * saturate(up * 6.0);
     }
     return col;
 }

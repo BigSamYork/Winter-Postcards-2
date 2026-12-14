@@ -929,31 +929,133 @@ MeshData brushTuft(Style s, uint32_t seed, float h, V3 color) {
 }
 
 // ----------------------------------------------------------------------- vehicles
-MeshData toboggan(Style s, V3 c) {
+MeshData toboggan(Style s, V3 c, bool highDetail) {
     MeshData m;
-    for (int k = 0; k < 5; k++) m.roundBox(M4::translate({-.18f + k * .09f, .05f, 0}), {.04f, .012f, .6f}, .008f, P(c * (k & 1 ? .9f : 1.f), M_WOOD), 1);
-    // Curled front.
-    std::vector<V3> curl; for (int k = 0; k <= 8; k++) { float a = k / 8.f * PI * .9f; curl.push_back({0, .05f + (1 - std::cos(a)) * .14f, .6f + std::sin(a) * .14f}); }
-    for (int k = -2; k <= 2; k++) { std::vector<V3> p = curl; for (auto& q : p) q.x = k * .09f; m.tube(p, std::vector<float>(p.size(), .03f), P(c, M_WOOD), 5); }
-    for (int k = -1; k <= 1; k += 2) m.roundBox(M4::translate({k * .2f, .1f, 0}), {.015f, .015f, .55f}, .01f, P(rgb(0x5a3a20), M_WOOD), 1);
+    const V3 ash = rgb(0xc89a62), oak = rgb(0x5a3a20), brass = rgb(0xe0b844), steel = rgb(0xc4cbd4);
+    // Five steam-bent deck slats (alternating crimson/varnished ash on Ultra-High for authentic heirloom toboggan craftsmanship).
+    for (int k = 0; k < 5; k++) {
+        V3 sc = highDetail ? ((k == 0 || k == 4 || k == 2) ? c : ash) : c * (k & 1 ? .9f : 1.f);
+        uint8_t smat = (highDetail && (k == 1 || k == 3)) ? M_BENCHWOOD : M_WOOD;
+        m.roundBox(M4::translate({-.18f + k * .09f, .05f, 0}), {.041f, .013f, .60f}, .008f, P(sc, smat), highDetail ? 2 : 1);
+    }
+    // Steam-bent curled front hood seamlessly continuing all 5 slats.
+    std::vector<V3> curl;
+    for (int k = 0; k <= (highDetail ? 14 : 8); k++) {
+        float a = k / float(highDetail ? 14 : 8) * PI * .92f;
+        curl.push_back({0, .05f + (1 - std::cos(a)) * .145f, .60f + std::sin(a) * .145f});
+    }
+    for (int k = -2; k <= 2; k++) {
+        std::vector<V3> p = curl;
+        for (auto& q : p) q.x = k * .09f;
+        V3 sc = highDetail ? ((k == -2 || k == 2 || k == 0) ? c : ash) : c;
+        m.tube(p, std::vector<float>(p.size(), .029f), P(sc, M_WOOD), highDetail ? 7 : 5);
+    }
+    // Transverse hardwood cross-cleats bolted across all 5 slats + top hood dowel crossbar!
+    for (float cz : {-.50f, -.16f, .18f, .50f}) {
+        m.roundBox(M4::translate({0, .068f, cz}), {.218f, .012f, .022f}, .005f, P(oak, M_BENCHWOOD), 1);
+    }
+    // Top hood reinforcement dowel & side cheek brackets locking the curled front together.
+    V3 hoodTop = curl.back();
+    m.cylinder(M4::trs({-.225f, hoodTop.y, hoodTop.z}, Q::rz(-PI / 2)), .018f, .018f, .45f, P(oak, M_BENCHWOOD), 10);
+
+    // Side hand-rails PHYSICALLY CONNECTED to the sled deck via 4 vertical stanchion posts + curved front/aft knees!
+    for (int sd = -1; sd <= 1; sd += 2) {
+        const float rx = sd * .20f;
+        // Continuous side rail + curved front & rear turn-downs anchored directly into the end cross-cleats.
+        std::vector<V3> rail = {
+            {rx, .064f, -.56f},
+            {rx, .106f, -.48f},
+            {rx, .108f,  .00f},
+            {rx, .106f,  .48f},
+            {rx, .066f,  .56f},
+        };
+        m.tube(rail, std::vector<float>(rail.size(), .016f), P(oak, M_BENCHWOOD), highDetail ? 8 : 6);
+        // Four solid vertical stanchions rising from inside the outer slat & cross-cleat up into the side rail!
+        for (float sz : {-.46f, -.16f, .18f, .46f}) {
+            m.cylinder(M4::translate({rx, .048f, sz}), .014f, .013f, .064f, P(oak, M_BENCHWOOD), 8);
+            m.cylinder(M4::translate({rx, .072f, sz}), .016f, .016f, .014f, P(brass, M_GOLD), 8);
+        }
+    }
+
+    if (highDetail) {
+        // Ultra-High sled craftsmanship: polished steel runner strips underneath, brass cleat rivets,
+        // brass hood end-caps & tow-rope grommet rings, quilted plaid wool seat pad with leather straps, and holly sprig!
+        for (int k : {-2, 0, 2}) {
+            m.box(M4::translate({k * .09f, .035f, -.02f}), {.018f, .004f, .58f}, P(steel, M_STEEL));
+        }
+        for (float cz : {-.50f, -.16f, .18f, .50f}) {
+            for (int k = -2; k <= 2; k++)
+                m.sphere(M4::trs({k * .09f, .081f, cz}, {}, {.007f, .004f, .007f}), P(brass, M_GOLD), 6, 4);
+        }
+        for (int sd = -1; sd <= 1; sd += 2) {
+            m.cylinder(M4::trs({sd * .228f, hoodTop.y, hoodTop.z}, Q::rz(-PI / 2)), .021f, .021f, .012f, P(brass, M_GOLD), 10);
+            m.torus(M4::trs({sd * .215f, hoodTop.y - .015f, hoodTop.z + .025f}, Q::ry(PI / 2)), .020f, .005f, P(brass, M_GOLD), 10, 5);
+        }
+        // Quilted forest-green & crimson padded wool cushion strapped to the deck
+        m.roundBox(M4::translate({0, .080f, -.16f}), {.168f, .018f, .29f}, .012f, P(rgb(0x1d5c36), M_KNIT), 2);
+        for (int q = -2; q <= 2; q++) {
+            m.roundBox(M4::translate({0, .097f, -.16f + q * .10f}), {.164f, .004f, .016f}, .003f, P(rgb(0xb81c24), M_KNIT), 1);
+        }
+        for (float sz : {-.36f, .04f}) {
+            m.box(M4::translate({0, .082f, sz}), {.178f, .019f, .014f}, P(rgb(0x2e1c12), M_LEATHER));
+            m.box(M4::translate({.12f, .099f, sz}), {.014f, .005f, .018f}, P(brass, M_GOLD));
+        }
+        // Festive pine & winterberry accent on center of front hood crossbar
+        m.sphere(M4::trs({0, hoodTop.y + .018f, hoodTop.z + .018f}, {}, {.055f, .022f, .026f}), P(rgb(0x1e522c), M_NEEDLES), 8, 5);
+        for (int b = -1; b <= 1; b++)
+            m.sphere(M4::trs({b * .018f, hoodTop.y + .028f, hoodTop.z + .032f}, {}, V3{1, 1, 1} * .009f), P(rgb(0xd41a22), M_GLOSSY), 6, 4);
+    }
     m.computeBounds(); return m;
 }
 
-MeshData cutter(Style s, V3 body, V3 trim) {
+MeshData cutter(Style s, V3 body, V3 trim, bool highDetail) {
     MeshData m;
-    // Runners.
+    // Runners + full-height stanchions & cross-bolsters solidly connecting both runners to the cutter hull!
     for (int sd = -1; sd <= 1; sd += 2) {
-        std::vector<V3> run; for (int k = 0; k <= 12; k++) { float u = k / 12.f; float z = mix(-1.1f, 1.3f, u); float y = .04f + (u > .8f ? std::pow((u - .8f) / .2f, 2.f) * .45f : 0); run.push_back({sd * .45f, y, z}); }
-        run.push_back({sd * .45f, .55f, 1.15f});
-        m.tube(run, std::vector<float>(run.size(), .025f), P(trim, M_GOLD), 6);
-        for (int k = 0; k < 3; k++) m.cylinder(M4::translate({sd * .45f, .04f, -.8f + k * .7f}), .02f, .02f, .3f, P(trim, M_GOLD), 6);
+        std::vector<V3> run;
+        for (int k = 0; k <= 14; k++) {
+            float u = k / 14.f, z = mix(-1.12f, 1.32f, u);
+            float y = .04f + (u > .78f ? std::pow((u - .78f) / .22f, 2.f) * .48f : 0.f);
+            run.push_back({sd * .45f, y, z});
+        }
+        run.push_back({sd * .45f, .56f, 1.14f});
+        m.tube(run, std::vector<float>(run.size(), .026f), P(trim, M_GOLD), highDetail ? 8 : 6);
+        // Stanchions reach y = 0.48 m right into the cutter body floor (zero air gap!) + longitudinal tie bar.
+        for (int k = 0; k < 3; k++) {
+            float sz = -.80f + k * .65f;
+            m.cylinder(M4::translate({sd * .45f, .04f, sz}), .021f, .021f, .44f, P(trim, M_GOLD), 8);
+            if (highDetail) {
+                std::vector<V3> scroll = {{sd * .45f, .10f, sz - .14f}, {sd * .46f, .26f, sz}, {sd * .44f, .42f, sz + .12f}};
+                m.tube(scroll, {.014f, .014f, .014f}, P(trim, M_GOLD), 6);
+            }
+        }
+        m.cylinder(M4::trs({sd * .45f, .30f, -.85f}, Q::rx(PI / 2)), .015f, .015f, 1.55f, P(trim, M_GOLD), 6);
     }
-    // Body: curved tub.
-    m.roundBox(M4::translate({0, .55f, -.15f}), {.52f, .22f, .75f}, .12f, P(body, M_PAINT), 3);
-    m.roundBox(M4::trs({0, .82f, -.78f}, Q::rx(-.25f)), {.52f, .28f, .1f}, .08f, P(body, M_PAINT), 3);
-    m.roundBox(M4::trs({0, .72f, .62f}, Q::rx(.5f)), {.5f, .2f, .06f}, .05f, P(body, M_PAINT), 3);
-    m.roundBox(M4::translate({0, .8f, -.35f}), {.46f, .07f, .3f}, .06f, P(rgb(0x2a1a3a), M_CLOTH), 2);  // seat cushion
+    for (float cz : {-.80f, -.15f, .50f})
+        m.cylinder(M4::trs({-.45f, .30f, cz}, Q::rz(-PI / 2)), .016f, .016f, .90f, P(trim, M_GOLD), 6);
+
+    // Body: curved tub (uses embossed lacquer filigree M_SLEIGH on Ultra-High!).
+    const uint8_t bodyMat = highDetail ? M_SLEIGH : M_PAINT;
+    m.roundBox(M4::translate({0, .42f, -.15f}), {.48f, .06f, .72f}, .03f, P(rgb(0x3a2416), M_BENCHWOOD), 1);
+    m.roundBox(M4::translate({0, .55f, -.15f}), {.52f, .22f, .75f}, .12f, P(body, bodyMat), 3);
+    m.roundBox(M4::trs({0, .82f, -.78f}, Q::rx(-.25f)), {.52f, .28f, .1f}, .08f, P(body, bodyMat), 3);
+    m.roundBox(M4::trs({0, .72f, .62f}, Q::rx(.5f)), {.5f, .2f, .06f}, .05f, P(body, bodyMat), 3);
+    m.roundBox(M4::translate({0, .8f, -.35f}), {.46f, .07f, .3f}, .06f, P(rgb(0x421828), M_CLOTH), 2);
     m.torus(M4::trs({0, .78f, -.15f}, {}, {1.f, 1, 1.45f}), .52f, .02f, P(trim, M_GOLD), 28, 6);
+    if (highDetail) {
+        // Tufted velvet backrest + warm forest-green plaid wool lap robe + twin brass side carriage lanterns!
+        m.roundBox(M4::trs({0, .96f, -.66f}, Q::rx(-.22f)), {.45f, .15f, .065f}, .045f, P(rgb(0x4a1626), M_CLOTH), 2);
+        for (int b = -2; b <= 2; b++)
+            m.sphere(M4::trs({b * .15f, .97f, -.59f}, {}, V3{1, 1, 1} * .014f), P(trim, M_GOLD), 6, 4);
+        m.roundBox(M4::trs({0, .74f, .02f}, Q::rx(.35f)), {.44f, .035f, .22f}, .025f, P(rgb(0x1c5432), M_KNIT), 2);
+        m.cylinder(M4::trs({-.48f, .92f, .72f}, Q::rz(-PI / 2)), .020f, .020f, .96f, P(trim, M_GOLD), 8);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            V3 lp{sd * .54f, .92f, .52f};
+            m.cylinder(M4::translate(lp + V3{0, -.12f, 0}), .012f, .012f, .12f, P(trim, M_GOLD), 6);
+            m.cylinder(M4::translate(lp), .048f, .056f, .12f, P(V3{1.8f, 1.32f, .54f}, M_LAMP), 8);
+            m.cone(M4::translate(lp + V3{0, .12f, 0}), .068f, .055f, P(trim, M_GOLD), 8);
+        }
+    }
     // Shafts.
     for (int sd = -1; sd <= 1; sd += 2) m.cylinder(M4::trs({sd * .35f, .55f, .7f}, Q::rx(PI / 2 - .05f)), .025f, .02f, 2.4f, P(rgb(0x3a2a1a), M_WOOD), 6);
     m.computeBounds(); return m;
@@ -1104,23 +1206,99 @@ MeshData ladder(Style s, float h) {
     m.computeBounds(); return m;
 }
 
-MeshData marketStall(Style s, V3 canopy, uint32_t seed, std::vector<LightOut>* lights, const M4* place) {
-    MeshData m; Rng r(seed); V3 wood = rgb(0x7a5a3a);
-    m.roundBox(M4::translate({0, .5f, 0}), {1.2f, .5f, .5f}, .04f, P(wood, M_WOOD), 1);
-    for (int a = -1; a <= 1; a += 2) for (int b = -1; b <= 1; b += 2) m.cylinder(M4::translate({a * 1.15f, 0, b * .45f}), .04f, .04f, 2.3f, P(wood, M_WOOD), 8);
+MeshData marketStall(Style s, V3 canopy, uint32_t seed, std::vector<LightOut>* lights, const M4* place, bool highDetail) {
+    MeshData m; Rng r(seed);
+    const V3 wood = rgb(0x7a5234), darkWood = rgb(0x4a2e1c), cedar = rgb(0x5e3c24), brass = rgb(0xe0b844);
+    // Front serving counter shifted forward (z = +0.36) leaving clear interior floor space (z = -0.55..+0.12)
+    // so the vendor stands comfortably inside the stall behind the counter!
+    m.roundBox(M4::translate({0, .48f, .36f}), {1.20f, .48f, .22f}, .035f, P(wood, M_BENCHWOOD), 1);
+    m.roundBox(M4::translate({0, .98f, .38f}), {1.26f, .035f, .27f}, .015f, P(darkWood, M_BENCHWOOD), 1);
+    for (int a = -1; a <= 1; a += 2) for (int b = -1; b <= 1; b += 2) {
+        float pz = b > 0 ? .52f : -.56f;
+        m.cylinder(M4::translate({a * 1.16f, 0, pz}), .045f, .042f, 2.32f, P(darkWood, M_BENCHWOOD), 8);
+    }
+    // Back timber wall & display shelf so stalls frame the vendor with warm light instead of open void behind.
+    m.box(M4::translate({0, 1.12f, -.58f}), {1.20f, 1.12f, .035f}, P(cedar * .82f, M_BENCHWOOD));
+    m.roundBox(M4::translate({0, 1.28f, -.44f}), {1.12f, .028f, .13f}, .008f, P(wood, M_BENCHWOOD), 1);
+
+    // Striped canopy / chalet roof + snow cap.
     for (int k = 0; k < 8; k++) {
         V3 c = (k & 1) ? canopy : rgb(0xf2efe6);
-        m.roundBox(M4::trs({-1.2f + (k + .5f) * .3f, 2.35f, 0}, Q::rx(.12f)), {.15f, .04f, .75f}, .02f, P(c, M_CLOTH), 1);
+        m.roundBox(M4::trs({-1.2f + (k + .5f) * .3f, 2.36f, .02f}, Q::rx(.14f)), {.152f, .04f, .82f}, .02f, P(c, M_CLOTH), 1);
     }
-    m.roundBox(M4::trs({0, 2.42f, 0}, Q::rx(.12f)), {1.25f, .06f, .78f}, .05f, P(SNOW, M_SNOW), 2);
-    // Goods: candy canes / gifts / jars.
-    for (int k = 0; k < 7; k++) {
-        MeshData g = giftBox(s, V3{.09f, .07f, .09f} * r.range(.8f, 1.3f), k & 1 ? rgb(0xc8202e) : rgb(0x2f7a3c), rgb(0xf2c14e));
-        m.append(g, M4::trs({-1.0f + k * .32f, 1.0f, r.range(-.2f, .2f)}, Q::ry(r.range(-.5f, .5f))));
+    m.roundBox(M4::trs({0, 2.44f, .02f}, Q::rx(.14f)), {1.27f, .06f, .85f}, .05f, P(SNOW, M_SNOW), 2);
+
+    // Countertop holiday goods (spaced to leave a clean serving/handoff zone near x = +0.15).
+    for (int k = 0; k < 6; k++) {
+        float gx = -1.02f + k * .40f + (k >= 3 ? .14f : 0.f);
+        MeshData g = giftBox(s, V3{.085f, .068f, .085f} * r.range(.85f, 1.25f), k & 1 ? rgb(0xc8202e) : rgb(0x2f7a3c), rgb(0xf2c14e));
+        m.append(g, M4::trs({gx, 1.015f, .36f + r.range(-.10f, .10f)}, Q::ry(r.range(-.5f, .5f))));
     }
-    std::vector<V3> path{{-1.2f, 2.2f, .5f}, {1.2f, 2.2f, .5f}};
-    m.append(stringLights(s, path, 14, seed, nullptr, .12f), M4{});
-    pushLight(lights, place, {0, 1.9f, .9f}, V3{1.2f, .7f, .35f}, 5, .1f);
+
+    if (highDetail) {
+        // Ultra-High Christkindlmarkt wooden chalet details: board-and-batten side walls, carved alpine eaves fascia,
+        // translucent hanging icicles, raised counter panels & festive runner cloth, glowing shelf jars & mini trees,
+        // steaming copper mulled-cider urn, candy-cane jar, evergreen garland with bows, hanging brass lanterns & side barrel!
+        for (int sd = -1; sd <= 1; sd += 2) {
+            m.box(M4::translate({sd * 1.18f, .52f, -.04f}), {.032f, .52f, .56f}, P(cedar, M_BENCHWOOD));
+            m.box(M4::translate({sd * 1.18f, 1.42f, -.36f}), {.030f, .42f, .24f}, P(cedar, M_BENCHWOOD));
+            // Diagonal timber knee-braces framing the front serving opening
+            m.box(M4::trs({sd * 1.02f, 2.06f, .50f}, Q::rz(sd * .68f)), {.035f, .24f, .035f}, P(darkWood, M_BENCHWOOD));
+        }
+        // Vertical battens on back wall + recessed counter trim panels + holiday runner cloth
+        for (int b = -4; b <= 4; b++)
+            m.box(M4::translate({b * .28f, 1.12f, -.54f}), {.022f, 1.10f, .016f}, P(darkWood, M_BENCHWOOD));
+        for (int p = -1; p <= 1; p++)
+            m.roundBox(M4::translate({p * .74f, .48f, .585f}), {.30f, .32f, .014f}, .008f, P(darkWood, M_BENCHWOOD), 1);
+        m.roundBox(M4::translate({.18f, .86f, .52f}), {.32f, .16f, .16f}, .012f, P(canopy, M_CLOTH), 1);
+        m.box(M4::translate({.18f, .71f, .67f}), {.32f, .025f, .012f}, P(brass, M_GOLD));
+
+        // Upper display shelf + glowing honey/jam jars, ornaments & frosted mini spruces on back shelves
+        m.roundBox(M4::translate({0, 1.72f, -.44f}), {1.12f, .026f, .12f}, .008f, P(wood, M_BENCHWOOD), 1);
+        for (int j = 0; j < 6; j++) {
+            float jx = -.92f + j * .37f;
+            V3 jCol = (j % 3 == 0) ? rgb(0xf0a838) : (j % 3 == 1) ? rgb(0xc8242c) : rgb(0xd88828);
+            m.cylinder(M4::translate({jx, 1.31f, -.43f}), .038f, .038f, .095f, P(jCol, M_WINDOW), 10);
+            m.cylinder(M4::translate({jx, 1.405f, -.43f}), .032f, .032f, .018f, P(brass, M_GOLD), 10);
+            if (j % 2 == 0)
+                m.cone(M4::translate({jx + .12f, 1.745f, -.44f}), .075f, .24f, P(rgb(0x1e5832), M_NEEDLES), 8);
+            else
+                m.append(giftBox(s, {.075f, .065f, .070f}, canopy, brass), M4::translate({jx, 1.745f, -.44f}));
+        }
+
+        // Steaming polished-copper mulled-cider urn & glass candy-cane jar on the front counter
+        m.cylinder(M4::translate({-.58f, 1.015f, .40f}), .085f, .095f, .24f, P(rgb(0xc86e38), M_GOLD), 14);
+        m.sphere(M4::trs({-.58f, 1.26f, .40f}, {}, {.090f, .048f, .090f}), P(brass, M_GOLD), 12, 6);
+        m.cylinder(M4::translate({.62f, 1.015f, .42f}), .055f, .055f, .14f, P(rgb(0xd8eef8), M_GLASSORN), 12);
+        for (int cc = -1; cc <= 1; cc++)
+            m.cylinder(M4::trs({.62f + cc * .018f, 1.04f, .42f}, Q::rz(cc * .18f)), .008f, .008f, .17f, P(cc == 0 ? rgb(0xf6f2ec) : rgb(0xd41c24), M_PAINT), 6);
+
+        // Carved wooden front headboard sign, scalloped alpine fascia, evergreen garland with bows & icicles!
+        m.roundBox(M4::translate({0, 2.66f, .72f}), {.86f, .18f, .032f}, .014f, P(darkWood, M_BENCHWOOD), 1);
+        m.roundBox(M4::translate({0, 2.66f, .742f}), {.78f, .13f, .014f}, .008f, P(canopy * .88f, M_PAINT), 1);
+        m.roundBox(M4::translate({0, 2.86f, .72f}), {.90f, .032f, .055f}, .024f, P(SNOW, M_SNOW), 2);
+        std::vector<V3> gar = {{-1.18f, 2.18f, .60f}, {-.58f, 2.06f, .62f}, {0.f, 2.16f, .60f}, {.58f, 2.06f, .62f}, {1.18f, 2.18f, .60f}};
+        m.tube(gar, std::vector<float>(gar.size(), .058f), P(rgb(0x1b4e2c), M_NEEDLES), 7);
+        for (float bx : {-1.14f, 0.f, 1.14f})
+            m.sphere(M4::trs({bx, 2.18f, .65f}, {}, {.065f, .048f, .035f}), P(rgb(0xc81a22), M_CLOTH), 8, 6);
+        for (int ic = 0; ic < 13; ic++) {
+            float ix = -1.14f + ic * .19f;
+            float ilen = .10f + .14f * ((ic * 5 + int(seed)) % 3) * .5f;
+            m.cone(M4::trs({ix, 2.24f, .82f}, Q::rx(PI)), .013f, ilen, P(rgb(0xd6ecfc), M_ICE), 6);
+        }
+        // Twin warm brass lanterns suspended inside the stall eaves + oak barrel & gift crate beside the stall!
+        for (int sd = -1; sd <= 1; sd += 2) {
+            m.append(lantern(s), M4::trs({sd * .82f, 1.78f, .24f}, {}, V3{1, 1, 1} * .76f));
+        }
+        m.cylinder(M4::translate({1.44f, 0, .28f}), .21f, .23f, .62f, P(wood, M_WOOD), 14);
+        m.torus(M4::translate({1.44f, .16f, .28f}), .22f, .012f, P(rgb(0x282626), M_METAL), 14, 5);
+        m.torus(M4::translate({1.44f, .46f, .28f}), .22f, .012f, P(rgb(0x282626), M_METAL), 14, 5);
+        m.cylinder(M4::translate({1.44f, .62f, .28f}), .21f, .21f, .025f, P(SNOW, M_SNOW), 14);
+    }
+
+    std::vector<V3> path{{-1.2f, 2.22f, .58f}, {1.2f, 2.22f, .58f}};
+    m.append(stringLights(s, path, highDetail ? 20 : 14, seed, nullptr, .12f, false, highDetail), M4{});
+    pushLight(lights, place, {0, 1.88f, .85f}, V3{1.45f, .92f, .44f} * (highDetail ? 1.25f : 1.0f), 6.2f, .08f);
     m.computeBounds(); return m;
 }
 
