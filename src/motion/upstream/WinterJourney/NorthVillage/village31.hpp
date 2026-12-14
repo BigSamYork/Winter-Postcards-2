@@ -40,7 +40,7 @@ inline Rig walk(unsigned id,float t,float size,const town::Style& gait,Route rou
     float speed=sat(len(route(t+.06f).p-route(t-.06f).p)/(.12f*1.02f));
     float arm=gait.sway*gait.beat(t,speed);
     Rig r(id,p.p,p.yaw,size);
-    V l=r.local(town::walkSole(route,t,0,gait,.091f*size)),rr=r.local(town::walkSole(route,t,1,gait,.091f*size));
+    V l=r.walkFoot(route,t,0,gait,.091f*size),rr=r.walkFoot(route,t,1,gait,.091f*size);
     r.begin(l,rr,.037f,.03f+.047f*speed,.065f*arm,look-.05f*arm,nod,.67f*arm,true);
     float beat=gait.arm*gait.beat(t,speed);
     r.palm(0,r.walkHand(0,beat));r.palm(1,r.walkHand(1,beat));

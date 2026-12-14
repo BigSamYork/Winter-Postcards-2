@@ -101,21 +101,23 @@ inline void applyBiomechanicalGait(FrameT* bones, const Bind& bind, float t, uin
     float phaseSign = clamp(strideZ * 4.5f, -1.f, 1.f);       // smooth [-1, +1] stride phase
     float ph = float((seed ^ (model * 37u)) & 255u) * 0.05f;
 
-    // 1. Ankle rocker: pitch ONLY a lifted foot (never disturb a planted stance sole!).
-    //    Forward lifted foot approaching heel-strike -> dorsiflex (+rx); trailing lifted foot at toe-off -> plantarflex (-rx).
-    for (int side = 0; side < 2; side++) {
-        int an = side ? RANKLE : LANKLE;
-        float lift = side ? liftR : liftL;
-        if (lift <= 0.004f) continue;                         // planted foot: 0 pitch change!
-        float swWeight = smoothstep(0.004f, 0.024f, lift);
-        float relZ = side ? -strideZ : strideZ;               // >0: this foot is ahead of the other
-        float pitch = relZ > 0.f ? (-g.heelPitch * clamp(relZ * 3.8f, 0.f, 1.f))
-                                 : ( g.toePitch  * clamp(-relZ * 4.2f, 0.f, 1.f));
-        pitch *= swWeight * activity;
-        V3 pivot = toV3(bones[an](fromV3(bind[an])));
-        auto dR = makeRot(pitch, 0.f, 0.f);
-        bones[an].r = bones[an].r * dR;
-        bones[an].offset = fromV3(pivot - toV3(bones[an].r(fromV3(bind[an]))));
+    // 1. Ankle rocker: for children & elves, pitch a lifted swing foot (adults already run a full 4-phase heel-strike /
+    //    flat-foot / forefoot heel-off / swing ankle rocker inside Cast::Rig::walkFoot and village_pose::walking!).
+    if (headY < 1.30f) {
+        for (int side = 0; side < 2; side++) {
+            int an = side ? RANKLE : LANKLE;
+            float lift = side ? liftR : liftL;
+            if (lift <= 0.004f) continue;                         // planted foot: 0 pitch change!
+            float swWeight = smoothstep(0.004f, 0.024f, lift);
+            float relZ = side ? -strideZ : strideZ;               // >0: this foot is ahead of the other
+            float pitch = relZ > 0.f ? (-g.heelPitch * clamp(relZ * 3.8f, 0.f, 1.f))
+                                     : ( g.toePitch  * clamp(-relZ * 4.2f, 0.f, 1.f));
+            pitch *= swWeight * activity;
+            V3 pivot = toV3(bones[an](fromV3(bind[an])));
+            auto dR = makeRot(pitch, 0.f, 0.f);
+            bones[an].r = bones[an].r * dR;
+            bones[an].offset = fromV3(pivot - toV3(bones[an].r(fromV3(bind[an]))));
+        }
     }
 
     // 2. Pelvic-thoracic counter-rotation, trunk lean & child-vs-adult lively bounce (upper body only; hips/legs stay locked!).

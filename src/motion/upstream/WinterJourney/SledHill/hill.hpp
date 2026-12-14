@@ -95,11 +95,16 @@ inline town::Rig foreground(const Scene& s,Clock c){
     auto walk=[&](float at){return walkingPath(s,id,at);};
     auto p=walk(t);town::Rig r(id,mix(p.p,f.point(seat),aboard),p.yaw,f.scale);
     V feet[2];
+    const town::Style haulGait{walkStride,0.f,.5f,.58f,.048f,.65f,.65f,.055f};
     for(int k=0;k<2;k++){
         V target=f.point(deck(k)),plant;
+        if(t>=off){
+            feet[k]=r.walkFoot(walk,t,k,haulGait,.102f*f.scale);
+            continue;
+        }
         if(t>=brakeEnd){
             float q=k?beat(t,brakeEnd,brakeEnd+.96f):beat(t,brakeEnd+.96f,off);
-            plant=town::step(walk,t,k,walkStride,.108f*f.scale);
+            plant=town::step(walk,t,k,walkStride,.082f*f.scale);
             target=lifted(target,plant,q,.145f*f.scale);
         }else if(running&&t<board){
             // Inside boot boards first; the other keeps jogging alongside
@@ -114,8 +119,8 @@ inline town::Rig foreground(const Scene& s,Clock c){
     float speed=t>=off?sat(len(walk(t+.04f).p-walk(t-.04f).p)/.065f):0;
     float stride=jogBeat+town::walkBeat(t,walkStride,speed);
     auto& j=town::joints[id];float deep=j[3].y-j[17].y+.087f-.256f;
-    r.begin(feet[0],feet[1],mix(.059f,deep,aboard),.115f+.05f*speed,.085f*aboard+.035f*stride,
-            .18f+.23f*std::cos(.78f*t+.31f*(s.seed%7)),.024f*std::sin(t*.72f),.34f*stride);
+    r.begin(feet[0],feet[1],mix(.045f,deep,aboard),mix(.065f+.03f*speed,.115f,aboard),.085f*aboard+.035f*stride,
+            .18f+.23f*std::cos(.78f*t+.31f*(s.seed%7)),.024f*std::sin(t*.72f),.34f*stride,speed*(1.f-aboard));
     for(int k=0;k<2;k++){
         V riding={k?-.163f:.163f,.53f+.019f*std::sin(t*2.7f+k),k?.025f:.31f};
         V hand=mix(r.walkHand(k,stride),riding,aboard);
