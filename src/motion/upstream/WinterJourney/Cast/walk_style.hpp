@@ -26,9 +26,9 @@ inline Style style(Kind kind,uint32_t actor,uint32_t visit){
     auto byte=[](uint32_t x,int shift){return float((x>>shift)&255)/255.f;};
     auto trait=[&](int n){return .72f*byte(identity,n)+.28f*byte(key,n);};
     bool child=kind==Kind::Child,elf=kind==Kind::Elf,load=kind==Kind::Loaded;
-    return {(child?.60f:elf?.61f:load?.86f:.82f)+(elf?.14f:child?.15f:.17f)*trait(0),
-        byte(key,8)*.96f,.485f+.030f*trait(16),.558f+.041f*trait(8),
-        (child?.039f:elf?.038f:load?.030f:.034f)+.011f*trait(24),
+    return {(child?.60f:elf?.61f:load?1.02f:.96f)+(elf?.14f:child?.15f:.17f)*trait(0),
+        byte(key,8)*.96f,.485f+.030f*trait(16),.565f+.036f*trait(8),
+        (child?.039f:elf?.038f:load?.036f:.042f)+.012f*trait(24),
         (load?.50f:elf?.63f:child?.72f:.59f)+(child?.27f:.32f)*trait(8),
         .56f+.39f*trait(16),.037f+.039f*trait(24)};
 }

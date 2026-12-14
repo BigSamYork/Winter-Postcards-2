@@ -68,8 +68,8 @@ inline Customer customer(const Scene& s,V c,const FairRound& r,int i){
     auto gait=postcard_walk::style(postcard_walk::Kind::Adult,r.model(i),r.key);
     auto path=route(t);
     Draw d=actor(r.model(i),path.pos,path.yaw,{0,-.071f+.0045f*path.stride*std::cos(4*pi*gait.cycles(t)),0},
-                 .052f,.05f*std::sin(t*.72f+i),t);
-    auto mark=[&](float at,int k){auto p=route(at);return p.pos+ry(p.yaw)({k?-.135f:.135f,0,.058f});};
+                 .038f,.05f*std::sin(t*.72f+i),t);
+    auto mark=[&](float at,int k){auto p=route(at);return p.pos+ry(p.yaw)({k?-.088f:.088f,0,.058f});};
     walking(d,t,path.stride,gait,mark,gait.lift);
     return {d,t-sale,start,end};
 }

@@ -468,8 +468,8 @@ void polishNativityCast(std::vector<Draw>& out, size_t first, float t, uint32_t 
             auto gait = town::walkStyle(22u + unsigned(k), seed, true);
             gait.period = 1.08f;
             town::Rig king(22u + unsigned(k), curPath.p, curYaw, scale);
-            V footL = turnSpeed > .02f ? king.local(town::walkSole(routeAt, t, 0, gait, .098f * scale)) : V{ .098f, 0, .01f};
-            V footR = turnSpeed > .02f ? king.local(town::walkSole(routeAt, t, 1, gait, .098f * scale)) : V{-.098f, 0, -.01f};
+            V footL = king.walkFoot(routeAt, t, 0, gait, .098f * scale);
+            V footR = king.walkFoot(routeAt, t, 1, gait, .098f * scale);
             king.begin(footL, footR, bow, .09f + .52f * bow + .05f * talkAmt, torsoTwist, headYaw, headNod, sway, turnSpeed * .45f);
             king.pose.bones[15] = {};
 
@@ -1062,19 +1062,19 @@ void addTownShoppers(const Scene& s, std::vector<Draw>& out) {
         }
         if (opacity <= 0.01f) continue;
 
-        bool carrying = true;
+        bool heavyBox = (sp.carryKind == 34);
         unsigned rigId = sp.model;
         auto cur = routeAt(t);
         town::Rig r(rigId, cur.p, cur.yaw, sp.scale);
-        auto gait = town::walkStyle(rigId, s.seed ^ uint32_t(idx * 97), carrying);
+        auto gait = town::walkStyle(rigId, s.seed ^ uint32_t(idx * 97), heavyBox);
         float spd = sat(len(routeAt(t + .08f).p - routeAt(t - .08f).p) / (.16f * 1.05f));
         float beat = gait.beat(t, spd), arm = gait.arm * beat, sway = gait.sway * beat;
-        r.begin(r.local(town::walkSole(routeAt, t, 0, gait, .096f * sp.scale)),
-                r.local(town::walkSole(routeAt, t, 1, gait, .096f * sp.scale)),
-                .032f, .062f, .052f * sway, .08f * std::sin(t * .7f + idx) - .07f * sway,
+        r.begin(r.walkFoot(routeAt, t, 0, gait, .096f * sp.scale),
+                r.walkFoot(routeAt, t, 1, gait, .096f * sp.scale),
+                .032f, .048f, .052f * sway, .08f * std::sin(t * .7f + idx) - .07f * sway,
                 .018f * std::sin(t * .65f + idx), .62f * sway, spd);
         V leftHandW{}, rightHandW{};
-        if (carrying && sp.carryKind == 34) {
+        if (heavyBox) {
             V boxLocal{0, r.shoulder(0).y - .30f, .27f};
             leftHandW = r.palm(0, boxLocal + V{.12f, 0, 0});
             rightHandW = r.palm(1, boxLocal + V{-.12f, 0, 0});
@@ -1965,8 +1965,8 @@ void performWorkshop(const Scene& s, std::vector<Draw>& out) {
             float beat = gait.beat(t, spd), arm = gait.arm * beat, sway = gait.sway * beat;
             float laugh = (st >= 7.5f && st <= 12.0f) ? (.5f + .5f * std::sin(t * 6.f)) : 0.f;
             float wave = ease((st - 18.5f) / .8f) * (1.f - ease((st - 21.2f) / .6f));
-            sr.begin(sr.local(town::walkSole(santaPath, st, 0, gait, .105f)),
-                     sr.local(town::walkSole(santaPath, st, 1, gait, .105f)),
+            sr.begin(sr.walkFoot(santaPath, st, 0, gait, .105f),
+                     sr.walkFoot(santaPath, st, 1, gait, .105f),
                      .035f + .025f * laugh, .05f + .04f * laugh, .048f * sway,
                      .18f * std::sin(t * .9f) * (1.f - spd), -.04f * laugh, .55f * sway, spd);
             sr.palm(0, mix(sr.walkHand(0, arm), sr.shoulder(0) + V{.26f + .07f * std::sin(t * 5.5f), .20f, .14f}, wave));
@@ -3000,14 +3000,14 @@ void performRinkPlaza(const Scene& s, const std::array<V, 3>& skaterPos, std::ve
     //   Outer lane z = -19.55, Inner lane z = -20.85, spanning x in [-18.5, +18.5]!
     struct StrollerSpec { unsigned model; float z0, z1, xMin, xMax, period, phase; int carryKind; float scale; };
     const StrollerSpec strollers[8] = {
-        {6, -19.50f, -20.80f, -17.8f,  17.8f, 44.f, 0.08f, 32, 0.99f},
-        {7, -19.85f, -21.10f, -17.8f,  17.8f, 44.f, 0.095f,33, 0.97f}, // Walking companion pair!
-        {5, -20.75f, -19.45f, -16.5f,  16.5f, 38.f, 0.36f, 10, 0.97f}, // Child carrying warm glowing lantern
-        {6, -21.05f, -19.75f, -16.5f,  16.5f, 38.f, 0.375f,34, 0.98f}, // Parent carrying stacked wrapped gifts
-        {1, -19.60f, -20.90f, -18.2f,  15.5f, 41.f, 0.62f, 33, 0.96f},
-        {7, -20.85f, -19.55f, -15.0f,  18.2f, 46.f, 0.81f, 32, 0.98f},
-        {0, -25.40f, -26.40f, -16.5f,  -1.2f, 34.f, 0.24f, 32, 0.95f}, // West market-street stroller (clear of lamps & trees)
-        {6, -25.30f, -26.30f,   8.8f,  19.0f, 32.f, 0.54f, 33, 0.98f}, // East market-street stroller (clear of grand tree)
+        {6, -19.45f, -20.85f, -15.5f,   5.5f, 46.f, 0.06f, 32, 0.99f},
+        {7, -19.95f, -21.35f, -15.5f,   5.5f, 46.f, 0.115f,33, 0.97f}, // Walking companion pair (~0.85 m apart!)
+        {5, -20.75f, -19.45f,  -4.5f,  15.5f, 42.f, 0.34f, 10, 0.97f}, // Child carrying warm glowing lantern
+        {6, -21.25f, -19.95f,  -4.5f,  15.5f, 42.f, 0.395f,34, 0.98f}, // Parent carrying stacked wrapped gifts
+        {1, -19.60f, -20.90f, -17.5f,   3.5f, 45.f, 0.62f, 33, 0.96f},
+        {7, -20.85f, -19.55f,  -2.5f,  17.5f, 44.f, 0.81f, 32, 0.98f},
+        {0, -25.40f, -26.40f, -16.5f,  -1.2f, 36.f, 0.24f, 32, 0.95f}, // West market-street stroller (clear of lamps & trees)
+        {6, -25.30f, -26.30f,   8.8f,  19.0f, 28.f, 0.54f, 33, 0.98f}, // East market-street stroller (clear of grand tree)
     };
 
     for (int idx = 0; idx < 8; ++idx) {
@@ -3058,15 +3058,15 @@ void performRinkPlaza(const Scene& s, const std::array<V, 3>& skaterPos, std::ve
 
         auto cur = routeAt(t);
         town::Rig r(st.model, cur.p, cur.yaw, st.scale);
-        auto gait = town::walkStyle(st.model, s.seed ^ uint32_t(idx * 131), true);
+        auto gait = town::walkStyle(st.model, s.seed ^ uint32_t(idx * 131), st.carryKind == 34);
         float spd = sat(len(routeAt(t + .06f).p - routeAt(t - .06f).p) / .11f);
         float beat = gait.beat(t, spd), arm = gait.arm * beat, sway = gait.sway * beat;
         // Occasional warm glance toward the ice skaters as they stroll past the rink!
         float lookRink = std::clamp(std::remainder(0.f - cur.yaw, 2.f * pi), -.48f, .48f)
                        * (.35f + .35f * std::sin(t * .55f + float(idx)));
-        r.begin(r.local(town::walkSole(routeAt, t, 0, gait, .096f * st.scale)),
-                r.local(town::walkSole(routeAt, t, 1, gait, .096f * st.scale)),
-                .032f, .058f, .05f * sway, lookRink - .06f * sway, .02f * std::sin(t * .7f + idx), .62f * sway, spd);
+        r.begin(r.walkFoot(routeAt, t, 0, gait, .096f * st.scale),
+                r.walkFoot(routeAt, t, 1, gait, .096f * st.scale),
+                .032f, .046f, .05f * sway, lookRink - .06f * sway, .02f * std::sin(t * .7f + idx), .62f * sway, spd);
 
         if (st.carryKind == 34) {
             V boxLocal{0, r.shoulder(0).y - .30f, .27f};
@@ -3441,12 +3441,12 @@ void choreographWipe(WipeKind kind, float t, float dir, uint32_t seed, WipeChore
         auto cur = travel(time);
         town::Rig r(town::Claudia, cur.p, cur.yaw, 1.0f);
         auto gait = town::walkStyle(town::Claudia, seed);
-        gait.period = 0.92f; // brisk walk past the lens
+        gait.period = 0.78f; // brisk natural stride past the lens (~0.62 m step length at 1.59 m/s)
         float beat = gait.beat(time, 1.0f), arm = gait.arm * beat, sway = gait.sway * beat;
         float glance = -sgn * 0.42f * std::sin(pi * t);
-        r.begin(r.local(town::walkSole(travel, time, 0, gait, .095f)),
-                r.local(town::walkSole(travel, time, 1, gait, .095f)),
-                .028f, .065f, .055f * sway, glance - .06f * sway, .02f * std::sin(time * 1.4f), .65f * sway, 1.0f);
+        r.begin(r.walkFoot(travel, time, 0, gait, .095f),
+                r.walkFoot(travel, time, 1, gait, .095f),
+                .028f, .045f, .055f * sway, glance - .06f * sway, .02f * std::sin(time * 1.4f), .65f * sway, 1.0f);
         r.palm(0, r.walkHand(0, arm));
         r.palm(1, r.walkHand(1, arm));
         r.emit(draws);

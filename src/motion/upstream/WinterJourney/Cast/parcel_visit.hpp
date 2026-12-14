@@ -25,7 +25,7 @@ struct ParcelVisit {
         auto gait=walkStyle(r.id,s.seed,!who);
         float walk=sat(len(line(t+.05f).p-line(t-.05f).p)*11.f),arm=gait.sway*gait.beat(t,walk);
         float thanks=curve(t,14.92f,15.42f)*(1-curve(t,15.78f,16.39f));
-        r.begin(r.local(walkSole(line,t,0,gait,.102f)),r.local(walkSole(line,t,1,gait,.102f)),.045f+.70f*dip,
+        r.begin(r.walkFoot(line,t,0,gait,.102f),r.walkFoot(line,t,1,gait,.102f),.045f+.70f*dip,
                 .08f+.68f*dip+.09f*thanks,.056f*arm,
                 .22f*curve(t,6.4f,7.8f)*(1-curve(t,16.7f,18.f))*(who?1.f:-1.f),
                 .03f+.46f*dip+.27f*thanks,.6f*arm,walk);

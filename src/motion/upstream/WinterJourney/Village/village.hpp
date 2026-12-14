@@ -53,9 +53,11 @@ inline void arm(Draw& d,int k,V target){
     Rot hand=aim(palm,direction);V wrist=target-hand(palm);
     chain(p,j,b,from,wrist,{k?-.60f:.60f,-.83f,-.31f},hand);
 }
-inline void sole(Draw& d,int k,V mark,Rot ankle={}){
+inline void sole(Draw& d,int k,V mark,Rot ankle={},bool directAnkle=false){
     auto& j=bind(d.model);int b=3+k*6;
-    chain(d.pose,j,b,d.pose.bones[0](j[b]),mark-ankle(j[17+k]-j[b+2]),{k?-.07f:.07f,0,1},ankle);
+    V ankTarget=directAnkle?mark:(mark-ankle(j[17+k]-j[b+2]));
+    V pole=directAnkle?V{k?-.015f:.015f,0,1}:V{k?-.07f:.07f,0,1};
+    chain(d.pose,j,b,d.pose.bones[0](j[b]),ankTarget,pole,ankle);
     d.pose.soles[k]=d.pose.bones[b+2](j[17+k]);
 }
 inline Draw actor(unsigned model,V pos,float yaw,V hips,float lean,float look,float t,float torsoYaw=0){
@@ -69,9 +71,10 @@ inline Draw actor(unsigned model,V pos,float yaw,V hips,float lean,float look,fl
         p.bones[k]=attach(j[k],p.bones[parent](j[k]),p.bones[parent].r*rx(.075f+.042f*std::sin(3*t+k)));
     }
     float h=j[2].y/1.51f;
+    float standW=(j[2].y>=1.3f)?.088f:.134f;
     for(int k=0;k<2;k++){
         float s=k?-1.f:1.f;
-        sole(d,k,{s*.134f*h,0,.045f*h});
+        sole(d,k,{s*standW*h,0,.045f*h});
         arm(d,k,p.bones[1](j[6+6*k])+V{s*.071f,-.43f,.14f}*h);
     }
     return d;
@@ -88,14 +91,79 @@ inline Draw seated(unsigned id,V p,float yaw,float seat,float deck,float lean,fl
 }
 template<class Ground> inline void walking(Draw& d,float t,float strength,const postcard_walk::Style& gait,Ground mark,float bootLift){
     const auto& j=bind(d.model);
-    // Winter Postcards 2 (3D), session 16 (studies/r1/s16/gait-study.md): adults walk upright, as Cast::Rig::begin.
-    // Three quarters of the authored carriage crouch (hips 6-9 cm below the straight leg) is given back, fading out
-    // for deeper crouches, and the leg reach below keeps ~16 deg of knee bend.
     const bool adult=j[2].y>=1.3f;
     if(adult){
-        V hipMid=(j[3]+j[9])*.5f;float drop=(hipMid.y-j[17].y)-d.pose.bones[0](hipMid).y;
-        float r=drop<=0?0.f:drop<=.06f?.75f*drop:.045f*sat(1-(drop-.06f)/.06f);
-        for(int b:{0,1,2,15,16})d.pose.bones[b].offset.y+=r;
+        // Biomechanical 4-stage adult walking gait matching Cast::Rig::walkFoot (studies/r1/s21/adult-walking-motion-study.md):
+        auto smoother5=[](float x){x=sat(x);return x*x*x*(10.f+x*(-15.f+6.f*x));};
+        const float hs=(j[2].y-j[17].y)/1.54f;
+        const float la=len(j[4]-j[3]),lb=len(j[5]-j[4]),dx=std::max(0.f,std::abs(j[3].x)-.088f);
+        const float trueStandY=(j[5].y-j[17].y)+std::sqrt(std::max(.01f,(la+lb)*(la+lb)-dx*dx));
+        V hipMid=(j[3]+j[9])*.5f;
+        float curHipY=d.pose.bones[0](hipMid).y;
+        float drop=trueStandY-curHipY;
+        float r=drop<=0.f?0.f:drop<=.105f?(drop-.0018f):.098f*sat(1.f-(drop-.105f)/.08f);
+        V ankLocal[2]; Rot ankRot[2]; float suppW[2]={1.f,1.f}; float loadYield=0.f;
+        for(int k=0;k<2;k++){
+            const int an=5+6*k,so=17+k;
+            const float shift=gait.offset+k*gait.otherFoot,clock=t/gait.period+shift,idx=std::floor(clock);
+            const float u=clock-idx,duty=gait.duty;
+            const float mTime=(idx-shift+.5f*duty)*gait.period;
+            V mA=mark(mTime,k),mB=mark(mTime+gait.period,k);
+            float stepDist=len(mB-mA);
+            float moveAmt=sat((stepDist/std::max(d.scale,.1f)-.015f)/.14f)*sat(strength+.15f);
+            float segYaw=stepDist>.01f?std::atan2(mB.x-mA.x,mB.z-mA.z):d.pose.yaw;
+            float toeOut=k?-.055f:.055f;
+            V soleOff=j[so]-j[an];
+            V heelOff=soleOff+V{0,0,-.092f*hs};
+            V ballOff=soleOff+V{0,0,+.042f*hs};
+            auto ankleAt=[&](V mPos,float yawBase,float pitch)->V{
+                float fy=yawBase+toeOut; Rot fr=ry(fy)*rx(pitch);
+                if(pitch<0.f) return mPos+ry(fy)({0,0,-.092f*hs*d.scale})-fr(heelOff*d.scale);
+                if(pitch>0.f) return mPos+ry(fy)({0,0,+.042f*hs*d.scale})-fr(ballOff*d.scale);
+                return mPos-fr(soleOff*d.scale);
+            };
+            V ankW; float pitch=0.f,fy=segYaw+toeOut;
+            if(u<duty){
+                float su=u/duty;
+                if(su<.18f) pitch=-.34f*moveAmt*(1.f-ease(su/.18f));
+                else if(su<.42f) pitch=0.f;
+                else pitch=+.56f*moveAmt*ease((su-.42f)/.58f);
+                ankW=ankleAt(mA,segYaw,pitch);
+                suppW[k]=1.f-smoother5((su-.68f)/.32f);
+                if(su<.32f) loadYield+=.0065f*hs*moveAmt*std::sin(pi*su/.32f);
+            }else{
+                float sw=(u-duty)/(1.f-duty);
+                float p0=+.56f*moveAmt,p1=-.34f*moveAmt;
+                V a0=ankleAt(mA,segYaw,p0),a1=ankleAt(mB,segYaw,p1);
+                float adv=ease(std::pow(sw,.82f));
+                float bell=std::sin(pi*std::pow(sw,.86f));
+                float peakLift=std::min(std::max(bootLift,.138f*hs)*d.scale,.32f*stepDist)*moveAmt;
+                // Subtle 2.8 cm outward mid-swing malleolus clearance so calves never cross over on curved turns!
+                ankW=mix(a0,a1,adv)+ry(fy)({(k?-1.f:1.f)*.028f*bell*moveAmt*d.scale,0,0});
+                ankW.y=mix(a0.y,a1.y,ease(sw))+peakLift*std::pow(bell,1.20f);
+                pitch=(sw<.54f)?mix(p0,-.35f*moveAmt,ease(sw/.54f)):mix(-.35f*moveAmt,p1,ease((sw-.54f)/.46f));
+                suppW[k]=0.f;
+            }
+            ankLocal[k]=local(d,ankW);
+            ankRot[k]=ry(fy-d.pose.yaw)*rx(pitch);
+        }
+        for(int b:{0,1,2,15,16}) d.pose.bones[b].offset.y+=(r-loadYield);
+        const float maxLeg=(la+lb)*.9988f;
+        float lower=0.f;
+        for(int k=0;k<2;k++){
+            int f=3+6*k; V hip=d.pose.bones[0](j[f]),v=ankLocal[k]-hip;
+            float lim=v.y+std::sqrt(std::max(.00001f,maxLeg*maxLeg-v.x*v.x-v.z*v.z));
+            if(suppW[k]>.001f&&lim<lower) lower=mix(lower,lim,suppW[k]);
+        }
+        for(int b:{0,1,2,15,16}) d.pose.bones[b].offset.y+=lower;
+        for(int k=0;k<2;k++){
+            sole(d,k,ankLocal[k],ankRot[k],true);
+            int b=6+6*k;V shoulder=d.pose.bones[1](j[b]);
+            float reach=len(j[b]-j[b+1])+len(j[b+1]-j[b+2])+len(grips[bodyRig(d.model)-Clerk][k]-j[b+2]);
+            float side=k?-1.f:1.f;
+            arm(d,k,shoulder+V{side*.096f,-.935f*reach,.042f+side*.155f*reach*gait.arm*gait.beat(t,strength)});
+        }
+        return;
     }
     V target[2];Rot ankle[2];float lower=0;
     for(int k=0;k<2;k++){
@@ -105,7 +173,7 @@ template<class Ground> inline void walking(Draw& d,float t,float strength,const 
         V p=mix(a,next,ease(step.swing));p.y+=lift*arc*arc;
         target[k]=local(d,p);ankle[k]=rx(-.14f*arc*std::min(1.f,lift/.04f));
         int f=3+6*k;V hip=d.pose.bones[0](j[f]),v=target[k]-ankle[k](j[17+k]-j[f+2])-hip;
-        float span=(len(j[f+1]-j[f])+len(j[f+2]-j[f+1]))*(adult?.990f:1.f)-.0001f;
+        float span=(len(j[f+1]-j[f])+len(j[f+2]-j[f+1]))-.0001f;
         lower=std::min(lower,v.y+std::sqrt(std::max(.00001f,span*span-v.x*v.x-v.z*v.z)));
     }
     // At a fast arrival the stance ankle, not the desired bob, limits pelvis height.
@@ -260,7 +328,7 @@ inline void doorScene(const Scene& s,std::vector<Draw>& o){
             // Finish the final landing before the authored two-boot installation pose.
             at+=.56f*beat(at,-1.2f,-.55f);
             float angle=mix(std::atan2(inDir.x,inDir.z),2.22f,beat(at,-1.05f,-.05f));
-            return mix(origin,start,beat(at,-arrive,0))+ry(angle)({k?-.139f:.139f,0,.035f});
+            return mix(origin,start,beat(at,-arrive,0))+ry(angle)({k?-.080f:.080f,0,.035f});
         };
         walking(d,t,approaching,gait,mark,gait.lift);
     }else if(t>10.85f){
@@ -268,7 +336,7 @@ inline void doorScene(const Scene& s,std::vector<Draw>& o){
         auto mark=[&](float at,int k){
             bool initial=at<=outbound.period*.5f*outbound.duty;
             float dist=initial?0:exitTravel(10.85f+at);
-            return start+delta+heading*dist+ry(initial?pivotYaw:exitFacing(10.85f+at))({k?-.135f:.135f,0,.058f});
+            return start+delta+heading*dist+ry(initial?pivotYaw:exitFacing(10.85f+at))({k?-.080f:.080f,0,.058f});
         };
         walking(d,t-10.85f,stride,outbound,mark,outbound.lift);
         if(stride<1)for(int k=0;k<2;k++)arm(d,k,local(d,mix(resting[k],grip(d,k),stride)));
@@ -276,7 +344,7 @@ inline void doorScene(const Scene& s,std::vector<Draw>& o){
         for(int k=0;k<2;k++){
             float f=k?beat(away,.51f,1):beat(away,0,.49f);
             float turn=k?beat(pivot,.51f,1):beat(pivot,0,.49f);
-            V mark=mix(V{k?-.139f:.139f,0,.035f},V{k?-.135f:.135f,0,.058f},turn);
+            V mark=mix(V{k?-.092f:.092f,0,.035f},V{k?-.080f:.080f,0,.058f},turn);
             V foot=start+ry(mix(2.22f,exitYaw,turn))(mark)+delta*f;
             foot.y=.069f*std::sin(pi*f)+.076f*std::sin(pi*turn);
             sole(d,k,local(d,foot));
@@ -421,9 +489,9 @@ inline void flatSled(std::vector<Draw>& o,V walker,float distance,float t,int ha
     gait.period+=.10f;
     float at=distance/walkerSpeed,theta=2*pi*gait.cycles(at),load=.5f+.5f*std::sin(2*theta-.61f);
     Draw adult=actor(village_art::Guest,walker,pi*.5f,{0,-.091f+.011f*std::cos(2*theta),0},
-                     .13f+.040f*load,-.13f*std::cos(theta*.5f),t);
-    auto mark=[&](float stamp,int k){return walker+V{(stamp-at)*walkerSpeed+.058f,0,k?.135f:-.135f};};
-    walking(adult,at,1,gait,mark,.123f);
+                     .072f+.030f*load,-.13f*std::cos(theta*.5f),t);
+    auto mark=[&](float stamp,int k){return walker+V{(stamp-at)*walkerSpeed+.058f,0,k?.088f:-.088f};};
+    walking(adult,at,1,gait,mark,.110f);
     arm(adult,hand,{hand?-.245f:.245f,.904f+.021f*load,-.201f-.028f*load});
     o.push_back(adult);
     // The walker drives the sled, not vice versa. Eight equal-length links

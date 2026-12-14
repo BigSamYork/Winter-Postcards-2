@@ -20,7 +20,13 @@ inline void whaleSkin(float z, int& k, float& f) {
 }
 inline V3 whaleBlowhole() { return {0, .228f, .3f}; }
 // Points along the flukes' trailing edge (k = 0..1 from the left tip to the right tip).
-inline V3 whaleFlukeEdge(float k) { float x = (k * 2 - 1) * .34f; return {x, .02f, -.86f + .1f * std::fabs(x) / .34f}; }
+inline V3 whaleFlukeEdge(float k) {
+    float u = k * 2.f - 1.f, ax = std::fabs(u);
+    float x = u * .43f;
+    // Swept trailing edge with a central V-notch at u = 0
+    float notch = .035f * std::exp(-ax * 9.f);
+    return {x, .02f, -.85f - .08f * ax + notch};
+}
 
 MeshData buildWhale(Style s);
 

@@ -38,10 +38,21 @@ MeshData buildWhale(Style s) {
     // Paddle flippers, angled down and back.
     for (int sd = -1; sd <= 1; sd += 2)
         m.ellipsoid({sd * .25f, -.13f, .24f}, {.15f, .026f, .07f}, 0, P(body), .03f, Q::ry(sd * .5f) * Q::rz(-sd * .45f));
-    // Tail stock tapering to the flukes (weights slide from bone 1 to 2), then the swept fluke lobes.
-    m.capsule({0, 0, -.28f}, {0, .02f, -.72f}, .19f, .055f, 1, P(body), .1f * bl, 2).noiseAmp = clay;
-    for (int sd = -1; sd <= 1; sd += 2)
-        m.ellipsoid({sd * .17f, .02f, -.8f}, {.19f, .022f, .085f}, 3, P(body), .03f, Q::ry(sd * .45f));
+    // Tail stock tapering to a narrow caudal peduncle keel, then broad, swept, pointed cetacean flukes with a central V-notch!
+    m.capsule({0, 0, -.28f}, {0, .018f, -.74f}, .19f, .048f, 1, P(body), .1f * bl, 2).noiseAmp = clay;
+    for (int sd = -1; sd <= 1; sd += 2) {
+        // Swept convex leading-edge spar from peduncle out to pointed wingtip (~4.3 m world wingspan)
+        m.capsule({0, .018f, -.72f}, {sd * .22f, .020f, -.78f}, .044f, .030f, 3, P(body), .028f);
+        m.capsule({sd * .22f, .020f, -.78f}, {sd * .43f, .022f, -.91f}, .030f, .011f, 3, P(body), .022f);
+        // Inner & outer hydrofoil fluke blade chord tapering thin toward trailing edge and wingtips
+        m.ellipsoid({sd * .15f, .019f, -.805f}, {.16f, .019f, .068f}, 3, P(body), .026f, Q::ry(sd * .34f));
+        m.ellipsoid({sd * .30f, .021f, -.865f}, {.14f, .014f, .048f}, 3, P(body), .020f, Q::ry(sd * .48f));
+    }
+    // Crisp central V-notch along the trailing edge midline between the left & right fluke lobes
+    {
+        auto& notch = m.ellipsoid({0, .020f, -.895f}, {.026f, .045f, .055f}, 3, P(body), .010f);
+        notch.subtract = true;
+    }
     // Speckles on the chin.
     m.painter = [](V3 p, V3, const Paint& base) {
         if (base.color.x < .8f) return base;
